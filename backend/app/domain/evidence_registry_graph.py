@@ -169,6 +169,7 @@ class Graph:
         )
         metadata = {a.role: a for a in self.artifacts}
         original = metadata[Role.ORIGINAL_SOURCE]
+        require(original.rights_code == source.payload["rights_code"])
         if original.file_sha256 is not None:
             require(original.file_sha256 == source.subject.identity["source_sha256"])
         for role, filename in (

@@ -265,16 +265,19 @@ class EvidenceRegistry:
                 )
                 file_verification = "NOT_PERFORMED"
                 if not same_manifest and verified_intent is not None:
-                    claimed_time = frozen.get("checked_at")
-                    claimed_gap = any(
-                        a["artifact_role"] == Role.ORIGINAL_SOURCE
-                        and a["retrieval_status"] != Retrieval.VERIFIED
-                        for a in frozen.get("artifacts", ())
-                    )
-                    proposed = verified_intent.freeze(
-                        utc(claimed_time) if claimed_time is not None else None,
-                        preserve_gap=claimed_gap,
-                    )
+                    try:
+                        claimed_time = frozen.get("checked_at")
+                        claimed_gap = any(
+                            a["artifact_role"] == Role.ORIGINAL_SOURCE
+                            and a["retrieval_status"] != Retrieval.VERIFIED
+                            for a in frozen.get("artifacts", ())
+                        )
+                        proposed = verified_intent.freeze(
+                            utc(claimed_time) if claimed_time is not None else None,
+                            preserve_gap=claimed_gap,
+                        )
+                    except (ValueError, KeyError, TypeError) as exc:
+                        raise Conflict("MANIFEST_CONFLICT") from exc
                     if proposed.manifest(stored.intent_sha256) != expected_manifest:
                         raise Conflict("MANIFEST_CONFLICT")
                 if verified_intent is None:

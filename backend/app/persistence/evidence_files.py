@@ -89,7 +89,7 @@ def _mac_acl_is_private(fd: int, *, allow_denials: bool = False) -> bool:
         release(acl)
 
 
-def require_private(fd: int, *, directory: bool = False):
+def require_private(fd: int, *, directory: bool = False, transient: bool = False):
     info = os.fstat(fd)
     require(info.st_uid == os.geteuid(), "UNSAFE_PERMISSIONS")
     if directory:
@@ -98,6 +98,9 @@ def require_private(fd: int, *, directory: bool = False):
             "UNSAFE_PERMISSIONS",
         )
     else:
+        if transient and info.st_nlink == 0:
+            # SQLite may unlink a rollback journal while another connection is checking it.
+            raise FileNotFoundError
         require(
             stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600,
             "UNSAFE_PERMISSIONS",
@@ -133,12 +136,12 @@ def directory(path: Path):
 
 
 @contextmanager
-def open_regular(parent: int, name: str):
+def open_regular(parent: int, name: str, *, transient: bool = False):
     fd = os.open(
         name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent
     )
     try:
-        require_private(fd)
+        require_private(fd, transient=transient)
         yield fd
     finally:
         os.close(fd)

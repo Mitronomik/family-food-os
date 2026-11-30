@@ -417,7 +417,7 @@ def _verify_payload(kind: RecordKind, payload: dict, subject: Subject) -> None:
             or type(revision) is str
             and re.fullmatch(r"[0-9a-f]{40}", revision) is not None
         )
-        utc(target["observed_at"])
+        require(target["observed_at"] == instant(utc(target["observed_at"])))
         token(payload["receipt_schema"])
         token(payload["content_schema"])
     elif kind is RecordKind.PROPOSAL:

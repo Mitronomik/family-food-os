@@ -2,7 +2,7 @@
 
 Принятая база `da06ad62eb9d5e6c55eeaf92ca6bfb942d5f38a8` после слияния [архитектурного PR #318](https://github.com/Mitronomik/family-food-os/pull/318). Владелец отдельно разрешил реализацию на `feat/pr10-evidence-registry-v1` по [Issue #317](https://github.com/Mitronomik/family-food-os/issues/317). Объём включает миграцию 0046, закрытую БД реестра, Candidate A, scoped history, непроверенные заявления и отзывы и синтетическую приёмку. [Контракт](../docs/family-food/pr10-evidence-registry-v1-contract.md) · [Запуск](../docs/family-food/pr10-evidence-registry-v1-operation.md).
 
-Следующий шаг — завершить проверки на HEAD PR и передать реализацию на независимое ревью и приёмку владельцу. Фактическая частная регистрация Candidate A требует отдельного разрешения. `NO_GO_TO_CORRECTION_PUBLICATION`. PR10 → PR10-PDF → Gate 2.
+Следующий шаг — завершить проверки на HEAD [PR #319](https://github.com/Mitronomik/family-food-os/pull/319) и передать реализацию на независимое ревью и приёмку владельцу. Фактическая частная регистрация Candidate A требует отдельного разрешения. `NO_GO_TO_CORRECTION_PUBLICATION`. PR10 → PR10-PDF → Gate 2.
 
 ---
 

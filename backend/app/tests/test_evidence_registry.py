@@ -42,7 +42,11 @@ from app.domain.evidence_registry_graph import (
     decision_graph,
     withdrawal_graph,
 )
-from app.persistence.sqlalchemy_core.evidence_registry import TABLES
+from app.persistence import evidence_files
+from app.persistence.sqlalchemy_core.evidence_registry import (
+    TABLES,
+    CoreEvidenceRepository,
+)
 from app.persistence.sqlalchemy_core.evidence_workspace import (
     EvidenceWorkspace,
     initialize_workspace,
@@ -661,12 +665,26 @@ def test_equal_hash_declarations_withdrawal_and_supersession(
 
 
 @pytest.mark.parametrize("group", [table.name for table in TABLES] + ["before_commit"])
-def test_injected_insert_failures_do_not_leave_partial_graph(workspace, group):
+def test_injected_insert_failures_do_not_leave_partial_graph(
+    workspace, group, monkeypatch
+):
     before = workspace.path.read_bytes()
 
     def fail_at(name):
-        if name == group or (group == "before_commit" and name == "evidence_links"):
+        if name == group:
             raise RuntimeError("synthetic pre-commit failure")
+
+    if group == "before_commit":
+        cached_find = CoreEvidenceRepository.find
+
+        def fail_after_readback(repo, key):
+            result = cached_find(repo, key)
+            if result is not None:
+                result.verify()
+                fail_at("before_commit")
+            return result
+
+        monkeypatch.setattr(CoreEvidenceRepository, "find", fail_after_readback)
 
     with pytest.raises(RuntimeError, match="synthetic pre-commit failure"):
         register(workspace, after_insert=fail_at)
@@ -1115,6 +1133,31 @@ def test_private_files_and_workspace_boundary(workspace, fault, monkeypatch):
     with pytest.raises(RegistryError):
         register(workspace)
     assert workspace.path.read_bytes() == prior
+
+
+def test_sqlite_sidecar_disappearance_is_safe_but_alias_is_blocked(
+    workspace, monkeypatch
+):
+    journal = workspace.path.with_name(workspace.path.name + "-journal")
+    write_private(journal, b"")
+    alias = workspace.path.with_name("alias-of-journal")
+    alias.hardlink_to(journal)
+    with pytest.raises(RegistryError, match="FILE_ALIAS"):
+        workspace.verify()
+    alias.unlink()
+
+    identity = evidence_files.inode(journal.stat())
+    check_private = evidence_files.require_private
+
+    def remove_open_journal(fd, **options):
+        if evidence_files.inode(os.fstat(fd)) == identity:
+            assert options["transient"]
+            journal.unlink()
+        return check_private(fd, **options)
+
+    monkeypatch.setattr(evidence_files, "require_private", remove_open_journal)
+    workspace.verify()
+    assert not journal.exists()
 
 
 def test_sqlite_online_backup_preserves_binding_and_historical_cut(workspace):

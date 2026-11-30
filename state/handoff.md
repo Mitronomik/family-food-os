@@ -1,6 +1,6 @@
 # 2026-11-30 — PR10-DATA-EVIDENCE-1 (Issue #317)
 
-Реализация [Issue #317](https://github.com/Mitronomik/family-food-os/issues/317) на `feat/pr10-evidence-registry-v1` начата с базы `da06ad62eb9d5e6c55eeaf92ca6bfb942d5f38a8`. Проверяйте точный HEAD ветки и его CI перед независимым ревью и приёмкой владельцем. Синтетическую генерацию квитанции ведите на закреплённой 0045 в отдельной копии через историческую фикстуру. Реестр запускайте на отдельной текущей 0046. [Инструкция оператора](../docs/family-food/pr10-evidence-registry-v1-operation.md).
+Реализация [Issue #317](https://github.com/Mitronomik/family-food-os/issues/317) на `feat/pr10-evidence-registry-v1` начата с базы `da06ad62eb9d5e6c55eeaf92ca6bfb942d5f38a8`. Проверяйте точный HEAD [PR #319](https://github.com/Mitronomik/family-food-os/pull/319) и его CI перед независимым ревью и приёмкой владельцем. Синтетическую генерацию квитанции ведите на закреплённой 0045 в отдельной копии через историческую фикстуру. Реестр запускайте на отдельной текущей 0046. [Инструкция оператора](../docs/family-food/pr10-evidence-registry-v1-operation.md).
 
 Фактические частные файлы Candidate A не использовались. Расположение, владелец хранения и политика резервного копирования реальных материалов остаются решениями для отдельного частного запуска после приёмки. Предметные согласования — `NOT_PROVIDED`, публикация — `NO_GO_TO_CORRECTION_PUBLICATION`. Порядок PR10 → PR10-PDF → Gate 2 сохраняется.
 

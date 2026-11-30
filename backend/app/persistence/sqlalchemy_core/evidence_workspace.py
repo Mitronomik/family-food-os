@@ -96,7 +96,7 @@ def _check_file(path: Path, expected=None):
             identity = inode(os.fstat(fd))
         for suffix in ("-journal", "-wal", "-shm"):
             try:
-                with open_regular(parent, path.name + suffix):
+                with open_regular(parent, path.name + suffix, transient=True):
                     pass
             except FileNotFoundError:
                 pass
@@ -304,9 +304,11 @@ def initialize_workspace(
             _check_file(path, identity)
             committing = True
             unit.commit()
-    except Exception:
+    except Exception as exc:
         if committing:
             return "COMMIT_UNCERTAIN"
+        if isinstance(exc, (SQLAlchemyError, sqlite3.Error, OSError)):
+            _sqlite_failure(exc)
         raise
     finally:
         engine.dispose()

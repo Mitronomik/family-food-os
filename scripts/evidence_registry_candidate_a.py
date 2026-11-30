@@ -17,6 +17,7 @@ from app.domain.evidence_registry import (
     SubjectKind,
     canonical,
     fields,
+    instant,
     parse,
     require,
     utc,
@@ -169,7 +170,8 @@ def _project_records(binding, snapshot, proposal, report, source_spec, source_ri
         if source_spec["observed_at"] is not None
         else None,
     )
-    target = snapshot["target"]
+    observed_at = utc(snapshot["target"]["observed_at"])
+    target = {**snapshot["target"], "observed_at": instant(observed_at)}
     tool = snapshot["tool"]
     snapshot_subject = Subject.make(
         binding,
@@ -200,7 +202,7 @@ def _project_records(binding, snapshot, proposal, report, source_spec, source_ri
             "prepared_authority_id": authority["recipe_version_id"],
             "prepared_value_set_sha256": authority["value_sha256"],
         },
-        observed_at=utc(target["observed_at"]),
+        observed_at=observed_at,
         producer_revision=tool["operator_declared_source_revision"],
     )
     proposal_subject = Subject.make(

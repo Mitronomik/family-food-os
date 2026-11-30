@@ -297,6 +297,11 @@ def test_upgrading_from_0019_preserves_every_existing_row_and_table(tmp_path):
         "meal_plan_event_components",
         "meal_plan_component_servings",
         "household_member_excluded_food_ingredients",
+        "evidence_registrations",
+        "evidence_subjects",
+        "evidence_records",
+        "evidence_artifacts",
+        "evidence_links",
     }
 
 
