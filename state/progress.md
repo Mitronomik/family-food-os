@@ -4,6 +4,8 @@
 
 Исторический контур выполнен на `f7c60c4cbdb582136602759978f1395da3d2718f`, Python 3.12.13, SQLAlchemy 2.0.58, FastAPI 0.115.14 и pytest 8.4.2. В отдельной копии синтетическая SQLite и экспорт дали квитанцию 0045. Проверены изменённый и неизменённый проекты, две раздельные области квитанций и 44 существующих теста Diff. Синтетическая приёмка проверяет `FRESH` и повтор через час с байтово неизменившейся БД, подмену входов, атомарность, неопределённый commit, точные ссылки и изоляцию. Локально прошли 155 тестов реестра, исторического Diff и текущего экспортёра с `AI_ENABLED=false`, а также Ruff 0.16.8 для проверяемых файлов. Полная локальная регрессия выявила гонку удаления временного журнала SQLite в конкурентном сценарии. Исчезнувший журнал теперь обрабатывается отдельно от файловых алиасов. Результаты повторной регрессии и GitHub CI фиксируются по HEAD [PR #319](https://github.com/Mitronomik/family-food-os/pull/319).
 
+P2 review correction: CLI reconcile now reconstructs declaration/withdrawal intent from the original private manifest and operation key via the same read-only reference resolution and graph builders as write commands. No lost response/attempt file required; existing transaction service and migration unchanged. Added regressions for both commands, committed/not committed lost acknowledgement, read-only recovery, intent conflict and byte/row preservation. Exact-head tests and CI pending; no actual private pilot or publication authorization.
+
 ---
 
 # 2026-11-30 — Evidence Registry v1 contract (Issue #317)

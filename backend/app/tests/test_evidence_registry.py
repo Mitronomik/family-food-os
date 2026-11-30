@@ -61,6 +61,7 @@ from app.tests.evidence_registry_historical import (
     historical_candidate_a as _candidate_fixture,
 )
 
+from scripts import evidence_registry as registry_cli
 from scripts import read_pr10_candidate_a_diff as diff_cli
 from scripts import read_pr10_candidate_a_predecessor as exporter
 from scripts import recipe_diff as diff
@@ -1262,6 +1263,113 @@ def test_privacy_safe_cli_and_no_implicit_write(workspace):
     missing = workspace.path.with_name("sensitive-secret.sqlite")
     assert run(missing, "verify-workspace", status=2)["status"] == "BLOCKED"
     assert not missing.exists()
+
+
+@pytest.mark.parametrize("command", ["declare", "withdraw"])
+@pytest.mark.parametrize("committed", [False, True])
+def test_cli_reconciles_declaration_manifest_after_lost_response(
+    workspace, monkeypatch, capsys, command, committed
+):
+    registry = workspace.service(clock=lambda: T0)
+    proposal = item(register(workspace), "proposal")
+    if command == "declare":
+        document = {
+            "schema": "EVIDENCE_REGISTRY_DECLARATION_V1",
+            "declaration": {
+                "dimension": "WHOLE_PROCESS",
+                "disposition": "APPROVE",
+                "reviewer_reference": "synthetic-reviewer",
+                "role": "synthetic-role",
+                "declared_at": T0.isoformat(),
+                "evidence_reference": "synthetic-review-note",
+                "proposal": proposal.ref.as_json(),
+                "supporting_diff": None,
+                "supersedes": None,
+            },
+        }
+    else:
+        decision = item(
+            registry.register(declaration(workspace, proposal)), "decision"
+        )
+        document = {
+            "schema": "EVIDENCE_REGISTRY_WITHDRAWAL_V1",
+            "declaration": {
+                "target": decision.ref.as_json(),
+                "reason_code": "SYNTHETIC_REASON",
+                "actor_reference": "synthetic-actor",
+                "declared_at": T1.isoformat(),
+            },
+        }
+    manifest = workspace.artifact_root / f"{command}.json"
+    write_json(manifest, document)
+    manifest_before = manifest.read_bytes()
+    key = str(uuid4())
+    argv = [
+        "--db",
+        str(workspace.path),
+        "--artifact-root",
+        str(workspace.artifact_root),
+        "--namespace",
+        str(workspace.binding.namespace),
+        "--scope",
+        str(workspace.binding.scope),
+    ]
+    options = ["--operation-key", key, "--manifest", manifest.name]
+    before_attempt = sqlite_state(workspace.path)
+    real_commit = SqlAlchemyUnitOfWork.commit
+
+    def failed_ack(unit):
+        if committed:
+            real_commit(unit)
+        raise RuntimeError("synthetic lost commit acknowledgement")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlAlchemyUnitOfWork, "commit", failed_ack)
+        assert registry_cli.main([*argv, command, *options]) == 2
+    lost = capsys.readouterr()
+    assert not lost.err
+    uncertain = json.loads(lost.out)
+    assert uncertain["status"] == "COMMIT_UNCERTAIN"
+    assert "attempt" not in uncertain
+    assert key not in lost.out
+    # Recovery uses only the original manifest and key, not the lost response.
+    del uncertain, lost
+    after_attempt = sqlite_state(workspace.path)
+    assert (after_attempt != before_attempt) == committed
+    before = workspace.path.read_bytes()
+
+    def forbid_write(*_args, **_kwargs):
+        pytest.fail("Reconciliation must not open a write scope")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(EvidenceWorkspace, "write", forbid_write)
+        assert registry_cli.main([*argv, "reconcile", *options]) == 0
+        recovered = capsys.readouterr()
+        assert not recovered.err
+        result = json.loads(recovered.out)
+        assert result["status"] == ("COMMITTED" if committed else "NOT_FOUND")
+        assert result["file_verification"] == "NOT_PERFORMED"
+        assert result["publication_gate"] == PUBLICATION_GATE
+        assert key not in recovered.out
+        assert "attempt" not in result
+        assert manifest.read_bytes() == manifest_before
+        assert workspace.path.read_bytes() == before
+        assert sqlite_state(workspace.path) == after_attempt
+
+        if committed:
+            document["declaration"]["declared_at"] = (
+                T1 + timedelta(hours=1)
+            ).isoformat()
+            write_json(manifest, document)
+            assert registry_cli.main([*argv, "reconcile", *options]) == 2
+            conflict = capsys.readouterr()
+            assert not conflict.err
+            assert json.loads(conflict.out) == {
+                "status": "CONFLICT",
+                "reason": "INTENT_CONFLICT",
+            }
+            assert workspace.path.read_bytes() == before
+            assert sqlite_state(workspace.path) == after_attempt
 
 
 def test_canonical_v1_golden_and_immutability():

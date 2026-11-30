@@ -74,6 +74,33 @@ def _read_manifest(root, relative_name):
     return parse(safe_read(root, relative(relative_name), MAX_MANIFEST_BYTES).raw)
 
 
+_DECLARATION_SCHEMA = "EVIDENCE_REGISTRY_DECLARATION_V1"
+_WITHDRAWAL_SCHEMA = "EVIDENCE_REGISTRY_WITHDRAWAL_V1"
+
+
+def _declaration_intent(registry, binding, key, document, *, command=None):
+    document = fields(document, "schema declaration")
+    declaration = document["declaration"]
+    if document["schema"] == _DECLARATION_SCHEMA and command in (None, "declare"):
+        subject = registry.resolve_subject(
+            RecordRef.from_json(declaration["proposal"]), RecordKind.PROPOSAL
+        )
+        return decision_graph(
+            Operation(binding, key, Command.RECORD_DECLARED_DECISION),
+            subject,
+            declaration,
+        )
+    if document["schema"] == _WITHDRAWAL_SCHEMA and command in (None, "withdraw"):
+        subject = registry.resolve_subject(
+            RecordRef.from_json(declaration["target"]),
+            RecordKind.DECLARED_REVIEW_DECISION,
+        )
+        return withdrawal_graph(
+            Operation(binding, key, Command.RECORD_WITHDRAWAL), subject, declaration
+        )
+    raise RegistryError("UNSUPPORTED_DECLARATION")
+
+
 def _result(result, details):
     output = {
         "status": result.status,
@@ -152,13 +179,29 @@ def _dispatch(args):
         failed_files = False
         if args.manifest:
             try:
-                verified, checked_at = prepare_candidate_a(
-                    Operation(binding, key, Command.REGISTER_CANDIDATE_A),
-                    args.artifact_root,
-                    relative(args.manifest),
-                )
+                document = _read_manifest(args.artifact_root, args.manifest)
             except (OSError, ValueError, TypeError):
                 failed_files = True
+            else:
+                schema = document.get("schema") if type(document) is dict else None
+                if schema in (_DECLARATION_SCHEMA, _WITHDRAWAL_SCHEMA):
+                    try:
+                        verified = _declaration_intent(
+                            registry, binding, key, document
+                        )
+                    except RegistryUnavailable:
+                        return {"status": "COMMIT_UNCERTAIN"}
+                    if attempt is not None and attempt["intent_json"] != verified.json:
+                        raise Conflict("INTENT_CONFLICT")
+                else:
+                    try:
+                        verified, checked_at = prepare_candidate_a(
+                            Operation(binding, key, Command.REGISTER_CANDIDATE_A),
+                            args.artifact_root,
+                            relative(args.manifest),
+                        )
+                    except (OSError, ValueError, TypeError):
+                        failed_files = True
         if attempt is None:
             if verified is None:
                 raise RegistryError("RECONCILIATION_INTENT_REQUIRED")
@@ -186,35 +229,13 @@ def _dispatch(args):
             registry.register(intent, retry_checked_at=checked_at), args.details
         )
 
-    document = fields(
-        _read_manifest(args.artifact_root, args.manifest), "schema declaration"
+    intent = _declaration_intent(
+        registry,
+        binding,
+        key,
+        _read_manifest(args.artifact_root, args.manifest),
+        command=args.command,
     )
-    declaration = document["declaration"]
-    if (
-        args.command == "declare"
-        and document["schema"] == "EVIDENCE_REGISTRY_DECLARATION_V1"
-    ):
-        subject = registry.resolve_subject(
-            RecordRef.from_json(declaration["proposal"]), RecordKind.PROPOSAL
-        )
-        intent = decision_graph(
-            Operation(binding, key, Command.RECORD_DECLARED_DECISION),
-            subject,
-            declaration,
-        )
-    elif (
-        args.command == "withdraw"
-        and document["schema"] == "EVIDENCE_REGISTRY_WITHDRAWAL_V1"
-    ):
-        subject = registry.resolve_subject(
-            RecordRef.from_json(declaration["target"]),
-            RecordKind.DECLARED_REVIEW_DECISION,
-        )
-        intent = withdrawal_graph(
-            Operation(binding, key, Command.RECORD_WITHDRAWAL), subject, declaration
-        )
-    else:
-        raise RegistryError("UNSUPPORTED_DECLARATION")
     return _result(registry.register(intent), args.details)
 
 

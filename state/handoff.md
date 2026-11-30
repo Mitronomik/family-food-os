@@ -4,6 +4,8 @@
 
 Фактические частные файлы Candidate A не использовались. Расположение, владелец хранения и политика резервного копирования реальных материалов остаются решениями для отдельного частного запуска после приёмки. Предметные согласования — `NOT_PROVIDED`, публикация — `NO_GO_TO_CORRECTION_PUBLICATION`. Порядок PR10 → PR10-PDF → Gate 2 сохраняется.
 
+P2 review correction: CLI reconcile now reconstructs declaration/withdrawal intent from the original private manifest and operation key via the same read-only reference resolution and graph builders as write commands. No lost response/attempt file required; existing transaction service and migration unchanged. Added regressions for both commands, committed/not committed lost acknowledgement, read-only recovery, intent conflict and byte/row preservation. Exact-head tests and CI pending; no actual private pilot or publication authorization.
+
 ---
 
 # 2026-11-30 — Evidence Registry v1 contract (Issue #317)
