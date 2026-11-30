@@ -78,9 +78,7 @@ def _markdown(report):
                 "происхождение файла независимо не подтверждено."
             ),
         }[scope]
-        lines.extend(
-            [f"Контекст снимка: `{scope}`. {scope_label}", ""]
-        )
+        lines.extend([f"Контекст снимка: `{scope}`. {scope_label}", ""])
         lines.extend(
             [
                 f"Рецепт: `{report['recipe_code']}`.",
