@@ -1,6 +1,10 @@
-# 2026-11-27 — PR #312 receipt export and regression coverage
+# 2026-11-30 — Первое проверенное свидетельство Candidate A и приёмка экспортёра
 
-[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) is open for review. Receipt V2 and the stored-Decimal fix passed 24 GitHub Actions workflows on `3f0d8840`, including 192 R2-C tests. Added separate regressions for an active recipe without a current `SOURCE_VERIFIED` version and for an unexpected value on a previously `UNKNOWN` nutrient. Both checks exercise the existing exporter behavior and preserve the snapshot bytes. The focused suite passed 47 tests locally. See [current PR checks](https://github.com/Mitronomik/family-food-os/pull/312/checks). The target receipt remains `NOT_CAPTURED`.
+По [отчёту оператора](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479) на назначенной владельцем цели выполнен экспорт свежего закрытого снимка: `CAPTURED_VERIFIED`, `PREDECESSOR_MATCH`, код 0, схема `0045_household_member_food_exclusions`. Подтверждены текущая `SOURCE_VERIFIED` v1 и привязанная к ней запись о пищевой ценности; оператор проверил `complete.json`, SHA-256 обоих файлов и `content_sha256`. Снимок и полный отчёт хранятся в приватной среде и независимо в GitHub не перепроверялись.
+
+Экспорт выполнен из `dcad57d4b57e1872121261a3792eb63c2f284207`, merge-коммита [PR #312](https://github.com/Mitronomik/family-food-os/pull/312). [Техническая AI-приёмка по поручению владельца](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271880619): GO / ACCEPTED, [24/24 CI workflows](https://github.com/Mitronomik/family-food-os/commit/644864658375f514fdceca7b672565e37558d6a1/checks) SUCCESS, [194 теста R2-C](https://github.com/Mitronomik/family-food-os/actions/runs/46034484138), Ruff, scope/whitespace, Docs verification PASS. Git tree проверенного HEAD и merge одинаков. Локальные тесты в ходе этой приёмки повторно не запускались. [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) закрыт как completed.
+
+Независимое человеческое предметное заключение этим не заменяется. Публикация преемника — `NO_GO_TO_CORRECTION_PUBLICATION`, предметные решения — `NOT_PROVIDED`. Recipe Diff — следующий отдельный scope для согласования после приёмки docs-only PR #314; runtime не начат. Все остальные PR10 и release gates сохранены.
 
 ---
 
@@ -488,7 +492,7 @@ Accepted base: `main@634d193a161b2b678102b7075eb58bba1223b813` ([#307](https://g
 # 2026-10-29 — PR10-CORE-A docs review fixes (not yet merge-ready)
 
 - Implemented same-branch docs-only response to [independent review](https://github.com/Mitronomik/family-food-os/pull/248#issuecomment-6491422149): archival stop rule, verified 51/51 UUID-free process-content parity vs 0/51 ephemeral `process_hash`, QA-only canonical digest `d19f11a0074d095eaac02fc1d414a1f3d6a5088a884c78d27436984a63023d36`, seed constructor/composition limitations and full historical PlannerRequest input-parity requirements. Canonical 21/42 JSON semantics, source hashes and production code unchanged.
-- Downloaded original PR #196 ZIP, checked the only raw JSON member is exactly 110,511 bytes / SHA `6c157ddead856ca2d109a698f221fc89472fda897c8f6473ceea0672afed04ec`. Retained a compressed reversible backup in owner's private Library under `/FamilyFoodOS/QA-Evidence/pr196-original-synthetic-fixture-receipt.json.xz.b64`. Repository publication **blocked**; this is not independently accessible evidence and must be resolved before merge. Original Actions artifact expires 2026-11-09 UTC.
+- Downloaded original PR #196 ZIP, checked the only raw JSON member is exactly 110,511 bytes / SHA `6c157ddead856ca2d109a698f221fc89472fda897c8f6473ceea0672afed04ec`. Retained a compressed reversible backup in owner's private archive under `/FamilyFoodOS/QA-Evidence/pr196-original-synthetic-fixture-receipt.json.xz.b64`. Repository publication **blocked**; this is not independently accessible evidence and must be resolved before merge. Original Actions artifact expires 2026-11-09 UTC.
 - No runtime/DB/Planner/RecipeVersion/Prep/Shopping/PDF changes or gate promotion. `NO_GO_EVIDENCE_NOT_DURABLY_PINNED`; `NO_GO_TO_PR10_CORE_RUNTIME` remains. Exact-head Docs CI must be checked on the latest branch commit; do not claim green before it runs.
 
 ---
@@ -1569,7 +1573,7 @@ Byte size: 1783.
 It is retained both in Git and durable Library:
 
 `library:/FamilyFoodOS/source-artifacts/sad28-cheese-card-raw-text-2026-10-03.txt`
-Library file id: `libfile_baff1ee2870081918170b98d1cec3c5d`.
+Library file id: `[идентификатор приватного источника скрыт]`.
 
 The Library copy was materialized and re-hashed independently: same 1783
 bytes and SHA-256 — PASS.
@@ -4828,7 +4832,7 @@ are not reinterpreted as LOQ. Original FDC selected extracts/hashes are unchange
 Executed verification for the research/data/docs/tests/validator-only correction:
 
 - `python3 scripts/validate_pr6_nutrient_vector_a.py --source-directory
-  /tmp/pr6-vector-a --write-summary`: PASS; all seven pinned raw files verified
+  [локальный путь скрыт] --write-summary`: PASS; all seven pinned raw files verified
   before parsing; all 64 observations and supplemental evidence replay exactly.
 - Offline VECTOR-A validator: PASS, including 961 protected files, migration
   `0027_recipe_same_source_revisions` and all 43 null executable masses.
@@ -4916,7 +4920,7 @@ unrelated `.DS_Store`. Runner registration and the disposable-database audit
 confirm head `0028_normalized_nutrient_vector`.
 
 - `AI_ENABLED=false backend/.venv/bin/python scripts/audit_pr6_nutrient_vector_b.py
-  > /private/tmp/pr6-composition-core-baseline.json`: PASS, exit 0.
+  > [локальный путь скрыт]`: PASS, exit 0.
   This reruns the existing 0027 → 0028 audit on temporary seeded databases;
   its embedded VECTOR-B base SHA describes that older migration, not this task.
 - Re-measured baseline: 51 definitions / 183 profiles / 806 values;
@@ -5056,7 +5060,7 @@ Executed on 2026-09-12, with `AI_ENABLED=false` for runtime checks:
   final seals read, 60 exact ATOMIC owners/profile pins replayed, no-op second
   seed, clean foreign keys and scope audit. Retained JSON is the final execution.
 - `backend/.venv/bin/python scripts/validate_pr6_ru_food_sources.py
-  --source-directory /tmp/pr6-ru-research`: PASS, two primary archives and five
+  --source-directory [локальный путь скрыт]`: PASS, two primary archives and five
   complete retained profile/nutrient/vocabulary/available-derivation extracts.
 - Focused `test_ru_food_data.py`: **41 passed in 4.67s**. Identity/name/alias,
   candidate exclusion, package tamper, market panel/form/region/date/status,
@@ -5138,7 +5142,7 @@ Executed with AI_ENABLED=false where applicable:
   replay, deferred/yield/APPLE/estimate boundaries, hash tampering, missing
   frozen composition and changed exact evidence/carry-forward review on rerun.
 - `backend/.venv/bin/python scripts/validate_pr6_data_b2b2_sources.py --archive
-  /private/tmp/pr6-ru-research/SR-RELEASE.zip`: PASS; 5 complete source/portion
+  [локальный путь скрыт]`: PASS; 5 complete source/portion
   extracts, 6 CSV member hashes, archive SHA matches accepted SR 2018-04.
 - `backend/.venv/bin/python scripts/audit_pr6_data_b2b2.py`: PASS; populated
   0029 upgrade, all historical rows/seals/compositions, no-op second command,
@@ -5567,7 +5571,7 @@ semantics, schema or shared persistence/UoW changes.
 New verification on the correction runtime (with `AI_ENABLED=false`):
 
 ```bash
-/Users/volkilli/Projects/family-food-os/backend/.venv/bin/python -m pytest -q \
+[локальный путь скрыт] -m pytest -q \
   backend/app/tests/test_recipe_source_corpus.py \
   backend/app/tests/persistence/test_recipe_source_corpus_persistence.py \
   backend/app/tests/test_food_composition_migration.py \

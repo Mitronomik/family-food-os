@@ -1,6 +1,8 @@
-# 2026-11-27 — PR #312 / Issue #313: Candidate A read-only receipt
+# 2026-11-30 — Candidate A: экспортёр принят, свидетельство получено
 
-PR #311 merged at `a8fceb774ec7e53aee9bed824cd4457ddf0402c8`. Owner authorized the first read-only receipt operation. [PR #312](https://github.com/Mitronomik/family-food-os/pull/312) / [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) is open for review on `audit/pr10-candidate-a-predecessor`. All 24 workflows passed on `3f0d8840`; see the [checks for the current PR HEAD](https://github.com/Mitronomik/family-food-os/pull/312/checks) after the two additional regressions. Obtain independent human review and an explicit owner merge decision. The target receipt is `NOT_CAPTURED` and publication decisions are `NOT_PROVIDED`. Follow the [operator procedure](../docs/family-food/pr10-candidate-a-receipt-operation.md) when the real snapshot is available. PR10 → PR10-PDF → Gate 2 remains the order.
+[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) смержен в `dcad57d4b57e1872121261a3792eb63c2f284207`. [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) закрыт как completed; [техническая AI-приёмка по поручению владельца](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271880619) — GO / ACCEPTED. Целевое свидетельство по §3 — `CAPTURED_VERIFIED` по [отчёту оператора](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479); приватный комплект независимо в GitHub не перепроверялся.
+
+Текущая операция — завершить docs-only [PR #314](https://github.com/Mitronomik/family-food-os/pull/314), независимое ревью и merge владельцем. После принятия предложить отдельный bounded scope Recipe Diff для согласования; реализация ещё не разрешена. Техническая приёмка не является независимым человеческим предметным заключением. Предметные решения по преемнику — `NOT_PROVIDED`, публикация — `NO_GO_TO_CORRECTION_PUBLICATION`. Исторический replay, D3, Prep, safe-batch/portion и release gates не закрыты. Порядок PR10 → PR10-PDF → Gate 2 сохраняется.
 
 ---
 
