@@ -1,8 +1,8 @@
 # PR10-DATA-EVIDENCE-ARCH — Evidence Registry v1 Implementation Contract Gate
 
-**Status:** PROPOSED / DOCS-ONLY / OWNER SCOPE AGREED / REVIEW AND MERGE REQUIRED.  
-**Accepted base:** main@f7c60c4cbdb582136602759978f1395da3d2718f ([#316](https://github.com/Mitronomik/family-food-os/pull/316)).  
-**Authorization:** [Issue #317 / owner scope agreement](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7278663757).  
+**Status:** PROPOSED / DOCS-ONLY / OWNER SCOPE AGREED / REVIEW AND MERGE REQUIRED.
+**Accepted base:** main@f7c60c4cbdb582136602759978f1395da3d2718f ([#316](https://github.com/Mitronomik/family-food-os/pull/316)).
+**Authorization:** [Issue #317 / owner scope agreement](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7278663757).
 **Technical input:** [#315 real comparison acceptance, operator-reported](https://github.com/Mitronomik/family-food-os/issues/315#issuecomment-7278462225).
 
 This gate specifies a bounded internal evidence inventory, NOT a new authority source, publication permission, runtime implementation or release gate. After independent review and owner merge, separately authorize implementation under #317. PR10 → PR10-PDF → Gate 2 remains.
