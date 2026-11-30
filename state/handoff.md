@@ -1,8 +1,10 @@
-# 2026-11-30 — Перенос состояния Candidate A после экспорта
+# 2026-11-30 — Handoff после приёмки экспортёра Candidate A
 
-[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) смержен в `dcad57d4b57e1872121261a3792eb63c2f284207`. Свидетельство назначенной целевой базы Candidate A — `CAPTURED_VERIFIED`. Для сверки использовать [сводку Issue #313](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479) и [операторскую инструкцию](../docs/family-food/pr10-candidate-a-receipt-operation.md). Полный комплект остаётся в приватном контуре.
+[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) смержен в `dcad57d4b57e1872121261a3792eb63c2f284207`; [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) закрыт (completed). [Техническая AI-приёмка](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271880619) подтверждает 24/24 workflows и 194 теста R2-C на `644864658375f514fdceca7b672565e37558d6a1`; дерево merge совпадает с проверенным HEAD. Не представлять эту приёмку как независимое человеческое ревью.
 
-В GitHub на момент проверки нет записи о независимой человеческой приёмке экспортёра. Issue #313 открыт. После фиксации приёмки и решения владельца о закрытии предложить к отдельному согласованию границы Recipe Diff. Квалифицированная проверка процесса, применимость пищевой ценности к преемнику, согласие владельца на смену текущей версии и исторический replay остаются отдельными условиями публикации.
+Свидетельство целевой базы — `CAPTURED_VERIFIED` по [отчёту оператора](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479); полный комплект остаётся в приватном контуре. Использовать [операторскую инструкцию](../docs/family-food/pr10-candidate-a-receipt-operation.md) при повторной сверке. Приватные файлы и их хеши независимо в GitHub не проверялись.
+
+После независимого review и принятия docs-only [PR #314](https://github.com/Mitronomik/family-food-os/pull/314) согласовать с владельцем отдельную постановку Recipe Diff, без автоматического начала реализации. Квалифицированная проверка всего процесса, применимость выхода и пищевой ценности к преемнику, согласие владельца на смену текущей версии — `NOT_PROVIDED`. Исторический zero-write replay, D3, Prep, safe-batch/portion и release gates сохраняются. `NO_GO_TO_CORRECTION_PUBLICATION`; PR10 → PR10-PDF → Gate 2.
 
 ---
 

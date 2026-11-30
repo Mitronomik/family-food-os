@@ -1,8 +1,8 @@
-# 2026-11-30 — Candidate A: свидетельство проверено
+# 2026-11-30 — Candidate A: экспортёр принят, свидетельство получено
 
-[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) смержен в `dcad57d4b57e1872121261a3792eb63c2f284207`. Техническое свидетельство Candidate A по §3 — `CAPTURED_VERIFIED`. [Сводка Issue #313](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479).
+[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) смержен в `dcad57d4b57e1872121261a3792eb63c2f284207`. [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) закрыт как completed; [техническая AI-приёмка по поручению владельца](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271880619) — GO / ACCEPTED. Целевое свидетельство по §3 — `CAPTURED_VERIFIED` по [отчёту оператора](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479); приватный комплект независимо в GitHub не перепроверялся.
 
-Следующий шаг — зафиксировать независимую человеческую приёмку экспортёра для закрытия #313. Recipe Diff — следующая отдельная постановка для согласования с владельцем. Предметные решения по преемнику остаются `NOT_PROVIDED`, публикация — `NO_GO_TO_CORRECTION_PUBLICATION`. Порядок PR10 → PR10-PDF → Gate 2 сохраняется.
+Текущая операция — завершить docs-only [PR #314](https://github.com/Mitronomik/family-food-os/pull/314), независимое ревью и merge владельцем. После принятия предложить отдельный bounded scope Recipe Diff для согласования; реализация ещё не разрешена. Техническая приёмка не является независимым человеческим предметным заключением. Предметные решения по преемнику — `NOT_PROVIDED`, публикация — `NO_GO_TO_CORRECTION_PUBLICATION`. Исторический replay, D3, Prep, safe-batch/portion и release gates не закрыты. Порядок PR10 → PR10-PDF → Gate 2 сохраняется.
 
 ---
 

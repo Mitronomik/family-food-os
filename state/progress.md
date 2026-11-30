@@ -1,8 +1,10 @@
-# 2026-11-30 — Первое проверенное свидетельство Candidate A
+# 2026-11-30 — Первое проверенное свидетельство Candidate A и приёмка экспортёра
 
-На назначенной владельцем цели выполнен экспорт свежего закрытого снимка. Статус `CAPTURED_VERIFIED`: `PREDECESSOR_MATCH`, код 0, схема `0045_household_member_food_exclusions`. Подтверждены текущая `SOURCE_VERIFIED` v1 и привязанная к ней запись о пищевой ценности. Проверены `complete.json`, SHA-256 обоих файлов и `content_sha256`. Снимок и полный отчёт хранятся в приватной среде. [Сводка Issue #313](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479).
+По [отчёту оператора](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479) на назначенной владельцем цели выполнен экспорт свежего закрытого снимка: `CAPTURED_VERIFIED`, `PREDECESSOR_MATCH`, код 0, схема `0045_household_member_food_exclusions`. Подтверждены текущая `SOURCE_VERIFIED` v1 и привязанная к ней запись о пищевой ценности; оператор проверил `complete.json`, SHA-256 обоих файлов и `content_sha256`. Снимок и полный отчёт хранятся в приватной среде и независимо в GitHub не перепроверялись.
 
-Экспорт выполнен из `dcad57d4b57e1872121261a3792eb63c2f284207`, merge-коммита [PR #312](https://github.com/Mitronomik/family-food-os/pull/312). На финальном HEAD PR `64486465` прошли [24 проверки CI](https://github.com/Mitronomik/family-food-os/commit/644864658375f514fdceca7b672565e37558d6a1/checks), включая 194 теста R2-C. Публикация преемника остаётся `NO_GO_TO_CORRECTION_PUBLICATION`.
+Экспорт выполнен из `dcad57d4b57e1872121261a3792eb63c2f284207`, merge-коммита [PR #312](https://github.com/Mitronomik/family-food-os/pull/312). [Техническая AI-приёмка по поручению владельца](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271880619): GO / ACCEPTED, [24/24 CI workflows](https://github.com/Mitronomik/family-food-os/commit/644864658375f514fdceca7b672565e37558d6a1/checks) SUCCESS, [194 теста R2-C](https://github.com/Mitronomik/family-food-os/actions/runs/46034484138), Ruff, scope/whitespace, Docs verification PASS. Git tree проверенного HEAD и merge одинаков. Локальные тесты в ходе этой приёмки повторно не запускались. [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) закрыт как completed.
+
+Независимое человеческое предметное заключение этим не заменяется. Публикация преемника — `NO_GO_TO_CORRECTION_PUBLICATION`, предметные решения — `NOT_PROVIDED`. Recipe Diff — следующий отдельный scope для согласования после приёмки docs-only PR #314; runtime не начат. Все остальные PR10 и release gates сохранены.
 
 ---
 
