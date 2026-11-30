@@ -1,3 +1,13 @@
+# 2026-11-30 — PR10-DATA-EVIDENCE-1 (Issue #317)
+
+Принятая база `da06ad62eb9d5e6c55eeaf92ca6bfb942d5f38a8` после слияния [архитектурного PR #318](https://github.com/Mitronomik/family-food-os/pull/318). Владелец отдельно разрешил реализацию на `feat/pr10-evidence-registry-v1` по [Issue #317](https://github.com/Mitronomik/family-food-os/issues/317). Объём включает миграцию 0046, закрытую БД реестра, Candidate A, scoped history, непроверенные заявления и отзывы и синтетическую приёмку. [Контракт](../docs/family-food/pr10-evidence-registry-v1-contract.md) · [Запуск](../docs/family-food/pr10-evidence-registry-v1-operation.md).
+
+Следующий шаг — завершить проверки на HEAD [PR #319](https://github.com/Mitronomik/family-food-os/pull/319) и передать реализацию на независимое ревью и приёмку владельцу. Фактическая частная регистрация Candidate A требует отдельного разрешения. `NO_GO_TO_CORRECTION_PUBLICATION`. PR10 → PR10-PDF → Gate 2.
+
+P2 review correction: CLI reconcile now reconstructs declaration/withdrawal intent from the original private manifest and operation key via the same read-only reference resolution and graph builders as write commands. No lost response/attempt file required; existing transaction service and migration unchanged. Added regressions for both commands, committed/not committed lost acknowledgement, read-only recovery, intent conflict and byte/row preservation. Exact-head tests and CI pending; no actual private pilot or publication authorization.
+
+---
+
 # 2026-11-30 — Evidence Registry v1 contract (Issue #317)
 
 Accepted main: `f7c60c4cbdb582136602759978f1395da3d2718f` (#316 merged). [Real target Diff technical acceptance](https://github.com/Mitronomik/family-food-os/issues/315#issuecomment-7278462225) is operator-reported: two exit-0 identical CHANGES_DETECTED outputs; private bytes and target identity not independently inspected. [Owner agreed bounded scope](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7278663757). Current authorized operation: docs-only [Evidence Registry v1 Implementation Contract Gate](../docs/family-food/pr10-evidence-registry-v1-contract.md), proposed five-table additive registry, private isolated workspace, unverified declaration history, strict scoped identities and registration replay. Independent review, exact-head Docs CI and owner merge required; no runtime until separately authorized. Actual private pilot separate. NO_GO_TO_CORRECTION_PUBLICATION, subject approvals NOT_PROVIDED; no D3, Prep, publication, historical replay or release gate change. PR10 → PR10-PDF → Gate 2.

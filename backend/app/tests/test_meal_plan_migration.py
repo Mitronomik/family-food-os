@@ -44,13 +44,14 @@ def test_0032_remains_in_current_chain_and_fresh_migration_is_repeat_safe(tmp_pa
 
     applied = apply_migrations(config)
 
-    assert applied[-4:] == [
+    assert applied[-5:] == [
         "0042_recipe_prepared_output_nutrition",
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
-    assert expected_migration_ids()[-14:] == [
+    assert expected_migration_ids()[-15:] == [
         "0031_meal_pattern_catalogue",
         MIGRATION_ID,
         PARTIAL_PROFILE_MIGRATION_ID,
@@ -65,6 +66,7 @@ def test_0032_remains_in_current_chain_and_fresh_migration_is_repeat_safe(tmp_pa
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
     assert apply_migrations(config) == []
     with sqlite3.connect(config.path) as connection:
@@ -125,6 +127,7 @@ def test_populated_0031_upgrade_preserves_existing_rows(tmp_path):
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
 
     with sqlite3.connect(config.path) as connection:

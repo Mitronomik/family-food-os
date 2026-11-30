@@ -7,11 +7,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from app.db.config import DatabaseConfig
-from app.seed.r2c_breakfast_grain_diversity import seed_r2c_breakfast_grain_diversity
+from app.tests.evidence_registry_historical import (
+    historical_candidate_a as _candidate_fixture,
+)
 
 from scripts import read_pr10_candidate_a_diff as cli
-from scripts import read_pr10_candidate_a_predecessor as exporter
 from scripts.recipe_diff import (
     EVIDENCE,
     PROCESS_SHA256,
@@ -29,24 +29,12 @@ from scripts.recipe_diff import (
     validate_marker,
 )
 
+historical_candidate_a = _candidate_fixture
+
 
 @pytest.fixture(scope="module")
-def exported(tmp_path_factory):
-    directory = tmp_path_factory.mktemp("diff-pilot")
-    database = directory / "fixture.sqlite"
-    seed_r2c_breakfast_grain_diversity(DatabaseConfig(path=database))
-    original = database.read_bytes()
-    receipt = exporter.seal_report(
-        exporter.readback(
-            sqlite_path=database, target_id="synthetic", context="disposable-test"
-        ),
-        "a" * 40,
-    )
-    assert receipt["status"] == "PREDECESSOR_MATCH"
-    folder = directory / "receipt"
-    exporter.write_artifacts(folder, receipt)
-    assert database.read_bytes() == original
-    return folder
+def exported(historical_candidate_a):
+    return historical_candidate_a / "disposable-test"
 
 
 @pytest.fixture

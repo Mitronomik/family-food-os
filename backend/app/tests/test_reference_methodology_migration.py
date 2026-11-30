@@ -95,7 +95,7 @@ def test_0036_is_appended_after_0035_and_0033_remains_reserved():
         MIGRATION_ID,
         "0037_meal_plan_reference_methodology_pins",
     ]
-    assert expected[-8:] == [
+    assert expected[-9:] == [
         "0038_transformation_applicability",
         "0039_recipe_ingredient_composition_binding",
         "0040_recipe_version_source_output",
@@ -104,6 +104,7 @@ def test_0036_is_appended_after_0035_and_0033_remains_reserved():
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
     assert not any(value.startswith("0033_") for value in expected)
 
@@ -131,6 +132,7 @@ def test_populated_0035_upgrade_preserves_existing_state_and_restore_reupgrades(
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
     assert existing_rows(database) == before
     assert apply_migrations(config) == []
@@ -146,7 +148,7 @@ def test_populated_0035_upgrade_preserves_existing_state_and_restore_reupgrades(
                 "SELECT migration_id FROM schema_migrations ORDER BY rowid"
             )
         ]
-    assert history[-11:] == [
+    assert history[-12:] == [
         PREVIOUS_HEAD,
         MIGRATION_ID,
         "0037_meal_plan_reference_methodology_pins",
@@ -158,6 +160,7 @@ def test_populated_0035_upgrade_preserves_existing_state_and_restore_reupgrades(
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
 
     shutil.copy2(backup, database)
@@ -176,6 +179,7 @@ def test_populated_0035_upgrade_preserves_existing_state_and_restore_reupgrades(
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
     assert existing_rows(database) == before
 

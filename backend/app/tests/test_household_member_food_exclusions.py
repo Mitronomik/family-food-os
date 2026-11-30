@@ -398,7 +398,7 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
     config = DatabaseConfig(path=tmp_path / "upgrade.sqlite")
     modules = list(MIGRATION_MODULES)
     try:
-        MIGRATION_MODULES[:] = modules[:-1]
+        MIGRATION_MODULES[:] = modules[:-2]
         apply_migrations(config)
     finally:
         MIGRATION_MODULES[:] = modules
@@ -448,7 +448,10 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
         old_household_sql = db.execute(
             "SELECT sql FROM sqlite_master WHERE name='household_members'"
         ).fetchone()[0]
-    assert apply_migrations(config) == ["0045_household_member_food_exclusions"]
+    assert apply_migrations(config) == [
+        "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
+    ]
     assert apply_migrations(config) == []
     with sqlite3.connect(config.path) as db:
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -456,7 +459,11 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
             db.execute(
                 "SELECT migration_id FROM schema_migrations ORDER BY rowid"
             ).fetchall()
-        ) == (*old_history, ("0045_household_member_food_exclusions",))
+        ) == (
+            *old_history,
+            ("0045_household_member_food_exclusions",),
+            ("0046_evidence_registry_v1",),
+        )
         assert (
             db.execute(
                 "SELECT sql FROM sqlite_master WHERE name='household_members'"
@@ -473,7 +480,10 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
             db.execute("SELECT * FROM households").fetchall(),
             db.execute("SELECT * FROM household_members").fetchall(),
         ) == original_rows
-    assert expected_migration_ids()[-1] == "0045_household_member_food_exclusions"
+    assert expected_migration_ids()[-2:] == [
+        "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
+    ]
 
 
 def test_0045_migration_failure_rolls_back_index_and_schema_marker(
@@ -483,7 +493,7 @@ def test_0045_migration_failure_rolls_back_index_and_schema_marker(
     config = DatabaseConfig(path=tmp_path / "migration-injection.sqlite")
     modules = list(MIGRATION_MODULES)
     try:
-        MIGRATION_MODULES[:] = modules[:-1]
+        MIGRATION_MODULES[:] = modules[:-2]
         apply_migrations(config)
     finally:
         MIGRATION_MODULES[:] = modules
@@ -527,7 +537,10 @@ def test_0045_migration_failure_rolls_back_index_and_schema_marker(
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
     monkeypatch.setattr(module, "upgrade", original_upgrade)
-    assert apply_migrations(config) == ["0045_household_member_food_exclusions"]
+    assert apply_migrations(config) == [
+        "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
+    ]
 
 
 @pytest.fixture

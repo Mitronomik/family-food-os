@@ -201,6 +201,15 @@ REQUIRED_TABLES_BY_MIGRATION: dict[str, frozenset[str]] = {
     "0045_household_member_food_exclusions": frozenset(
         {"household_member_excluded_food_ingredients"}
     ),
+    "0046_evidence_registry_v1": frozenset(
+        {
+            "evidence_registrations",
+            "evidence_subjects",
+            "evidence_records",
+            "evidence_artifacts",
+            "evidence_links",
+        }
+    ),
 }
 
 # The foundational tables promised by migration `0001`. Stable FamilyFoodOS

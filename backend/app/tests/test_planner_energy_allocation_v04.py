@@ -304,6 +304,7 @@ def test_0041_upgrade_preserves_history_triggers_and_rolls_back_mid_migration(
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
+        "0046_evidence_registry_v1",
     ]
     with sqlite3.connect(config.path) as db:
         assert db.execute(
