@@ -1,3 +1,11 @@
+# 2026-11-30 — PR10-DATA-EVIDENCE-1 (Issue #317)
+
+Реализация [Issue #317](https://github.com/Mitronomik/family-food-os/issues/317) на `feat/pr10-evidence-registry-v1` начата с базы `da06ad62eb9d5e6c55eeaf92ca6bfb942d5f38a8`. Проверяйте точный HEAD ветки и его CI перед независимым ревью и приёмкой владельцем. Синтетическую генерацию квитанции ведите на закреплённой 0045 в отдельной копии через историческую фикстуру. Реестр запускайте на отдельной текущей 0046. [Инструкция оператора](../docs/family-food/pr10-evidence-registry-v1-operation.md).
+
+Фактические частные файлы Candidate A не использовались. Расположение, владелец хранения и политика резервного копирования реальных материалов остаются решениями для отдельного частного запуска после приёмки. Предметные согласования — `NOT_PROVIDED`, публикация — `NO_GO_TO_CORRECTION_PUBLICATION`. Порядок PR10 → PR10-PDF → Gate 2 сохраняется.
+
+---
+
 # 2026-11-30 — Evidence Registry v1 contract (Issue #317)
 
 Accepted main: `f7c60c4cbdb582136602759978f1395da3d2718f` (#316 merged). [Real target Diff technical acceptance](https://github.com/Mitronomik/family-food-os/issues/315#issuecomment-7278462225) is operator-reported: two exit-0 identical CHANGES_DETECTED outputs; private bytes and target identity not independently inspected. [Owner agreed bounded scope](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7278663757). Current authorized operation: docs-only [Evidence Registry v1 Implementation Contract Gate](../docs/family-food/pr10-evidence-registry-v1-contract.md), proposed five-table additive registry, private isolated workspace, unverified declaration history, strict scoped identities and registration replay. Independent review, exact-head Docs CI and owner merge required; no runtime until separately authorized. Actual private pilot separate. NO_GO_TO_CORRECTION_PUBLICATION, subject approvals NOT_PROVIDED; no D3, Prep, publication, historical replay or release gate change. PR10 → PR10-PDF → Gate 2.

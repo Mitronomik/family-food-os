@@ -89,6 +89,11 @@ CURRENT_ALLOWED_TABLES = {
     "meal_plan_event_compositions",
     "meal_plan_event_components",
     "meal_plan_component_servings",
+    "evidence_registrations",
+    "evidence_subjects",
+    "evidence_records",
+    "evidence_artifacts",
+    "evidence_links",
     "sqlite_sequence",
 }
 

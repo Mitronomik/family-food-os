@@ -1,3 +1,11 @@
+# 2026-11-30 — PR10-DATA-EVIDENCE-1 (Issue #317)
+
+На `feat/pr10-evidence-registry-v1` добавлены пять таблиц миграцией `0046_evidence_registry_v1`, выделенная инициализация с тремя маркерами, проверка файлов Candidate A, два отпечатка регистрации и неизменяемая история заявлений. Привязки канонических данных сохранены. Экспортёр и Diff сопоставлены с принятой базой побайтно.
+
+Исторический контур выполнен на `f7c60c4cbdb582136602759978f1395da3d2718f`, Python 3.12.13, SQLAlchemy 2.0.58, FastAPI 0.115.14 и pytest 8.4.2. В отдельной копии синтетическая SQLite и экспорт дали квитанцию 0045. Проверены изменённый и неизменённый проекты, две раздельные области квитанций и 44 существующих теста Diff. Синтетическая приёмка проверяет `FRESH` и повтор через час с байтово неизменившейся БД, подмену входов, атомарность, неопределённый commit, точные ссылки и изоляцию. Локально прошли 155 тестов реестра, исторического Diff и текущего экспортёра с `AI_ENABLED=false`, а также Ruff 0.16.8 для проверяемых файлов. Результаты полной регрессии и GitHub CI фиксируются по HEAD PR.
+
+---
+
 # 2026-11-30 — Evidence Registry v1 contract (Issue #317)
 
 Accepted main: `f7c60c4cbdb582136602759978f1395da3d2718f` (#316 merged). [Real target Diff technical acceptance](https://github.com/Mitronomik/family-food-os/issues/315#issuecomment-7278462225) is operator-reported: two exit-0 identical CHANGES_DETECTED outputs; private bytes and target identity not independently inspected. [Owner agreed bounded scope](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7278663757). Current authorized operation: docs-only [Evidence Registry v1 Implementation Contract Gate](../docs/family-food/pr10-evidence-registry-v1-contract.md), proposed five-table additive registry, private isolated workspace, unverified declaration history, strict scoped identities and registration replay. Independent review, exact-head Docs CI and owner merge required; no runtime until separately authorized. Actual private pilot separate. NO_GO_TO_CORRECTION_PUBLICATION, subject approvals NOT_PROVIDED; no D3, Prep, publication, historical replay or release gate change. PR10 → PR10-PDF → Gate 2.

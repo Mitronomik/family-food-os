@@ -11,6 +11,11 @@ on:
       - 'scripts/recipe_diff.py'
       - 'scripts/read_pr10_candidate_a_diff.py'
       - 'backend/app/tests/test_pr10_candidate_a_diff.py'
+      - 'backend/app/tests/test_evidence_registry.py'
+      - 'backend/app/tests/evidence_registry_historical.py'
+      - 'backend/app/migrations/versions/0046_evidence_registry_v1.py'
+      - 'backend/app/**/evidence_*.py'
+      - 'scripts/evidence_registry*.py'
       - 'backend/app/seed/r2b_fish_main_diversity.py'
       - 'backend/app/seed/r2_breakfast_capacity.py'
       - 'backend/app/seed/r1h_school2022_main.py'
@@ -62,7 +67,10 @@ jobs:
           python -m pip install --disable-pip-version-check -e './backend[test]'
           python -m pip install --disable-pip-version-check 'ruff==0.16.8'
 
-      - name: Focused R2-C verification
+      - name: Verify historical Candidate A fixture pin is available
+        run: git cat-file -e f7c60c4cbdb582136602759978f1395da3d2718f^{commit}
+
+      - name: Focused R2-C and Evidence Registry verification
         run: |
           set -euo pipefail
           python -m pytest -q \
@@ -70,6 +78,7 @@ jobs:
             backend/app/tests/test_r2c_breakfast_grain_diversity_adversarial.py \
             backend/app/tests/test_pr10_candidate_a_predecessor_readback.py \
             backend/app/tests/test_pr10_candidate_a_diff.py \
+            backend/app/tests/test_evidence_registry.py \
             backend/app/tests/test_r2b_fish_main_diversity.py \
             backend/app/tests/test_r2b_fish_main_diversity_adversarial.py \
             backend/app/tests/test_r2_breakfast_capacity.py \
@@ -91,6 +100,14 @@ jobs:
             backend/app/seed/r2c_breakfast_grain_diversity.py \
             backend/app/tests/test_pr10_candidate_a_predecessor_readback.py \
             backend/app/tests/test_pr10_candidate_a_diff.py \
+            backend/app/tests/test_evidence_registry.py \
+            backend/app/tests/evidence_registry_historical.py \
+            backend/app/domain/evidence_registry*.py \
+            backend/app/services/evidence_registry.py \
+            backend/app/persistence/evidence_files.py \
+            backend/app/persistence/sqlalchemy_core/evidence*.py \
+            backend/app/migrations/versions/0046_evidence_registry_v1.py \
+            scripts/evidence_registry*.py \
             scripts/read_pr10_candidate_a_predecessor.py \
             scripts/recipe_diff.py \
             scripts/read_pr10_candidate_a_diff.py \
@@ -100,6 +117,14 @@ jobs:
             backend/app/seed/r2c_breakfast_grain_diversity.py \
             backend/app/tests/test_pr10_candidate_a_predecessor_readback.py \
             backend/app/tests/test_pr10_candidate_a_diff.py \
+            backend/app/tests/test_evidence_registry.py \
+            backend/app/tests/evidence_registry_historical.py \
+            backend/app/domain/evidence_registry*.py \
+            backend/app/services/evidence_registry.py \
+            backend/app/persistence/evidence_files.py \
+            backend/app/persistence/sqlalchemy_core/evidence*.py \
+            backend/app/migrations/versions/0046_evidence_registry_v1.py \
+            scripts/evidence_registry*.py \
             scripts/read_pr10_candidate_a_predecessor.py \
             scripts/recipe_diff.py \
             scripts/read_pr10_candidate_a_diff.py \
