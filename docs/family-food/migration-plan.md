@@ -42,7 +42,10 @@ Master Roadmap отвечает за текущий implementation order, delive
 момент, когда разрешены PWA, Auth, Retail, AI и Billing.
 [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md)
 разрешает единственный ранний внутренний срез PWA и исключений до Gate 2;
-после него возвращаемся к backend roadmap. Остальные gates неизменны.
+срез принят в #311. После него действует узкая последовательность из
+[дополнения Master Roadmap от 2026-11-30](master-roadmap-addendum-2026-11-30-core-recovery.md):
+пилот Evidence Registry, ограниченное восстановление интеграции и оценка недели,
+затем PR10 → PR10-PDF → Gate2. Стратегия миграции и все gates неизменны.
 
 ---
 

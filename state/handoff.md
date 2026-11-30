@@ -1,3 +1,11 @@
+# 2026-11-30 — Evidence Registry pilot and product-first core recovery (Issues #317 / #320)
+
+Accepted main: `8ce40610e20023d0fec53aa7f1e98af5e6ab8e4d` ([#319 merged](https://github.com/Mitronomik/family-food-os/pull/319)), reviewed HEAD `4a62fe9b757e8ff337aa3f889cb63c4f8874dcd8`, identical tree; [31/31 CI](https://github.com/Mitronomik/family-food-os/commit/4a62fe9b757e8ff337aa3f889cb63c4f8874dcd8/checks), [307 tests / Ruff / AI_ENABLED=false](https://github.com/Mitronomik/family-food-os/actions/runs/46453657465/job/141970640893) PASS. Implementation accepted; actual private registration NOT EXECUTED. Owner approved revised route [#320](https://github.com/Mitronomik/family-food-os/issues/320); [roadmap addendum](../docs/family-food/master-roadmap-addendum-2026-11-30-core-recovery.md) documents narrow ordering, pending reviewed docs merge. [Private pilot authorization / task](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7284897224) follows accepted [operator guide](../docs/family-food/pr10-evidence-registry-v1-operation.md).
+
+Only next operational task: actual Candidate A 0045 receipt/proposal/Diff registration in separate 0046 target-scope workspace after approved private storage/access/retention/backup runbook. FRESH/EXACT_REPLAY, read-only reconcile and trace; no original input/app DB mutation, private bytes remain local. Missing prerequisites => BLOCKED. No invented subject decisions, NO_GO_TO_CORRECTION_PUBLICATION. After pilot acceptance, bounded core integration assessment and weekly quality baseline per addendum; then remaining PR10 → PR10-PDF → Gate2. No parallel runtime or release authorization. Future registry automation deferred unless separately justified.
+
+---
+
 # 2026-11-30 — PR10-DATA-EVIDENCE-1 (Issue #317)
 
 Реализация [Issue #317](https://github.com/Mitronomik/family-food-os/issues/317) на `feat/pr10-evidence-registry-v1` начата с базы `da06ad62eb9d5e6c55eeaf92ca6bfb942d5f38a8`. Проверяйте точный HEAD [PR #319](https://github.com/Mitronomik/family-food-os/pull/319) и его CI перед независимым ревью и приёмкой владельцем. Синтетическую генерацию квитанции ведите на закреплённой 0045 в отдельной копии через историческую фикстуру. Реестр запускайте на отдельной текущей 0046. [Инструкция оператора](../docs/family-food/pr10-evidence-registry-v1-operation.md).
