@@ -37,7 +37,9 @@ PROPOSED_STEP = (
     "перемешать и упарить под закрытой крышкой."
 )
 PROPOSED_STEP_SHA = "bc3ae87475b4e12b4c54582f65899641d043e7dacc6619558e73258086cda48d"
-PROPOSED_PROCESS_SHA = "f5dfab46d1e6f98cbb48ba9dae43afd97c7821ea8c76762548be35128344de19"
+PROPOSED_PROCESS_SHA = (
+    "f5dfab46d1e6f98cbb48ba9dae43afd97c7821ea8c76762548be35128344de19"
+)
 EVIDENCE = (
     "docs/family-food/pr10-core-candidate-a-immutable-correction-decision-2026-11-03.md"
     "#3-review-only-beforeafter-and-hash-receipt"
@@ -65,7 +67,11 @@ def digest_bytes(raw):
 
 def canonical_bytes(value):
     return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
     ).encode("utf-8")
 
 
@@ -131,7 +137,13 @@ def _decimal(value):
 
 
 def _equal_scalar(observed, expected, key, reason):
-    if key in {"base_servings", "source_original_servings", "source_output_g", "quantity", "output_mass_g"}:
+    if key in {
+        "base_servings",
+        "source_original_servings",
+        "source_output_g",
+        "quantity",
+        "output_mass_g",
+    }:
         require(_decimal(observed) == _decimal(expected), reason)
     elif key in {"verified_at", "source_retrieved_at"} and expected is not None:
         require(_instant(observed) == _instant(expected), reason)
@@ -156,7 +168,10 @@ def validate_marker(snapshot, markdown, marker):
     require(marker["schema"] == MARKER_SCHEMA, "UNSUPPORTED_MARKER_SCHEMA")
     require(
         marker["files"]
-        == {"snapshot.json": digest_bytes(snapshot), "review.md": digest_bytes(markdown)},
+        == {
+            "snapshot.json": digest_bytes(snapshot),
+            "review.md": digest_bytes(markdown),
+        },
         "ARTIFACT_DIGEST_MISMATCH",
     )
 
@@ -167,7 +182,13 @@ def content_projection(report):
         "schema_revision": report["target"]["schema_revision"],
         **{
             key: report[key]
-            for key in ("recipe_code", "publication_spec_git_blob", "recipe", "predecessor", "prepared")
+            for key in (
+                "recipe_code",
+                "publication_spec_git_blob",
+                "recipe",
+                "predecessor",
+                "prepared",
+            )
         },
     }
 
@@ -176,11 +197,31 @@ def _validate_predecessor(report, pinned):
     recipe = report["recipe"]
     pred = report["predecessor"]
     _keys(recipe, {"id", "is_active", "versions", "current_verified_version_id"})
-    _keys(pred, {"version", "ingredients", "steps", "equipment", "process_sha256", "source_card"})
+    _keys(
+        pred,
+        {
+            "version",
+            "ingredients",
+            "steps",
+            "equipment",
+            "process_sha256",
+            "source_card",
+        },
+    )
     version = pred["version"]
     expected = pinned["trusted_recipe_seed"]["version"]
     seed_fields = set(expected) - {"ingredients", "steps", "equipment_codes"}
-    _keys(version, seed_fields | {"id", "recipe_id", "version_number", "created_from_version_id", "created_at"})
+    _keys(
+        version,
+        seed_fields
+        | {
+            "id",
+            "recipe_id",
+            "version_number",
+            "created_from_version_id",
+            "created_at",
+        },
+    )
     rid, vid = _uuid(recipe["id"]), _uuid(version["id"])
     require(rid != vid and version["recipe_id"] == rid, "RECIPE_IDENTITY_MISMATCH")
     require(
@@ -194,7 +235,10 @@ def _validate_predecessor(report, pinned):
     )
     refs = recipe["versions"]
     require(type(refs) is list and len(refs) == 1, "PREDECESSOR_LINEAGE_MISMATCH")
-    _keys(refs[0], {"id", "version_number", "created_from_version_id", "verification_status"})
+    _keys(
+        refs[0],
+        {"id", "version_number", "created_from_version_id", "verification_status"},
+    )
     require(
         type(refs[0]["version_number"]) is int
         and refs[0] == {key: version[key] for key in refs[0]},
@@ -207,16 +251,29 @@ def _validate_predecessor(report, pinned):
         pred["source_card"]
         == {
             "evidence": "R2C_PUBLICATION_MANIFEST",
-            "exact_source_card_sha256": pinned["source_receipt"]["exact_source_card_sha256"],
+            "exact_source_card_sha256": pinned["source_receipt"][
+                "exact_source_card_sha256"
+            ],
         },
         "PINNED_SOURCE_CARD_MISMATCH",
     )
     seen_ids = {rid, vid}
     for group, rows in (("ingredients", pred["ingredients"]), ("steps", pred["steps"])):
-        require(type(rows) is list and len(rows) == len(expected[group]), "CHILD_COUNT_MISMATCH")
+        require(
+            type(rows) is list and len(rows) == len(expected[group]),
+            "CHILD_COUNT_MISMATCH",
+        )
         for position, row in enumerate(rows, 1):
             fields = (
-                {"food_ingredient_id", "quantity", "unit", "source_amount_text", "normalization_note", "prep_note", "optional"}
+                {
+                    "food_ingredient_id",
+                    "quantity",
+                    "unit",
+                    "source_amount_text",
+                    "normalization_note",
+                    "prep_note",
+                    "optional",
+                }
                 if group == "ingredients"
                 else {"instruction", "stage_code", "sha256"}
             )
@@ -237,7 +294,10 @@ def _validate_predecessor(report, pinned):
                 _uuid(row["food_ingredient_id"])
                 for key in fields - {"food_ingredient_id"}:
                     _equal_scalar(
-                        row[key], expected[group][position - 1][key], key, "PINNED_INGREDIENT_MISMATCH"
+                        row[key],
+                        expected[group][position - 1][key],
+                        key,
+                        "PINNED_INGREDIENT_MISMATCH",
                     )
             else:
                 require(
@@ -247,10 +307,14 @@ def _validate_predecessor(report, pinned):
                     "PINNED_STEP_MISMATCH",
                 )
     require(
-        len({row["food_ingredient_id"] for row in pred["ingredients"]}) == len(pred["ingredients"]),
+        len({row["food_ingredient_id"] for row in pred["ingredients"]})
+        == len(pred["ingredients"]),
         "FOOD_IDENTITY_DUPLICATE",
     )
-    require(pred["equipment"] == [] and expected["equipment_codes"] == [], "EQUIPMENT_UNSUPPORTED")
+    require(
+        pred["equipment"] == [] and expected["equipment_codes"] == [],
+        "EQUIPMENT_UNSUPPORTED",
+    )
     steps = [row["instruction"] for row in pred["steps"]]
     require(
         pred["process_sha256"] == PROCESS_SHA256 == _process_digest(steps)
@@ -277,7 +341,16 @@ def _validate_prepared(prepared, spec, vid):
     }
     _keys(
         authority,
-        set(fields) | {"recipe_version_id", "registry_version", "nutrient_set_version", "recipe_calculation_version", "value_count", "value_sha256", "created_at"},
+        set(fields)
+        | {
+            "recipe_version_id",
+            "registry_version",
+            "nutrient_set_version",
+            "recipe_calculation_version",
+            "value_count",
+            "value_sha256",
+            "created_at",
+        },
     )
     for key, source_key in fields.items():
         _equal_scalar(authority[key], spec[source_key], key, "PREPARED_SOURCE_MISMATCH")
@@ -286,7 +359,8 @@ def _validate_prepared(prepared, spec, vid):
         authority["recipe_version_id"] == vid
         and authority["registry_version"] == REGISTRY_VERSION
         and authority["nutrient_set_version"] == NUTRIENT_SET_VERSION
-        and authority["recipe_calculation_version"] == PREPARED_RECIPE_CALCULATION_VERSION
+        and authority["recipe_calculation_version"]
+        == PREPARED_RECIPE_CALCULATION_VERSION
         and type(authority["value_count"]) is int
         and authority["value_count"] == 1,
         "PREPARED_AUTHORITY_MISMATCH",
@@ -300,7 +374,16 @@ def _validate_prepared(prepared, spec, vid):
     values = prepared["values"]
     require(type(values) is list and len(values) == 1, "PREPARED_PARTITION_MISMATCH")
     value = values[0]
-    _keys(value, {"recipe_version_id", "registry_version", "nutrient_code", "amount", "provenance_json"})
+    _keys(
+        value,
+        {
+            "recipe_version_id",
+            "registry_version",
+            "nutrient_code",
+            "amount",
+            "provenance_json",
+        },
+    )
     expected_provenance = canonical_json(
         {
             "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
@@ -323,7 +406,8 @@ def _validate_prepared(prepared, spec, vid):
         "PREPARED_VALUE_MISMATCH",
     )
     require(
-        authority["value_sha256"] == value_set_digest([{**value, "amount": _decimal(value["amount"])}]),
+        authority["value_sha256"]
+        == value_set_digest([{**value, "amount": _decimal(value["amount"])}]),
         "PREPARED_VALUE_DIGEST_MISMATCH",
     )
 
@@ -332,7 +416,22 @@ def validate_candidate_a_receipt(report):
     """Validate a supported sealed predecessor receipt, not its authenticity."""
     _keys(
         report,
-        {"schema", "status", "target", "recipe_code", "publication_spec_git_blob", "publication_gate", "recipe", "predecessor", "prepared", "tool", "receipt_scope", "review_decisions", "content_schema", "content_sha256"},
+        {
+            "schema",
+            "status",
+            "target",
+            "recipe_code",
+            "publication_spec_git_blob",
+            "publication_gate",
+            "recipe",
+            "predecessor",
+            "prepared",
+            "tool",
+            "receipt_scope",
+            "review_decisions",
+            "content_schema",
+            "content_sha256",
+        },
     )
     require(
         report["schema"] == SCHEMA
@@ -343,22 +442,37 @@ def validate_candidate_a_receipt(report):
         "UNSUPPORTED_RECEIPT",
     )
     require(
-        report["publication_gate"] == PUBLICATION_GATE and report["review_decisions"] == REVIEW_DECISIONS,
+        report["publication_gate"] == PUBLICATION_GATE
+        and report["review_decisions"] == REVIEW_DECISIONS,
         "RECEIPT_AUTHORITY_UNSUPPORTED",
     )
     target = report["target"]
-    _keys(target, {"id", "operator_declared_context", "observed_at", "schema_lineage", "recorded_schema_revision", "schema_revision"})
+    _keys(
+        target,
+        {
+            "id",
+            "operator_declared_context",
+            "observed_at",
+            "schema_lineage",
+            "recorded_schema_revision",
+            "schema_revision",
+        },
+    )
     require(
         target["schema_revision"] == target["recorded_schema_revision"] == TARGET_SCHEMA
         and target["schema_lineage"] == "known_prefix",
         "UNSUPPORTED_TARGET_SCHEMA",
     )
     require(
-        type(target["id"]) is str and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", target["id"]),
+        type(target["id"]) is str
+        and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", target["id"]),
         "INVALID_TARGET_LABEL",
     )
     _instant(target["observed_at"])
-    scopes = {"target-snapshot": "OPERATOR_DECLARED_TARGET_SNAPSHOT", "disposable-test": "DISPOSABLE_TEST"}
+    scopes = {
+        "target-snapshot": "OPERATOR_DECLARED_TARGET_SNAPSHOT",
+        "disposable-test": "DISPOSABLE_TEST",
+    }
     require(
         type(target["operator_declared_context"]) is str
         and scopes.get(target["operator_declared_context"]) == report["receipt_scope"],
@@ -368,10 +482,16 @@ def validate_candidate_a_receipt(report):
     revision = report["tool"]["operator_declared_source_revision"]
     require(
         report["tool"]["receipt_schema"] == SCHEMA
-        and (revision is None or (type(revision) is str and re.fullmatch(r"[0-9a-f]{40}", revision))),
+        and (
+            revision is None
+            or (type(revision) is str and re.fullmatch(r"[0-9a-f]{40}", revision))
+        ),
         "INVALID_TOOL_METADATA",
     )
-    require(report["content_sha256"] == fingerprint(content_projection(report)), "CONTENT_DIGEST_MISMATCH")
+    require(
+        report["content_sha256"] == fingerprint(content_projection(report)),
+        "CONTENT_DIGEST_MISMATCH",
+    )
     _, _, specs = _load_contract()
     pinned = specs["recipes"][BUCKWHEAT_RECIPE_CODE]
     vid = _validate_predecessor(report, pinned)
@@ -400,7 +520,16 @@ def compare_candidate_a(report, proposal):
     validate_candidate_a_receipt(report)
     _keys(
         proposal,
-        {"schema", "mode", "recipe_code", "base_content_sha256", "predecessor_version_id", "expected_old_process_sha256", "proposed_process_sha256", "operations"},
+        {
+            "schema",
+            "mode",
+            "recipe_code",
+            "base_content_sha256",
+            "predecessor_version_id",
+            "expected_old_process_sha256",
+            "proposed_process_sha256",
+            "operations",
+        },
         "INVALID_PROPOSAL",
     )
     pred = report["predecessor"]
@@ -421,7 +550,15 @@ def compare_candidate_a(report, proposal):
         operation = operations[0]
         _keys(
             operation,
-            {"op", "position", "expected_old_instruction", "expected_old_step_sha256", "proposed_instruction", "proposed_step_sha256", "evidence_reference"},
+            {
+                "op",
+                "position",
+                "expected_old_instruction",
+                "expected_old_step_sha256",
+                "proposed_instruction",
+                "proposed_step_sha256",
+                "evidence_reference",
+            },
             "INVALID_OPERATION",
         )
         require(
@@ -434,7 +571,9 @@ def compare_candidate_a(report, proposal):
         )
         require(
             operation["proposed_instruction"] == PROPOSED_STEP
-            and operation["proposed_step_sha256"] == PROPOSED_STEP_SHA == _step_digest(PROPOSED_STEP)
+            and operation["proposed_step_sha256"]
+            == PROPOSED_STEP_SHA
+            == _step_digest(PROPOSED_STEP)
             and operation["evidence_reference"] == EVIDENCE,
             "PROPOSAL_OUTSIDE_REVIEW_WITNESS",
         )
@@ -457,7 +596,9 @@ def compare_candidate_a(report, proposal):
         "base_process_sha256": PROCESS_SHA256,
         "proposed_process_sha256": after_hash,
         "changes": changes,
-        "unchanged_step_positions": [i for i in range(1, len(before) + 1) if before[i - 1] == after[i - 1]],
+        "unchanged_step_positions": [
+            i for i in range(1, len(before) + 1) if before[i - 1] == after[i - 1]
+        ],
         "unchanged_proposal_groups": ["equipment", "ingredients", "source_reference"],
         "predecessor_nutrition_only": {
             "output_mass_g": report["prepared"]["authority"]["output_mass_g"],

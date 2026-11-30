@@ -37,7 +37,9 @@ def exported(tmp_path_factory):
     seed_r2c_breakfast_grain_diversity(DatabaseConfig(path=database))
     original = database.read_bytes()
     receipt = exporter.seal_report(
-        exporter.readback(sqlite_path=database, target_id="synthetic", context="disposable-test"),
+        exporter.readback(
+            sqlite_path=database, target_id="synthetic", context="disposable-test"
+        ),
         "a" * 40,
     )
     assert receipt["status"] == "PREDECESSOR_MATCH"
@@ -65,13 +67,17 @@ def proposal(report, *, change=True):
             {
                 "op": "REPLACE_STEP_INSTRUCTION",
                 "position": 4,
-                "expected_old_instruction": report["predecessor"]["steps"][3]["instruction"],
+                "expected_old_instruction": report["predecessor"]["steps"][3][
+                    "instruction"
+                ],
                 "expected_old_step_sha256": STEP4_SHA256,
                 "proposed_instruction": PROPOSED_STEP,
                 "proposed_step_sha256": PROPOSED_STEP_SHA,
                 "evidence_reference": EVIDENCE,
             }
-        ] if change else [],
+        ]
+        if change
+        else [],
     }
 
 
@@ -97,7 +103,11 @@ def test_exact_diff_and_no_inferred_authority(report):
     assert result["base_process_sha256"] == PROCESS_SHA256
     assert result["proposed_process_sha256"] == PROPOSED_PROCESS_SHA
     assert result["unchanged_step_positions"] == [1, 2, 3]
-    assert result["unchanged_proposal_groups"] == ["equipment", "ingredients", "source_reference"]
+    assert result["unchanged_proposal_groups"] == [
+        "equipment",
+        "ingredients",
+        "source_reference",
+    ]
     assert result["technology_equivalence"] == "NOT_ASSESSED"
     assert result["publication_gate"] == "NO_GO_TO_CORRECTION_PUBLICATION"
     assert set(result["review_decisions"].values()) == {"NOT_PROVIDED"}
@@ -111,7 +121,10 @@ def test_no_changes_and_byte_exact_whitespace(report):
     assert result["status"] == "NO_CHANGES"
     assert result["changes"] == []
     assert result["unchanged_step_positions"] == [1, 2, 3, 4]
-    assert compare_ordered_instructions(["а б"], ["а  б"])[0]["before_sha256"] != compare_ordered_instructions(["а б"], ["а  б"])[0]["after_sha256"]
+    assert (
+        compare_ordered_instructions(["а б"], ["а  б"])[0]["before_sha256"]
+        != compare_ordered_instructions(["а б"], ["а  б"])[0]["after_sha256"]
+    )
 
 
 def test_stable_fingerprint_and_context_separation(report):
@@ -206,7 +219,7 @@ def test_resealed_inconsistent_receipt_is_blocked(report, path, value):
         compare_candidate_a(report, proposal(report))
 
 
-@pytest.mark.parametrize("raw", [b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":1.1}', b'{'])
+@pytest.mark.parametrize("raw", [b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":1.1}', b"{"])
 def test_invalid_json(raw):
     with pytest.raises(DiffBlocked):
         parse_json(raw)
@@ -225,8 +238,15 @@ def test_invalid_content_seal_and_scope(report):
 def run_cli(folder, proposed, output):
     return subprocess.run(
         [
-            sys.executable, "-m", "scripts.read_pr10_candidate_a_diff",
-            "--receipt-dir", str(folder), "--proposal", str(proposed), "--output-dir", str(output),
+            sys.executable,
+            "-m",
+            "scripts.read_pr10_candidate_a_diff",
+            "--receipt-dir",
+            str(folder),
+            "--proposal",
+            str(proposed),
+            "--output-dir",
+            str(output),
         ],
         capture_output=True,
         text=True,
@@ -236,7 +256,9 @@ def run_cli(folder, proposed, output):
 
 def test_cli_artifacts_and_nonmutation(exported, report, tmp_path):
     proposed = tmp_path / "proposal.json"
-    proposed.write_text(json.dumps(proposal(report), ensure_ascii=False), encoding="utf-8")
+    proposed.write_text(
+        json.dumps(proposal(report), ensure_ascii=False), encoding="utf-8"
+    )
     before = {p.name: p.read_bytes() for p in exported.iterdir()}
     proposal_bytes = proposed.read_bytes()
     output = tmp_path / "output"
@@ -248,7 +270,10 @@ def test_cli_artifacts_and_nonmutation(exported, report, tmp_path):
     assert (output / "diff.json").read_text(encoding="utf-8") == result.stdout
     marker = json.loads((output / "complete.json").read_bytes())
     assert marker["schema"] == cli.OUTPUT_MARKER_SCHEMA
-    assert marker["files"] == {name: cli.digest_bytes((output / name).read_bytes()) for name in ("diff.json", "review.md")}
+    assert marker["files"] == {
+        name: cli.digest_bytes((output / name).read_bytes())
+        for name in ("diff.json", "review.md")
+    }
     assert {p.name: p.read_bytes() for p in exported.iterdir()} == before
     assert proposed.read_bytes() == proposal_bytes
     saved = {p.name: p.read_bytes() for p in output.iterdir()}

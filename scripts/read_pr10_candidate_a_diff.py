@@ -51,11 +51,21 @@ def read_diff(receipt_dir, proposal_path):
 
 
 def _json_text(report):
-    return json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n"
+    return (
+        json.dumps(
+            report, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False
+        )
+        + "\n"
+    )
 
 
 def _markdown(report):
-    lines = ["# Сравнение рецепта с проектом изменений", "", f"Статус: `{report['status']}`.", ""]
+    lines = [
+        "# Сравнение рецепта с проектом изменений",
+        "",
+        f"Статус: `{report['status']}`.",
+        "",
+    ]
     if report["status"] == "BLOCKED":
         lines.append(f"Причина: `{report['reason']}`.")
     else:
@@ -86,7 +96,9 @@ def _markdown(report):
                 "",
             ]
         )
-    lines.extend(["Публикация не разрешена. Предметные согласования не предоставлены.", ""])
+    lines.extend(
+        ["Публикация не разрешена. Предметные согласования не предоставлены.", ""]
+    )
     return "\n".join(lines)
 
 
@@ -99,9 +111,15 @@ def _write_private(path, content):
 
 
 def write_artifacts(output_dir, report):
-    files = {"diff.json": _json_text(report).encode("utf-8"), "review.md": _markdown(report).encode("utf-8")}
+    files = {
+        "diff.json": _json_text(report).encode("utf-8"),
+        "review.md": _markdown(report).encode("utf-8"),
+    }
     marker = _json_text(
-        {"schema": OUTPUT_MARKER_SCHEMA, "files": {name: digest_bytes(raw) for name, raw in files.items()}}
+        {
+            "schema": OUTPUT_MARKER_SCHEMA,
+            "files": {name: digest_bytes(raw) for name, raw in files.items()},
+        }
     ).encode("utf-8")
     output_dir.mkdir(mode=0o700)
     for name, raw in files.items():
@@ -113,7 +131,8 @@ def _validate_output(output, receipt_dir, proposal):
     destination = output.resolve()
     for path in (receipt_dir.resolve(), proposal.resolve()):
         require(
-            not destination.is_relative_to(path) and not path.is_relative_to(destination),
+            not destination.is_relative_to(path)
+            and not path.is_relative_to(destination),
             "OUTPUT_OVERLAP",
         )
 
