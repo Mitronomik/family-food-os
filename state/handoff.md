@@ -1,6 +1,8 @@
-# 2026-11-27 — Candidate A receipt on PR #312
+# 2026-11-30 — Перенос состояния Candidate A после экспорта
 
-[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) for [Issue #313](https://github.com/Mitronomik/family-food-os/issues/313) is open for review. On `3f0d8840`, 24 GitHub Actions workflows passed and independent technical AI review found no blocker. The two follow-up regressions exercise `PREDECESSOR_NOT_CURRENT` and `PREPARED_NUTRIENT_PARTITION_MISMATCH`. Check [CI on the current PR HEAD](https://github.com/Mitronomik/family-food-os/pull/312/checks), then obtain independent human review and an explicit owner merge decision. The target SQLite receipt remains `NOT_CAPTURED`. Use the [operator procedure](../docs/family-food/pr10-candidate-a-receipt-operation.md) to capture it when available. Source/process review, successor nutrition applicability, owner consent for the current-version change and historical replay remain separate publication gates.
+[PR #312](https://github.com/Mitronomik/family-food-os/pull/312) смержен в `dcad57d4b57e1872121261a3792eb63c2f284207`. Свидетельство назначенной целевой базы Candidate A — `CAPTURED_VERIFIED`. Для сверки использовать [сводку Issue #313](https://github.com/Mitronomik/family-food-os/issues/313#issuecomment-7271479479) и [операторскую инструкцию](../docs/family-food/pr10-candidate-a-receipt-operation.md). Полный комплект остаётся в приватном контуре.
+
+В GitHub на момент проверки нет записи о независимой человеческой приёмке экспортёра. Issue #313 открыт. После фиксации приёмки и решения владельца о закрытии предложить к отдельному согласованию границы Recipe Diff. Квалифицированная проверка процесса, применимость пищевой ценности к преемнику, согласие владельца на смену текущей версии и исторический replay остаются отдельными условиями публикации.
 
 ---
 
@@ -1690,7 +1692,7 @@ SHA-256 `77bc74917305adb0d4fee7a54910c9675068b1ec093a051f7c58bd34cc7dd27c`, 1783
 
 Durable Library:
 `library:/FamilyFoodOS/source-artifacts/sad28-cheese-card-raw-text-2026-10-03.txt`
-Library file id: `libfile_baff1ee2870081918170b98d1cec3c5d`.
+Library file id: `[идентификатор приватного источника скрыт]`.
 
 Library materialize/readback verification is PASS.
 
@@ -1824,7 +1826,7 @@ The nearest retained candidates were audited before runtime:
   prepared nutrient row fails energy QA.
 
 Durable source archive:
-`private-library:/FamilyFoodOS/source-artifacts/FamilyFoodOS-corpus-0.3.0-2026-09-20.zip`
+`[приватная ссылка на источник скрыта]`
 SHA-256
 `c0d90020798b2998e841328b9081f06f8197efda084b852aa8457fd41a5ce8ea`.
 
@@ -2920,7 +2922,7 @@ Correction:
 - old DC1 statuses are historical inventory/planning evidence, not the current project state by themselves;
 - later accepted Steps 4–10 established accepted source-authority decisions and precedents within their bounded scopes, reusable publication mechanics, Russian methodology, transformation applicability infrastructure, RecipeVersion publication precedent, V2 Recipe Nutrition authority, and Planner/MealPlan consumption integration;
 - the durable corpus archive was later recorded at
-  `private-library:/FamilyFoodOS/source-artifacts/FamilyFoodOS-corpus-0.3.0-2026-09-20.zip`
+  `[приватная ссылка на источник скрыта]`
   with SHA-256
   `c0d90020798b2998e841328b9081f06f8197efda084b852aa8457fd41a5ce8ea`;
 - do not create a new per-recipe preflight milestone by default.
