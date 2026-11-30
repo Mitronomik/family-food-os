@@ -68,7 +68,19 @@ def _markdown(report):
     ]
     if report["status"] == "BLOCKED":
         lines.append(f"Причина: `{report['reason']}`.")
+        lines.append("Контекст снимка: не подтверждён.")
     else:
+        scope = report["receipt_scope"]
+        scope_label = {
+            "DISPOSABLE_TEST": "Синтетический тестовый снимок.",
+            "OPERATOR_DECLARED_TARGET_SNAPSHOT": (
+                "Целевой снимок по заявлению оператора; "
+                "происхождение файла независимо не подтверждено."
+            ),
+        }[scope]
+        lines.extend(
+            [f"Контекст снимка: `{scope}`. {scope_label}", ""]
+        )
         lines.extend(
             [
                 f"Рецепт: `{report['recipe_code']}`.",

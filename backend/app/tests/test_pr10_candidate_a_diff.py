@@ -140,6 +140,45 @@ def test_stable_fingerprint_and_context_separation(report):
     assert second["receipt_scope"] == "OPERATOR_DECLARED_TARGET_SNAPSHOT"
 
 
+@pytest.mark.parametrize("change", [True, False])
+def test_review_artifacts_distinguish_receipt_scope(report, tmp_path, change):
+    p = proposal(report, change=change)
+    synthetic = compare_candidate_a(report, p)
+    report["target"]["operator_declared_context"] = "target-snapshot"
+    report["receipt_scope"] = "OPERATOR_DECLARED_TARGET_SNAPSHOT"
+    target = compare_candidate_a(report, p)
+    assert synthetic["comparison_sha256"] == target["comparison_sha256"]
+    for result, label, absent in (
+        (synthetic, "Синтетический тестовый снимок.", "Целевой снимок"),
+        (
+            target,
+            "Целевой снимок по заявлению оператора;",
+            "Синтетический тестовый снимок.",
+        ),
+    ):
+        output = tmp_path / result["receipt_scope"]
+        cli.write_artifacts(output, result)
+        markdown = (output / "review.md").read_text(encoding="utf-8")
+        assert f"Контекст снимка: `{result['receipt_scope']}`." in markdown
+        assert label in markdown
+        assert absent not in markdown
+        assert result["comparison_sha256"] in markdown
+        marker = json.loads((output / "complete.json").read_bytes())
+        assert marker["files"]["review.md"] == cli.digest_bytes(
+            (output / "review.md").read_bytes()
+        )
+    assert "происхождение файла независимо не подтверждено." in (
+        tmp_path / target["receipt_scope"] / "review.md"
+    ).read_text(encoding="utf-8")
+
+
+def test_blocked_review_does_not_claim_receipt_scope():
+    markdown = cli._markdown(cli.blocked("INPUT_INVALID_OR_UNAVAILABLE"))
+    assert "Контекст снимка: не подтверждён." in markdown
+    assert "OPERATOR_DECLARED_TARGET_SNAPSHOT" not in markdown
+    assert "DISPOSABLE_TEST" not in markdown
+
+
 @pytest.mark.parametrize(
     ("key", "value"),
     [

@@ -2,6 +2,8 @@
 
 Accepted base: `main@8c22d7300eac9436f62dce400e207caad7785ad6` (PR #314 merged, 23/23 CI). Owner authorized [Issue #315](https://github.com/Mitronomik/family-food-os/issues/315). Branch `feat/pr10-recipe-diff-pilot`: offline Candidate A receipt V2 + review-only proposal V1 comparison, private JSON/Markdown/checksum artifacts, pure byte-exact step diff, strict pinned source/Decimal/lineage/authority validation and synthetic regression tests. Owner considers the two Step 4 formulations technologically equivalent; the tool reports text change only and does not infer equivalence or disagreement. See [operator instructions](../docs/family-food/pr10-candidate-a-recipe-diff-operation.md). Exact-head verification and independent review pending; no merge. Target receipt remains CAPTURED_VERIFIED per operator, private; no real target comparison performed. No publication, no successor authority, no migration, no Planner/Prep/other release gate change. Recipe Diff is the only authorized slice. PR10 → PR10-PDF → Gate 2 remains.
 
+PR #316 review correction P2: human-readable review.md explicitly distinguishes disposable synthetic and operator-declared target snapshot context (without independently authenticating provenance); blocked reports do not claim a context. Regression checks both statuses and contexts, unchanged comparison seal and Markdown artifact digest. Prior HEAD `625f9493d8452236c515b1dea0836ff38810db90`: 24/24 workflows, 235 focused tests PASS. New exact-head CI and independent review required. No runtime comparison, publication or authority change.
+
 ---
 
 # 2026-11-30 — Первое проверенное свидетельство Candidate A и приёмка экспортёра

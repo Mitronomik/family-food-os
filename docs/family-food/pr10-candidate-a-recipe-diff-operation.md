@@ -67,7 +67,10 @@ AI_ENABLED=false python -m scripts.read_pr10_candidate_a_diff \
 ```
 
 Exit 0 = valid NO_CHANGES or CHANGES_DETECTED; 2 = BLOCKED. The JSON is the
-machine-readable result; Russian Markdown is a review aid. A complete output
+machine-readable result; Russian Markdown is a review aid. It explicitly labels
+DISPOSABLE_TEST as a synthetic test snapshot and OPERATOR_DECLARED_TARGET_SNAPSHOT
+as a target snapshot declared by the operator, not independently authenticated.
+A blocked report does not claim a verified context. A complete output
 requires both files and a matching final `complete.json` marker. Compare their
 SHA-256 values before using a result. The comparison seal is the canonical
 JSON SHA-256 of report fields excluding comparison_sha256, receipt_scope,
