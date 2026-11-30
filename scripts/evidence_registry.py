@@ -186,9 +186,7 @@ def _dispatch(args):
                 schema = document.get("schema") if type(document) is dict else None
                 if schema in (_DECLARATION_SCHEMA, _WITHDRAWAL_SCHEMA):
                     try:
-                        verified = _declaration_intent(
-                            registry, binding, key, document
-                        )
+                        verified = _declaration_intent(registry, binding, key, document)
                     except RegistryUnavailable:
                         return {"status": "COMMIT_UNCERTAIN"}
                     if attempt is not None and attempt["intent_json"] != verified.json:

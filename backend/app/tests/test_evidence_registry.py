@@ -1288,9 +1288,7 @@ def test_cli_reconciles_declaration_manifest_after_lost_response(
             },
         }
     else:
-        decision = item(
-            registry.register(declaration(workspace, proposal)), "decision"
-        )
+        decision = item(registry.register(declaration(workspace, proposal)), "decision")
         document = {
             "schema": "EVIDENCE_REGISTRY_WITHDRAWAL_V1",
             "declaration": {
