@@ -1,3 +1,9 @@
+# 2026-12-02 — Weekly quality baseline (#320)
+
+The [weekly quality baseline](../docs/family-food/weekly-quality-baseline-2026-12-02.md) uses the frozen PR10-FF inputs, two real-service output traces and version-specific Nutrition readback. Verify the weekly-quality-baseline CI artifact, independent reviews and merge. Full nutrient and physical portion evidence remain open. The next decision is the bounded one-dish repair or technical fixture route in #320.
+
+---
+
 # 2026-12-02 — Real-source Shopping V2 integration (#320)
 
 Branch `codex/shopping-v2-real-integration` starts from `c813e96f599f700f5c6fd8b11f4f27b35a0c20ed`. Verify the real Shopping receipt in the core recovery workflow and the tests for stale revisions, V1 history and rollback. Use the independent reviews, live CI and merge state to determine acceptance.

@@ -1,3 +1,9 @@
+# 2026-12-02 — Weekly quality baseline (#320)
+
+Measure the accepted 3-member technical week in the [weekly quality baseline](../docs/family-food/weekly-quality-baseline-2026-12-02.md). After verified acceptance, present the bounded repair and accepted technical-fixture routes under §4 and check the remaining PR10 A2/D3 prerequisites before dependent runtime.
+
+---
+
 # 2026-12-02 — Real-source Shopping V2 integration (#320)
 
 Prove internal Shopping V2 from the committed seven-day source-backed MealPlan under the [Shopping contract](../docs/family-food/shopping-composition-demand-implementation-contract-2026-11-18.md). Check exact quantities, Pantry allocation, replay and transaction failures in a disposable synthetic household. The weekly quality baseline follows verified acceptance.
