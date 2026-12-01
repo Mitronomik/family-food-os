@@ -4,12 +4,12 @@ description: >
   Deliver an already-authorized FamilyFoodOS implementation, fix, update or
   content-curation PR with proportional verification and feature-branch
   commit/push. Use when repository changes and PR delivery are requested.
-  Do not use for read-only analysis/review or for merging a PR.
+  Use for delegated delivery through post-merge verification when authorized. Exclude read-only review.
 ---
 
 # FamilyFoodOS PR delivery
 
-Complete the approved bounded change through a review-ready PR. This workflow
+Complete the approved bounded change through its authorized delivery stage. This workflow
 does not grant scope or change project truth. Explicit user instructions and
 hard project constraints govern; this Skill is execution guidance.
 
@@ -32,14 +32,17 @@ hard project constraints govern; this Skill is execution guidance.
    `git diff --check`, `git diff --cached --check` and inspect staged scope.
    Exclude secrets, private records, local databases/environments and unrelated
    artifacts. Commit a coherent change on the feature branch.
-5. Push the feature branch; explicitly create/update its PR into the accepted
+5. Obtain independent pre-PR review of the exact diff, contract and local evidence.
+   Resolve findings, reverify the final candidate and push the feature branch; explicitly create/update its PR into the accepted
    target (normally `main`). A push alone is not PR delivery. Include outcome,
    scope/non-goals, architecture/data/API/UI/migration impact (or N/A), exact
    verification, acceptance, risks and follow-up. Use the detailed
    [Git/PR reference](../../../docs/family-food/agent-git-pr-workflow.md) for
    unusual mechanics, blocker format or complete human review/report fields.
 6. Report base/head SHAs, branch, PR URL/number, changed scope, verification,
-   limitations, state and the task's readiness line. Stop for final review.
+   limitations and state. Monitor required CI, fix failures and obtain independent
+   final review on the current HEAD. Apply the reference's delegated merge and
+   STOP rules, then verify main before proceeding to the next authorized step.
 
 Fix local implementation/test/lint/format, authorized migration-registration,
 staging and PR-metadata defects autonomously. For requested review corrections,
@@ -47,8 +50,8 @@ continue the same branch/PR and reverify affected behavior. Do not make approval
 a prerequisite for reversible local work already authorized; prepare the concrete
 reviewable result before the final consequential user decision.
 
-Never push work directly to `main`, autonomously merge the PR, rewrite shared
-history without explicit authorization, or start a future milestone. Review-ready
+Never push work directly to `main`, merge outside owner authorization, rewrite
+shared history without explicit authorization, or skip a roadmap gate. Review-ready
 does not mean COMPLETE. Stop and identify the conflicting contract/evidence when
 resolution requires an unapproved architecture, roadmap, scope, migration,
 data-authority/accepted-corpus or acceptance change. Do not invent authoritative

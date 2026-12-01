@@ -157,9 +157,12 @@ optimization, native app or shared/SaaS infrastructure may start before its gate
 and authorization.
 
 Keep `main` working. One feature branch/PR has one bounded goal. Never push work
-directly to `main`. Never autonomously merge your own PR; merge requires explicit
-post-review authorization. Never force-push shared history without explicit
-authorization. Never begin the next milestone merely because a PR is review-ready.
+directly to `main`. Delegated Engineering Autonomy takes effect only after the
+owner explicitly authorizes the reviewed governance PR and it merges into
+`main`. For bounded engineering PRs in the owner-approved roadmap, the standing
+delegation covers merge only under the [merge and STOP rules](docs/family-food/agent-git-pr-workflow.md#delegated-engineering-autonomy).
+Outside that delegation, obtain explicit post-review owner authorization.
+Never force-push shared history without explicit authorization. Never begin the next milestone merely because a PR is review-ready.
 Implementation readiness is not accepted milestone completion.
 
 Complete authorized reversible local work and routine delivery mechanics without

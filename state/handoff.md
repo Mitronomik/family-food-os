@@ -1,3 +1,9 @@
+# 2026-12-01 — Delegated Engineering Autonomy ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
+
+Accepted base is #322 merge `7b0ab82197e36712393b0bca25bf4cb93171999b`. Branch `codex/delegated-engineering-autonomy` proposes the [merge procedure](../docs/family-food/agent-git-pr-workflow.md#delegated-engineering-autonomy). Check live PR state, exact HEAD, CI and independent review receipts before acting. This policy cannot authorize its own merge. Obtain the owner's explicit post-review authorization and verify main. Only then open the docs-only Composition Admission Contract under [#320](https://github.com/Mitronomik/family-food-os/issues/320).
+
+---
+
 # 2026-12-01 — Core Integration Recovery phase 1 (Issue #320)
 
 Accepted main `fbf5c4d1352da8566f70a0273de060e7aeb41fea` (#321 merged). Owner requested next bounded diagnostic. [PR #322](https://github.com/Mitronomik/family-food-os/pull/322) adds developer-only disposable assessment, tests, CI and [report](../docs/family-food/core-integration-recovery-phase1.md); no production/runtime changes. [Actual focused execution](https://github.com/Mitronomik/family-food-os/actions/runs/46629634757/job/142580444680) on `300f668b0af1b95826393537f327bac28e5855b3`: 2 PASS, JSON artifact uploaded; Ruff I001 import formatting only failed, corrected, new exact-head CI pending. Actual 7/14 real Planner week; persisted beef exclusion applied to A in replan; legacy composition blocked by unreviewed allergens (14 rows / 12 foods). Separate synthetic control exposes missing authoritative persisted exclusion read (empty caller map reaches guarded insert boundary, explicit code rejects, no write). No real Shopping V2 run. Both source recipes have prepared energy only (1/54 nutrients); no reviewed course/physical/full Nutrition readiness. All assessment DB bytes and dump unchanged. Evidence Registry #317 closed; NO_GO_TO_CORRECTION_PUBLICATION and all release gates unchanged.

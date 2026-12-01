@@ -25,8 +25,8 @@ tiers refer to [verification-policy.md](verification-policy.md).
   request to implement findings and deliver a PR should trigger it.
 - A local update with no requested delivery does not gain authorization to push
   solely from the Skill description; apply the explicit task and root scope.
-- If the Skill is absent/not selected, root still prohibits direct main push,
-  autonomous self-merge, unauthorized next milestone and silent architecture/
+- With or without the Skill, root prohibits direct main push, merge outside
+  the delegated or explicit owner authorization, unauthorized next milestone and silent architecture/
   authoritative-data changes.
 - A task cannot bypass accepted corpus bounds, migration authority, provenance
   or acceptance by describing a change as a routine fix. Surface the conflict.

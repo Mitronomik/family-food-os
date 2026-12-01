@@ -32,7 +32,7 @@ lists; Skills never override the user or hard project constraints.
 
 [family-food-pr-delivery](../../.agents/skills/family-food-pr-delivery/SKILL.md)
 handles an already-authorized implementation, fix, update or curation that delivers
-a PR. Read-only analysis/review and merging are excluded. Its body contains the
+a PR. For delegated delivery, use the [merge decision](agent-git-pr-workflow.md#delegated-engineering-autonomy). Read-only analysis/review is excluded. Its body contains the
 normal execution loop; optional detail links directly to existing canonical
 references. No duplicate reference directory, scripts or vendor/model setting is
 needed for this small workflow.
@@ -56,7 +56,7 @@ Review-ready means the bounded outcome exists, relevant code/tests were inspecte
 required [verification](verification-policy.md) passes, acceptance is checked,
 staged scope is audited, relevant docs/state are current, and the feature branch
 and PR are published when requested. Report exact base/head, scope, evidence and
-limitations. Stop for final review. A product milestone is COMPLETE only with its
+limitations. Obtain independent final review before the merge decision. A product milestone is COMPLETE only with its
 accepted closure/merge evidence and owning roadmap DoD. A passing component suite
 never substitutes for a required end-to-end gate fixture.
 

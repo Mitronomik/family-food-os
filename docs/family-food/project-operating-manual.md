@@ -455,9 +455,10 @@ activates. The PR delivery Skill owns normal execution; the
 [Git/PR reference](agent-git-pr-workflow.md) owns unusual workflow questions,
 staging details and the human PR/report contract.
 
-Keep `main` working and use one bounded goal per feature-branch PR. No direct
-main push, autonomous self-merge, unauthorized history rewrite or next-milestone
-start. Do not weaken tests or silently change durable project truth.
+Keep `main` working and use one bounded goal per feature-branch PR. Apply the
+[delegated merge and STOP rules](agent-git-pr-workflow.md#delegated-engineering-autonomy)
+before merge or progression. Direct main pushes and unauthorized history rewrites
+are prohibited. Do not weaken tests or silently change durable project truth.
 
 Before review-ready state, satisfy the task's acceptance criteria and the
 [verification policy](verification-policy.md), audit the staged scope and update
