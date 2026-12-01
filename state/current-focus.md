@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission Contract ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
+
+Active step on base `ca6c6e040db45be561b6adb507272595672c820b` is independent architectural and adversarial review of the docs-only [Composition Admission Contract](../docs/family-food/composition-admission-contract-2026-12-01.md). Delegated engineering delivery is active after #323. The contract records the NO_GO for dependent implementation pending real ingredient-closure evidence or the owner's decision under the roadmap addendum.
+
+---
+
 # 2026-12-01 — Delegated Engineering Autonomy ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
 
 Owner authorized one docs-only governance PR from accepted main `7b0ab82197e36712393b0bca25bf4cb93171999b`. Review the [delegation and STOP rules](../docs/family-food/agent-git-pr-workflow.md#delegated-engineering-autonomy) under the existing procedure. Obtain explicit owner permission for this PR after final review. After its verified merge, the next authorized step is one docs-only Composition Admission Contract with independent architectural and adversarial review before runtime.
