@@ -1,0 +1,370 @@
+"""Read-only assessment of a real recipe-backed lunch under the B1 contract."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal, localcontext
+from uuid import UUID
+
+from app.domain.composite_lunch_selection import (
+    LunchSelection,
+    LunchSelectionStatus,
+    select_composite_lunch,
+)
+from app.domain.food_recipes import MealTypeCode, RightsReviewStatus, VerificationStatus
+from app.domain.meal_patterns import MealRole
+from app.domain.meal_plans import MealSourceKind
+from app.domain.nutrition_config import calculation_context
+from app.domain.nutrition_targets import calculate_member_reference_target
+from app.domain.recipe_nutrition_v2 import NUTRIENT_CODES
+from app.services.meal_plan_contracts import MealPlanIngredientResolutionError
+from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
+
+
+class CompositeLunchInputError(ValueError):
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
+
+
+@dataclass(frozen=True)
+class LunchAttendee:
+    member_id: UUID
+    selection_id: UUID
+    reference_methodology_selection_id: UUID | None
+    nutrition_config_version: str | None
+    group_reference_methodology_version: str | None
+    energy_share: Decimal | None
+    target_kcal: Decimal | None
+    excluded_food_ids: frozenset[UUID]
+    persisted_excluded_food_ids: frozenset[UUID]
+    limitations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LunchCandidate:
+    canonical_code: str
+    recipe_version_id: UUID
+    source_document_sha256: str
+    source_version: str
+    source_recipe_id: str
+    verification_status: VerificationStatus
+    meal_type_code: MealTypeCode
+    rights_review_status: RightsReviewStatus
+    source_output_g: Decimal | None
+    known_nutrient_codes: tuple[str, ...]
+    unknown_nutrient_codes: tuple[str, ...]
+    kcal_per_serving: Decimal | None
+    nutrition_method_version: str | None
+    excluded_members: tuple[UUID, ...]
+    unresolved_members: tuple[UUID, ...]
+    limitations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CompositeLunchAssessment:
+    household_id: UUID
+    plan_id: UUID
+    event_id: UUID
+    attendees: tuple[LunchAttendee, ...]
+    candidates: tuple[LunchCandidate, ...]
+    selection: LunchSelection
+
+
+def _attendee(scope, plan, event, member_id, additional_ids):
+    household_id = plan.plan.household_id
+    member = scope.members.get_member(household_id, member_id)
+    if member is None or not member.active:
+        raise CompositeLunchInputError("MEMBER_UNAVAILABLE")
+    selection = scope.selections.get_current(household_id, member_id)
+    plan_pin = next(
+        (p for p in plan.member_selections if p.member_id == member_id), None
+    )
+    if (
+        plan_pin is None
+        or selection is None
+        or selection.selection.id != plan_pin.selection_id
+    ):
+        raise CompositeLunchInputError("STALE_PATTERN_SELECTION")
+    exclusions = scope.members.list_excluded_food_ids(household_id, member_id)
+    try:
+        scope.plans.resolve_diagnostic_food_inputs(
+            codes=frozenset(), ids=additional_ids, persisted_ids=exclusions
+        )
+    except MealPlanIngredientResolutionError as exc:
+        raise CompositeLunchInputError("EXCLUSION_IDENTITY_INVALID") from exc
+
+    # Event positions are Household-wide; one role can split across siblings.
+    # Align this member's own ordered events exactly as complete-week validation does.
+    day = selection.opportunities_for_weekday(event.local_date.isoweekday())
+    attended = {s.event_id for s in plan.servings if s.member_id == member_id}
+    attended.update(
+        c.event_id
+        for c in plan.compositions
+        if any(s.member_id == member_id for s in c.servings)
+    )
+    scheduled = sorted(
+        (
+            e
+            for e in plan.events
+            if e.local_date == event.local_date and e.id in attended
+        ),
+        key=lambda e: e.position,
+    )
+    if tuple(e.role for e in scheduled) != tuple(o.role for o in day):
+        raise CompositeLunchInputError("EVENT_OUTSIDE_MEMBER_SCHEDULE")
+    share = next(
+        o.energy_share for e, o in zip(scheduled, day, strict=True) if e.id == event.id
+    )
+    limits = []
+    if share is None or share <= 0:
+        limits.append("ENERGY_SHARE_UNAVAILABLE")
+
+    reference = next(
+        (p for p in plan.reference_methodology_pins if p.member_id == member_id), None
+    )
+    target_kcal = None
+    current = None
+    if reference is None:
+        limits.append("REFERENCE_METHODOLOGY_NOT_PINNED")
+    else:
+        current = scope.reference_methodologies.get_current(household_id, member_id)
+        if (
+            current is None
+            or current.id != reference.reference_methodology_selection_id
+        ):
+            raise CompositeLunchInputError("STALE_REFERENCE_METHODOLOGY")
+        if reference.member_updated_at != member.updated_at or any(
+            getattr(reference, field) != getattr(member, field)
+            for field in (
+                "birth_date",
+                "sex",
+                "height_cm",
+                "weight_kg",
+                "activity_level",
+                "goal",
+            )
+        ):
+            raise CompositeLunchInputError("STALE_MEMBER_PROFILE")
+        target = calculate_member_reference_target(
+            member, as_of_date=plan.plan.week_start
+        )
+        # Optional population tables are a separate comparison method. Only the
+        # pinned baseline EER may supply an individual energy target.
+        if current.nutrition_config_version != target.config.version:
+            limits.append("REFERENCE_METHODOLOGY_UNSUPPORTED")
+        elif target.reference_energy_kcal is None:
+            limits.append("REFERENCE_ENERGY_UNAVAILABLE")
+        elif share is not None and share > 0:
+            with localcontext(calculation_context()):
+                target_kcal = target.reference_energy_kcal * share
+    return LunchAttendee(
+        member_id,
+        plan_pin.selection_id,
+        reference.reference_methodology_selection_id if reference else None,
+        current.nutrition_config_version if current else None,
+        current.group_reference_methodology_version if current else None,
+        share,
+        target_kcal,
+        exclusions | additional_ids,
+        exclusions,
+        tuple(limits),
+    )
+
+
+# No existing production source qualifies these facts for a particular version,
+# population, course and compatible menu. The source output field alone cannot.
+_APPLICABILITY_GAPS = (
+    "COURSE_APPLICABILITY_UNKNOWN",
+    "MEMBER_PORTION_UNKNOWN",
+    "BATCH_SCALE_UNKNOWN",
+    "COMBINATION_APPLICABILITY_UNKNOWN",
+)
+
+
+def _candidate(scope, nutrition, detail, attendees):
+    version = detail.version
+    limits = list(_APPLICABILITY_GAPS)
+    if version.rights_review_status is not RightsReviewStatus.REVIEWED:
+        limits.append("RIGHTS_NOT_REVIEWED")
+    if version.source_output_g is None:
+        limits.append("SOURCE_OUTPUT_UNKNOWN")
+    try:
+        if scope.prepared.get_authority(version.id) is not None:
+            profile = nutrition.prepared_canonical_nutrition_in_scope(scope, version.id)
+        else:
+            profile = nutrition.calculate_in_scope(scope, version.id)
+    except RecipeNutritionV2UnavailableError:
+        profile = None
+        limits.append("CANONICAL_NUTRITION_UNAVAILABLE")
+    known_codes = (
+        ()
+        if profile is None
+        else tuple(
+            row.code for row in profile.per_base_serving if row.amount is not None
+        )
+    )
+    unknown_codes = tuple(code for code in NUTRIENT_CODES if code not in known_codes)
+    try:
+        facts = scope.plans.get_diagnostic_recipe_facts({version.id})[version.id]
+        required = tuple(i for i in facts.ingredients if not i.optional)
+        has_optional = len(required) < len(facts.ingredients)
+        if has_optional:
+            limits.append("OPTIONAL_SELECTION_UNRESOLVED")
+        if not required:
+            limits.append("NO_REQUIRED_INGREDIENT_ROWS")
+    except MealPlanIngredientResolutionError:
+        required = ()
+        has_optional = False
+        limits.append("INGREDIENT_IDENTITY_UNRESOLVED")
+    present = frozenset(
+        food_id
+        for row in required
+        for food_id in (row.food_ingredient_id, *row.nested_food_ingredient_ids)
+    )
+    complete = (
+        bool(required)
+        and not has_optional
+        and all(row.membership_complete for row in required)
+    )
+    excluded = tuple(a.member_id for a in attendees if present & a.excluded_food_ids)
+    unresolved = tuple(
+        a.member_id
+        for a in attendees
+        if a.excluded_food_ids and not complete and a.member_id not in excluded
+    )
+    if any(
+        not row.is_active or row.quantity <= 0 or row.unit != row.default_unit
+        for row in required
+    ):
+        limits.append("INGREDIENT_FORM_OR_QUANTITY_UNSUPPORTED")
+    return LunchCandidate(
+        detail.recipe.canonical_code,
+        version.id,
+        version.source_document_sha256,
+        version.source_version,
+        version.source_recipe_id,
+        version.verification_status,
+        version.meal_type_code,
+        version.rights_review_status,
+        version.source_output_g,
+        known_codes,
+        unknown_codes,
+        None if profile is None else profile.per_serving_amount("ENERGY_KCAL"),
+        None if profile is None else profile.recipe_calculation_version,
+        excluded,
+        unresolved,
+        tuple(limits),
+    )
+
+
+class CompositeLunchSelectionService:
+    def __init__(self, read_scope_factory, nutrition) -> None:
+        self._read = read_scope_factory
+        self._nutrition = nutrition
+
+    def assess(
+        self,
+        household_id: UUID,
+        plan_id: UUID,
+        event_id: UUID,
+        *,
+        additional_exclusions_by_member: Mapping[UUID, frozenset[UUID]] | None = None,
+    ) -> CompositeLunchAssessment:
+        if not all(
+            isinstance(i, UUID) and i.version == 4
+            for i in (household_id, plan_id, event_id)
+        ):
+            raise CompositeLunchInputError("INVALID_ID")
+        with self._read() as scope:
+            plan = scope.plans.get_detail(household_id, plan_id)
+            if plan is None:
+                raise CompositeLunchInputError("PLAN_NOT_FOUND")
+            current = scope.plans.get_current(household_id, plan.plan.week_start)
+            if current is None or current.plan.id != plan_id:
+                raise CompositeLunchInputError("STALE_PLAN")
+            event = next((e for e in plan.events if e.id == event_id), None)
+            if event is None:
+                raise CompositeLunchInputError("EVENT_NOT_FOUND")
+            if (
+                event.role is not MealRole.LUNCH
+                or event.source_kind is not MealSourceKind.COOK_RECIPE
+            ):
+                selection = select_composite_lunch(
+                    plan, event_id, targets_kcal={}, options=()
+                )
+                return CompositeLunchAssessment(
+                    household_id, plan_id, event_id, (), (), selection
+                )
+            recipients = sorted(
+                s.member_id for s in plan.servings if s.event_id == event_id
+            )
+            if not recipients or len(recipients) != len(set(recipients)):
+                raise CompositeLunchInputError("INVALID_EVENT_SERVINGS")
+            extras = (
+                {}
+                if additional_exclusions_by_member is None
+                else additional_exclusions_by_member
+            )
+            if (
+                not isinstance(extras, Mapping)
+                or not set(extras).issubset(recipients)
+                or any(
+                    not isinstance(ids, frozenset)
+                    or any(not isinstance(i, UUID) or i.version != 4 for i in ids)
+                    for ids in extras.values()
+                )
+            ):
+                raise CompositeLunchInputError("INVALID_ADDITIONAL_EXCLUSIONS")
+            attendees = tuple(
+                _attendee(
+                    scope, plan, event, member_id, extras.get(member_id, frozenset())
+                )
+                for member_id in recipients
+            )
+            limits = {reason for a in attendees for reason in a.limitations}
+            candidates = []
+            for recipe in sorted(
+                scope.recipes.list_all(), key=lambda r: r.canonical_code
+            ):
+                if not recipe.is_active:
+                    continue
+                detail = scope.versions.get_current_verified(recipe.id)
+                if detail is None:
+                    limits.add("NO_CURRENT_VERIFIED_VERSION")
+                    continue
+                candidates.append(_candidate(scope, self._nutrition, detail, attendees))
+            if event.recipe_version_id not in {c.recipe_version_id for c in candidates}:
+                limits.add("ANCHOR_NOT_CURRENT_VERIFIED")
+            if not candidates:
+                limits.add("NO_CURRENT_CANDIDATES")
+            limits.update(
+                reason for candidate in candidates for reason in candidate.limitations
+            )
+            targets = {
+                a.member_id: a.target_kcal
+                for a in attendees
+                if a.target_kcal is not None
+            }
+            if len(targets) != len(attendees):
+                selection = LunchSelection(
+                    LunchSelectionStatus.MISSING_EVIDENCE, tuple(sorted(limits))
+                )
+            else:
+                selection = select_composite_lunch(
+                    plan,
+                    event_id,
+                    targets_kcal=targets,
+                    options=(),
+                    exclusions_by_member={
+                        a.member_id: a.excluded_food_ids for a in attendees
+                    },
+                    open_evidence=tuple(sorted(limits)),
+                )
+            return CompositeLunchAssessment(
+                household_id,
+                plan_id,
+                event_id,
+                attendees,
+                tuple(candidates),
+                selection,
+            )

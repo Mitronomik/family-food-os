@@ -1,3 +1,9 @@
+# 2026-12-02 — Composite lunch selection (#320)
+
+[Contract #329](https://github.com/Mitronomik/family-food-os/pull/329) is accepted on base for this slice `9e3033cc20ad116ef0062ab2dc6b5ad84e9a94b5`. Verify the finite lunch selection controls and the real catalogue against a current Household revision and its actual event recipients. Physical and course applicability remain unverified for the real candidates.
+
+---
+
 # 2026-12-02 — Composite Meal Planning (#320)
 
 Base `03b8a3c956380e82f996f86d56d68a9518401982`, branch `codex/composite-meal-planning-contract`. Check exact reviews, PR/CI and main. Follow the [amendment](../docs/family-food/composite-meal-planning-contract-2026-12-02.md) after merge. Keep frozen A/B, #328, D3 and public release gates intact.
