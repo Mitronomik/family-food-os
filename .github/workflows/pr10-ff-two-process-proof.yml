@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/pr10_ff_two_process_proof.py'
       - 'scripts/weekly_quality_baseline.py'
+      - 'backend/app/tests/test_weekly_quality_baseline.py'
       - 'docs/family-food/weekly-quality-baseline-2026-12-02.md'
       - 'scripts/pr10_ff_proof_evidence.py'
       - 'scripts/pr10_ff_portion_reality.py'
@@ -60,8 +61,9 @@ jobs:
           PYTHONPATH: backend:.
           AI_ENABLED: 'false'
         run: |
-          ruff check scripts/weekly_quality_baseline.py
-          ruff format --check scripts/weekly_quality_baseline.py
+          WEEKLY_QUALITY_TEST_PROOF_DIR="$RUNNER_TEMP/pr10-ff-proof" python -m pytest -q backend/app/tests/test_weekly_quality_baseline.py
+          ruff check scripts/weekly_quality_baseline.py backend/app/tests/test_weekly_quality_baseline.py
+          ruff format --check scripts/weekly_quality_baseline.py backend/app/tests/test_weekly_quality_baseline.py
           python -m scripts.weekly_quality_baseline --proof-dir "$RUNNER_TEMP/pr10-ff-proof" > "$RUNNER_TEMP/weekly-quality.json"
       - uses: actions/upload-artifact@v4
         with:

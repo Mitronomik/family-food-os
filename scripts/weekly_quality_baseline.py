@@ -19,6 +19,7 @@ from app.persistence.sqlalchemy_core.food_recipe_composition import (
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     create_recipe_nutrition_v2_service,
 )
+from app.services.pr10_ff_typed_ids import derive_fixture_uuid
 
 from scripts import pr10_ff_pre_generation_inputs as inputs
 from scripts.pr10_ff_proof_evidence import compare_evidence
@@ -32,8 +33,67 @@ ACCEPTED_DIGESTS = {
 }
 
 
+def _uuid4(value, field):
+    if not isinstance(value, str) or len(value) != 36:
+        raise ValueError(f"Invalid canonical UUIDv4 for {field}")
+    parsed = UUID(value)
+    if parsed.version != 4 or str(parsed) != value:
+        raise ValueError(f"Invalid canonical UUIDv4 for {field}")
+    return value
+
+
+def _check_selection_pins(receipt, members):
+    keys = receipt["persisted_fk_witness_v2"]
+    request = receipt["actual_request_normalized_v2"]
+    order = receipt["uuid_order_witness_v2"]
+    household_id = derive_fixture_uuid(
+        "HOUSEHOLD", {"household_key": request["household_key"]}
+    )
+    plan_id = _uuid4(keys["plan_id"], "plan_id")
+    if keys["household_id"] != str(household_id):
+        raise ValueError("Persisted Household differs from the frozen fixture")
+
+    selections = order["selection_id_by_member_ordinal"]
+    if set(selections) != {str(n) for n in members} or len(
+        set(selections.values())
+    ) != len(members):
+        raise ValueError("Incomplete or duplicate per-worker selection identity")
+    expected = []
+    for member in request["members"]:
+        ordinal = member["ordinal"]
+        if member != members[ordinal]:
+            raise ValueError(
+                "Member or selection version differs from frozen planner input"
+            )
+        expected.append(
+            {
+                "ordinal": ordinal,
+                "member_id": member["member_id"],
+                "plan_id": plan_id,
+                "selection_id": _uuid4(selections[str(ordinal)], "selection_id"),
+            }
+        )
+    # FK rows carry the selection UUID. Its version is in the accepted normalized
+    # member request; the worker links that request to this UUID by ordinal.
+    ordered = sorted(expected, key=lambda row: row["member_id"])
+    if (
+        inputs.canonical_bytes(
+            sorted(keys["member_selection_rows"], key=lambda row: row["member_id"])
+        )
+        != inputs.canonical_bytes(ordered)
+        or order["member_request_uuid_order"] != [row["member_id"] for row in ordered]
+        or order["member_request_ordinal_order"] != [row["ordinal"] for row in ordered]
+    ):
+        raise ValueError(
+            "Persisted member selections differ from this worker's request"
+        )
+
+
 def energy_rows(receipt, members, candidates):
     foreign_keys = receipt["persisted_fk_witness_v2"]
+    _check_selection_pins(receipt, members)
+    event_ids = set()
+    serving_ids = set()
     shares = {
         (ordinal, slot["weekday"], slot["role"]): Decimal(slot["energy_share"])
         for ordinal, member in members.items()
@@ -46,10 +106,17 @@ def energy_rows(receipt, members, candidates):
         foreign_keys["event_rows"],
         strict=True,
     ):
+        event_id = _uuid4(saved["event_id"], "event_id")
+        if event_id in event_ids:
+            raise ValueError("Duplicate persisted event ID")
+        event_ids.add(event_id)
         slot = (event["date"], event["position"])
         if (
             slot != (saved["date"], saved["position"])
             or slot != (provenance["date"], provenance["position"])
+            or type(saved["position"]) is not int
+            or event["source_kind"] != "COOK_RECIPE"
+            or event["role"] != provenance["role"]
             or saved["plan_id"] != foreign_keys["plan_id"]
             or saved["recipe_version_id"] != provenance["recipe_version_id"]
         ):
@@ -59,10 +126,15 @@ def energy_rows(receipt, members, candidates):
         energy = Decimal(candidate["kcal_per_base_serving"])
         weekday = date.fromisoformat(event["date"]).isoweekday()
         for serving, pin in zip(event["servings"], saved["serving_rows"], strict=True):
+            serving_id = _uuid4(pin["serving_id"], "serving_id")
+            if serving_id in serving_ids:
+                raise ValueError("Duplicate persisted Serving ID")
+            serving_ids.add(serving_id)
             ordinal = serving["member_ordinal"]
             member = members[ordinal]
             if (
-                pin["ordinal"] != ordinal
+                type(pin["ordinal"]) is not int
+                or pin["ordinal"] != ordinal
                 or pin["member_id"] != member["member_id"]
                 or pin["event_id"] != saved["event_id"]
                 or pin["portion"] != serving["portion_servings"]
