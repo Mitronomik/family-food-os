@@ -432,7 +432,7 @@ Retail, Optional AI and Commercial/Billing timing remain unchanged. Shopping
 and Pantry ownership/mutation contracts are unchanged. These supporting PRs do
 not start the future full ingestion or live Retail programs.
 
-Every future operation requires separate bounded authorization; sequence position,
+Every future operation requires bounded authorization under §14; sequence position,
 review readiness or merge of this docs PR is not that authorization.
 
 ## 7. Milestone contracts
@@ -1352,10 +1352,13 @@ read canonical contracts
 → run proportional verification
 → update durable docs/state
 → adversarial review
-→ user-authorized merge
-→ separate bounded authorization for the next operation
+→ merge under explicit owner authority or the standing delegation
+→ verify main, post-merge checks and gate completion
+→ verify bounded authorization for the next operation
 → begin only that operation
 ```
+
+The [delegated merge and STOP rules](agent-git-pr-workflow.md#delegated-engineering-autonomy) govern ordinary engineering delivery.
 
 Parallel agents may work only inside the current authorized milestone/gate or
 on explicitly bounded research, QA, fixture/data preparation and supporting
