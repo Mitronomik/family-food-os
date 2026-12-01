@@ -108,6 +108,10 @@ def _effective_foods(
         ids=requested_ids,
         persisted_ids=persisted_ids,
     )
+    if not all(_food_id(food_id) for food_id in resolved.values()):
+        raise MealPlanIngredientResolutionError(
+            "Additional food restriction resolved to a noncanonical UUID."
+        )
     if not requested_codes.issubset(resolved) or not requested_ids.issubset(
         resolved.values()
     ):

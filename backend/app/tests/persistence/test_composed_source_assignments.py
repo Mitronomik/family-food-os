@@ -246,3 +246,26 @@ def test_rejected_assignment_preserves_complete_predecessor(week, case, error):
     with SqlAlchemyMealPlanReadScope(engine) as read:
         assert read.plans.get_current(home, draft.plan.week_start) == setup.anchored
         assert read.plans.get_detail(home, draft.plan.id) is None
+
+
+def test_additional_code_requires_canonical_uuid_even_for_known_complete_source(week):
+    config, engine, setup, _, (draft, _) = week
+    with sqlite3.connect(config.path) as db:
+        db.execute(
+            "INSERT INTO food_ingredients "
+            "(id, canonical_code, canonical_name, canonical_name_key, category_code, "
+            "default_unit, allergens_reviewed, is_active, created_at, updated_at) "
+            "VALUES (?, 'BAD_TEST_FOOD', 'Тест', 'проверка uuid', 'other', "
+            "'g', 0, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            ("0" * 32,),
+        )
+    before = database_snapshot(config.path)
+    with pytest.raises(MealPlanIngredientResolutionError):
+        write(
+            engine,
+            draft,
+            excluded_food_codes_by_member={
+                setup.members[0].id: frozenset({"BAD_TEST_FOOD"})
+            },
+        )
+    assert database_snapshot(config.path) == before
