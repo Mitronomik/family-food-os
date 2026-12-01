@@ -306,7 +306,7 @@ changes them:
 ──────── GATE 1 — PLANNING CORE ────────
 
 → PR9   Shopping Engine
-→ Evidence Registry actual private pilot (runtime #319 accepted)
+✅ Evidence Registry actual private pilot (technical acceptance per operator report; #317 closed)
 → CORE-INTEGRATION-RECOVERY (bounded diagnostic and approved correction if needed)
 → WEEKLY-QUALITY-BASELINE (bounded assessment, not a new positive Gate2 gate)
 → PR10-CORE  truthful safe-now Prep (A1 diagnostic accepted; A2/D3/B/C remain)
