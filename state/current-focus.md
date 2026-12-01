@@ -1,3 +1,9 @@
+# 2026-12-02 — Composite Meal Planning (#320)
+
+Deliver the docs-only [Composite Meal Planning contract](../docs/family-food/composite-meal-planning-contract-2026-12-02.md). On verified merge begin internal deterministic lunch selection. Require scoped evidence for every positive claim.
+
+---
+
 # 2026-12-02 — Weekly quality baseline (#320)
 
 Measure the accepted 3-member technical week in the [weekly quality baseline](../docs/family-food/weekly-quality-baseline-2026-12-02.md). After verified acceptance, present the bounded repair and accepted technical-fixture routes under §4 and check the remaining PR10 A2/D3 prerequisites before dependent runtime.

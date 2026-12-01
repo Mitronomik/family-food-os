@@ -31,6 +31,8 @@
 
 > **Owner-approved limited sequencing exception — 2026-11-26:** [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md) permitted one early internal target PWA shell + member exclusions slice, delivered by #311. No further early frontend work.
 >
+> **Owner decision of 2026-12-02.** The [Composite Meal Planning amendment and contract](composite-meal-planning-contract-2026-12-02.md) inserts component selection, joint Servings, bounded nutrient recovery and a separate realistic diagnostic week after #328 and before PR10-A2/D3. This changes ordering only within this scope. The technical Gate 2 fixture and release gates are preserved. Effective on reviewed merge.
+
 > **Later owner-approved product-first sequencing — 2026-11-30:** [Core Integration Recovery addendum](master-roadmap-addendum-2026-11-30-core-recovery.md) records accepted #319 and the bounded private Registry pilot → core integration recovery → weekly quality baseline before resuming PR10 → PR10-PDF → Gate2. It supersedes only ADR 0033's immediate-return sequencing clause; no gate or release predicate waived, no blanket runtime authorization. Effective on reviewed merge of this amendment.
 
 ## 1. Authority
