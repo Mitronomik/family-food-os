@@ -246,7 +246,16 @@ def test_anchor_attendance_scope_budget_and_preference_snapshot():
     )
 
 
-@pytest.mark.parametrize("factor", [Decimal("1.0000001"), Decimal("NaN"), Decimal(-1)])
+@pytest.mark.parametrize(
+    "factor",
+    [
+        Decimal("1.0000001"),
+        Decimal("1.0000000"),
+        Decimal(1_000_000_000_000),
+        Decimal("NaN"),
+        Decimal(-1),
+    ],
+)
 def test_bad_factor_cannot_be_rounded_into_an_admissible_result(factor):
     plan, people, pool = _control(members=1)
     member = people[0]
@@ -313,3 +322,31 @@ def test_known_zero_energy_component_and_shared_preparation_break_ties():
         anchor.recipe_version_id,
         rich.recipe_version_id,
     ]
+
+
+def test_one_applicability_pin_cannot_broaden_the_approved_batch_scale():
+    plan, people, pool = _control(members=1)
+    first, lean, rich = pool.components
+    restricted = replace(
+        pool,
+        components=(replace(first, batch_factors=frozenset({Decimal(2)})), lean, rich),
+    )
+    assert _select(plan, people, restricted).status == LunchSelectionStatus.INFEASIBLE
+    for options in ((restricted, pool), (pool, restricted)):
+        result = select_composite_lunch(
+            plan,
+            plan.events[0].id,
+            targets_kcal={people[0]: Decimal(300)},
+            options=options,
+            exclusions_by_member={people[0]: frozenset()},
+        )
+        assert result.status == LunchSelectionStatus.INVALID_INPUT
+        assert result.reasons == ("CONFLICTING_QUALIFICATION_PIN",)
+
+
+@pytest.mark.parametrize("field", ["member_course_maxima", "fixed_factors_by_member"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_malformed_member_maps_return_a_typed_error(field, nested):
+    plan, people, pool = _control(members=1)
+    bad = replace(pool, **{field: {people[0]: None} if nested else None})
+    assert _select(plan, people, bad).status == LunchSelectionStatus.INVALID_INPUT

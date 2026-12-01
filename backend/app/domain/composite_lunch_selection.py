@@ -20,6 +20,7 @@ from app.domain.meal_compositions import (
     MealEventCompositionDraft,
     MemberComponentServingDraft,
     validate_composition_draft,
+    validate_persisted_component_portion,
 )
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MealPlanDetail, MealSourceKind
@@ -246,6 +247,7 @@ def select_composite_lunch(
         return _failure(
             LunchSelectionStatus.INVALID_INPUT, "INVALID_EXCLUSION_SNAPSHOT"
         )
+    qualification_pins = {}
     recipe_pins = {}
     rule_pins = {}
     best = None
@@ -262,6 +264,8 @@ def select_composite_lunch(
                     or not isinstance(structure.rule, DraftMealStructureRule)
                     or type(structure.standalone) is not bool
                     or structure.rule.meal_role is not MealRole.LUNCH
+                    or not isinstance(structure.fixed_factors_by_member, Mapping)
+                    or not isinstance(structure.member_course_maxima, Mapping)
                     or structure.fixed_factors_by_member.keys() != set(members)
                     or structure.member_course_maxima.keys() != set(members)
                 ):
@@ -284,7 +288,8 @@ def select_composite_lunch(
                     continue
                 permitted = {r.kind: r.maximum for r in structure.rule.requirements}
                 if any(
-                    limits.keys() != permitted.keys()
+                    not isinstance(limits, Mapping)
+                    or limits.keys() != permitted.keys()
                     or any(
                         type(n) is not int or not 0 <= n <= permitted[k]
                         for k, n in limits.items()
@@ -329,6 +334,11 @@ def select_composite_lunch(
                             LunchSelectionStatus.INVALID_INPUT,
                             "CONFLICTING_RECIPE_VERSION",
                         )
+                if any(
+                    not isinstance(offers, Mapping)
+                    for offers in structure.fixed_factors_by_member.values()
+                ):
+                    raise ValueError("Invalid member offer map")
                 offers = tuple(
                     (member, version, factor)
                     for member in members
@@ -336,13 +346,25 @@ def select_composite_lunch(
                         member
                     ].items()
                 )
-                if any(
-                    version not in facts
-                    or not _positive(factor)
-                    or factor.quantize(Decimal("0.000001")) != factor
-                    for _, version, factor in offers
-                ):
-                    raise ValueError("Invalid member offer")
+                for _, version, factor in offers:
+                    if version not in facts:
+                        raise ValueError("Unknown version in member offer")
+                    validate_persisted_component_portion(factor)
+                qualification = (
+                    structure.rule,
+                    structure.standalone,
+                    facts,
+                    structure.fixed_factors_by_member,
+                    structure.member_course_maxima,
+                )
+                if structure.qualification_pin in qualification_pins:
+                    if qualification_pins[structure.qualification_pin] != qualification:
+                        return _failure(
+                            LunchSelectionStatus.INVALID_INPUT,
+                            "CONFLICTING_QUALIFICATION_PIN",
+                        )
+                    continue
+                qualification_pins[structure.qualification_pin] = qualification
                 for selection in product((False, True), repeat=len(offers)):
                     if examined == search_limit:
                         return _failure(

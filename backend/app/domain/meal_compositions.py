@@ -421,6 +421,13 @@ class PersistedMealComponent:
         object.__setattr__(self, "course", _course(self.course))
 
 
+def validate_persisted_component_portion(value: Decimal) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite() or value <= 0:
+        raise _issue("portion_servings", "A finite positive Decimal is required.")
+    if value.as_tuple().exponent < -6 or value > Decimal("999999999999.999999"):
+        raise _issue("portion_servings", "Component portion exceeds exact bounds.")
+
+
 @dataclass(frozen=True)
 class PersistedMemberComponentServing:
     component_id: UUID
@@ -431,11 +438,7 @@ class PersistedMemberComponentServing:
     def __post_init__(self) -> None:
         _id(self.component_id, "component_id")
         _id(self.member_id, "member_id")
-        value = self.portion_servings
-        if not isinstance(value, Decimal) or not value.is_finite() or value <= 0:
-            raise _issue("portion_servings", "A finite positive Decimal is required.")
-        if value.as_tuple().exponent < -6 or value > Decimal("999999999999.999999"):
-            raise _issue("portion_servings", "Component portion exceeds exact bounds.")
+        validate_persisted_component_portion(self.portion_servings)
 
 
 @dataclass(frozen=True)
