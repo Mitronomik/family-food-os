@@ -39,6 +39,21 @@ delegation itself always require explicit post-review owner authorization.
 
 **Scope.** The owner's standing instruction of 2026-12-01 covers one bounded
 engineering step at a time on the approved [#320 roadmap](master-roadmap-addendum-2026-11-30-core-recovery.md).
+For this delegation, the owner selected the following order:
+
+1. Composition Admission Contract → its bounded implementation → internal Shopping
+   V2 integration → Weekly Quality Baseline.
+2. Remaining PR10-A2/D3 → PR10-B → PR10-C → PR10-PDF → technical Gate 2.
+3. Consumer PR11–PR15 on frontend-next → Gate 3 → Product Release Readiness
+   (SAFE_BATCH_READY, PORTION_RELEASE_READY, supported members and Data Readiness).
+4. SHARED-1 → SHARED-2 → SHARED-3 → Gate 4 → beta preparation. Report BETA_READY
+   only with the required evidence. Operating the actual beta and declaring its
+   completion require separate authorization and evidence of actual use.
+
+Evidence Registry expansion, full catalogue automation, Retail, optional AI and
+commercial work are outside this delegation. Preserve any owner decision point
+in the roadmap, including disposition of a blocked integration or baseline.
+
 Record the step, authorization, accepted base, acceptance criteria and applicable
 contract in current focus or its linked issue before work. Apply any narrower
 owner instruction or later revocation. A roadmap listing alone grants no authority.
