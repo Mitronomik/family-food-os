@@ -1,3 +1,9 @@
+# 2026-12-02 — Real-source Shopping V2 integration (#320)
+
+Branch `codex/shopping-v2-real-integration` starts from `c813e96f599f700f5c6fd8b11f4f27b35a0c20ed`. Verify the real Shopping receipt in the core recovery workflow and the tests for stale revisions, V1 history and rollback. Use the independent reviews, live CI and merge state to determine acceptance.
+
+---
+
 # 2026-12-01 — Composition Admission implementation (#320)
 
 Branch `codex/composition-admission-implementation` integrates #324 and #325. Verify the #322 soup/goulash regression, the card 303 variant III per-member fixture, typed negative controls, and SQLite concurrency and rollback. Verify exact HEAD, CI, independent reviews and merge before beginning Shopping V2.

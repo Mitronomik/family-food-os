@@ -1,3 +1,9 @@
+# 2026-12-02 — Real-source Shopping V2 integration (#320)
+
+Prove internal Shopping V2 from the committed seven-day source-backed MealPlan under the [Shopping contract](../docs/family-food/shopping-composition-demand-implementation-contract-2026-11-18.md). Check exact quantities, Pantry allocation, replay and transaction failures in a disposable synthetic household. The weekly quality baseline follows verified acceptance.
+
+---
+
 # 2026-12-01 — Composition Admission implementation (#320)
 
 Implement and verify the internal Composition Admission writer under the [accepted contract](../docs/family-food/composition-admission-contract-2026-12-01.md) on #325 main `db75bfe73b8fa67a5ab6a574ca2eb2e85c71b5cb`. The two real diagnostic positives require fresh database readback. Internal Shopping V2 follows in a separate step.
