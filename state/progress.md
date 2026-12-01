@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission implementation (#320)
+
+[PR #325](https://github.com/Mitronomik/family-food-os/pull/325) merged as `db75bfe73b8fa67a5ab6a574ca2eb2e85c71b5cb`. Its tree matches independently reviewed `548976402920201ee34a94d40fc85e507120e52c`; all 23 PR workflows passed. The [historical Phase 1 report](../docs/family-food/core-integration-recovery-phase1.md) preserves the pre-fix behavior of #322.
+
+---
+
 # 2026-12-01 — Composition Admission source addendum (#320)
 
 [PR #324](https://github.com/Mitronomik/family-food-os/pull/324) merged as `b8412d560a132dd14b0e327431888939613eb724` after both final reviews and 23 successful workflows on `f59ad8ae3339957ab89f03d7cc2867eb0721918b`. The public R1-F card 303, variant III and its accepted catalogue row support review of one bounded source rule. Runtime acceptance and Shopping V2 remain pending.

@@ -1,8 +1,4 @@
-"""Read-only admission inventory on an owned disposable real-catalogue week.
-
-Setup writes only to a freshly seeded temporary DB. After setup no plan,
-Shopping or Pantry writes are allowed. Never treat a draft as admission.
-"""
+"""Exercise diagnostic composition admission on disposable copies of a real-catalogue week."""
 
 from __future__ import annotations
 
@@ -11,6 +7,7 @@ import json
 import os
 import sqlite3
 import tempfile
+from collections import Counter
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -30,11 +27,20 @@ from app.domain.meal_compositions import (
     RequiredCourseCoverage,
 )
 from app.domain.meal_patterns import MealRole
-from app.domain.meal_plans import MealSourceKind
+from app.domain.meal_plans import MealPlanStatus, MealSourceKind
 from app.domain.planner import PlannerSuccess, generate_week
 from app.domain.recipe_nutrition_v2 import RecipeNutritionAuthorityKind
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
-from app.persistence.sqlalchemy_core.meal_plan_uow import SqlAlchemyMealPlanReadScope
+from app.persistence.sqlalchemy_core.food_ingredient_composition import (
+    create_food_catalogue_service,
+)
+from app.persistence.sqlalchemy_core.household_composition import (
+    create_household_service,
+)
+from app.persistence.sqlalchemy_core.meal_plan_uow import (
+    SqlAlchemyMealPlanReadScope,
+    SqlAlchemyMealPlanUnitOfWork,
+)
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyRecipeNutritionV2ReadScope,
 )
@@ -42,11 +48,15 @@ from app.persistence.sqlalchemy_core.shopping_uow import SqlAlchemyShoppingReadS
 from app.seed.dc4_a3_russian_step_corrections import (
     seed_dc4_a3_russian_step_corrections,
 )
+from app.services.food_composition import load_dag
 from app.services.meal_plan_composition_revisions import (
     make_complete_diagnostic_revision,
     persist_diagnostic_composition_revision,
 )
-from app.services.meal_plan_contracts import MealPlanPersistenceConflictError
+from app.services.meal_plan_contracts import (
+    MealPlanFoodExclusionConflictError,
+    MealPlanIngredientResolutionError,
+)
 from app.services.meal_plans import MealEventDraft
 from app.services.planner import (
     AuthoritativeGenerationRequest,
@@ -62,7 +72,7 @@ from scripts.audit_dc4_corpus_readiness_rerun import (
     _services,
 )
 
-SCHEMA = "CORE_INTEGRATION_RECOVERY_V1"
+SCHEMA = "CORE_INTEGRATION_RECOVERY_V2"
 CODES = (
     "MR2019_1_2A_VEGETARIAN_CABBAGE_SOUP",
     "SCHOOL2022_54_2M_BEEF_GOULASH",
@@ -71,42 +81,19 @@ EXCLUDED = "BEEF_CATEGORY_1_RAW"
 CAPTURED = datetime(2026, 12, 1, 10, tzinfo=UTC)
 
 
-class InsertBoundaryReached(Exception):
-    """Stop at the real service's final insertion boundary, without writing."""
-
-
-def _stop_insert(_detail):
-    raise InsertBoundaryReached
-
-
-def probe_admission(engine, draft, exclusions):
-    """Run the actual service predicates with real read repositories.
-
-    The test adapter exposes only the read calls and a hard stop at insertion.
-    Reaching that stop is not a persisted revision or consumer authorization.
-    """
-    with SqlAlchemyMealPlanReadScope(engine) as read:
-        plans = SimpleNamespace(
-            get_current=read.plans.get_current,
-            get_diagnostic_rule_digests=read.plans.get_diagnostic_rule_digests,
-            get_diagnostic_recipe_facts=read.plans.get_diagnostic_recipe_facts,
-            _insert_validated_diagnostic_detail=_stop_insert,
+def commit_draft(engine, draft, exclusions):
+    with SqlAlchemyMealPlanUnitOfWork(
+        engine, enable_internal_composition_writes=True
+    ) as scope:
+        persist_diagnostic_composition_revision(
+            scope,
+            draft,
+            excluded_food_codes_by_member=exclusions,
+            excluded_allergen_codes_by_member={
+                member: frozenset() for member in exclusions
+            },
         )
-        scope = SimpleNamespace(plans=plans, selections=read.selections)
-        try:
-            persist_diagnostic_composition_revision(
-                scope,
-                draft,
-                excluded_food_codes_by_member=exclusions,
-                excluded_allergen_codes_by_member={
-                    member: frozenset() for member in exclusions
-                },
-            )
-        except MealPlanPersistenceConflictError as exc:
-            return {"status": "BLOCKED", "reason": str(exc)}
-        except InsertBoundaryReached:
-            return {"status": "INSERT_BOUNDARY_REACHED", "reason": None}
-    raise AssertionError("Unexpected return without reaching insertion boundary")
+        scope.commit()
 
 
 def database_snapshot(path):
@@ -158,18 +145,11 @@ def _resolved_ids(scope, ingredient):
     binding = scope.bindings.get(ingredient.id)
     if binding is None:
         return set(), "NO_RECIPE_COMPOSITION_BINDING"
-    ids = set()
-    seen = set()
-    stack = [binding.composition_version_id]
-    while stack:
-        version_id = stack.pop()
-        if version_id in seen:
-            continue
-        seen.add(version_id)
-        version = scope.compositions.get(version_id)
-        ids.add(version.food_ingredient_id)
-        stack.extend(node.child_version_id for node in version.nodes)
-    return ids, "PINNED_COMPOSITION_GRAPH_READ"
+    graph = load_dag(binding.composition_version_id, scope.compositions)
+    assert graph[-1].food_ingredient_id == ingredient.food_ingredient_id
+    return {
+        version.food_ingredient_id for version in graph
+    }, "PINNED_COMPOSITION_GRAPH_READ"
 
 
 def _draft(prior, target, members, sources, selections):
@@ -214,8 +194,7 @@ def _setup(engine):
     )
     members = tuple(_add_member(homes, home.id, i) for i in (1, 2))
     selections = tuple(
-        _accept_custom_pattern(plans, home.id, m.id, (MealRole.LUNCH,))
-        for m in members
+        _accept_custom_pattern(plans, home.id, m.id, (MealRole.LUNCH,)) for m in members
     )
     command = AuthoritativeGenerationRequest(
         home.id, WEEK_START, tuple(GenerationMemberConstraints(m.id) for m in members)
@@ -249,7 +228,9 @@ def _setup(engine):
                     else portions
                 ),
                 recipe_version_id=(
-                    second.version.id if event.id == target.id else event.recipe_version_id
+                    second.version.id
+                    if event.id == target.id
+                    else event.recipe_version_id
                 ),
                 source_reference=None,
             )
@@ -270,7 +251,8 @@ def _setup(engine):
     )
     assert anchored.plan.supersedes_plan_id == original.plan.id
     anchor = next(
-        e for e in anchored.events
+        e
+        for e in anchored.events
         if (e.local_date, e.position) == (target.local_date, target.position)
     )
     sources = ((first, MealCourseKind.FIRST), (second, MealCourseKind.SECOND))
@@ -281,40 +263,52 @@ def _setup(engine):
             for row in second.ingredients
             if read.foods.get(row.food_ingredient_id).canonical_code == EXCLUDED
         )
-    assert homes.replace_member_excluded_food_ids(
-        home.id, members[0].id, expected=frozenset(), selected=frozenset({beef.id})
-    )
     return SimpleNamespace(
-        home=home, members=members, command=command, planner=planner,
-        homes=homes, nutrition=nutrition, original=original, anchored=anchored,
-        draft=draft, sources=sources, beef=beef,
+        home=home,
+        members=members,
+        command=command,
+        planner=planner,
+        homes=homes,
+        nutrition=nutrition,
+        original=original,
+        anchored=anchored,
+        draft=draft,
+        sources=sources,
+        beef=beef,
     )
 
 
 def _inventory(engine, setup):
     a, b = setup.members
+    assert setup.homes.replace_member_excluded_food_ids(
+        setup.home.id, a.id, expected=frozenset(), selected=frozenset({setup.beef.id})
+    )
     stored = {
         m.id: setup.homes.list_member_excluded_food_ids(setup.home.id, m.id)
         for m in setup.members
     }
     assert stored == {a.id: frozenset({setup.beef.id}), b.id: frozenset()}
     request = setup.planner.compose_authoritative_request(setup.command)
-    assert {m.member_id: m.excluded_food_ingredient_ids for m in request.members} == stored
+    assert {
+        m.member_id: m.excluded_food_ingredient_ids for m in request.members
+    } == stored
     regenerated = generate_week(request, PLANNER_CONFIG)
     assert isinstance(regenerated, PlannerSuccess)
     candidates = {c.recipe_version_id: c for c in request.candidates}
     checked = 0
     for event in regenerated.events:
         if a.id in event.participant_member_ids:
-            assert setup.beef.id not in candidates[event.recipe_version_id].food_ingredient_ids
+            assert (
+                setup.beef.id
+                not in candidates[event.recipe_version_id].food_ingredient_ids
+            )
             checked += 1
     assert checked == 7
 
-    empty = {a.id: frozenset(), b.id: frozenset()}
-    explicit = {a.id: frozenset({EXCLUDED}), b.id: frozenset()}
-    omitted_probe = probe_admission(engine, setup.draft, empty)
-    explicit_probe = probe_admission(engine, setup.draft, explicit)
     components = []
+    composition = setup.draft.compositions[0]
+    part_ids = {part.recipe_version_id: part.id for part in composition.components}
+    member_labels = {a.id: "A", b.id: "B"}
     with (
         SqlAlchemyShoppingReadScope(engine) as read,
         SqlAlchemyRecipeNutritionV2ReadScope(engine) as composition_read,
@@ -326,49 +320,65 @@ def _inventory(engine, setup):
                 assert food is not None
                 nested, resolution = _resolved_ids(composition_read, ingredient)
                 resolved = nested | {food.id}
-                rows.append({
-                    "position": ingredient.position,
-                    "code": food.canonical_code,
-                    "food_id": str(food.id),
-                    "quantity": str(ingredient.quantity),
-                    "unit": str(ingredient.unit),
-                    "default_unit": str(food.default_unit),
-                    "active": food.is_active,
-                    "optional": ingredient.optional,
-                    "allergens_reviewed": food.allergens_reviewed,
-                    "nested_resolution": resolution,
-                    "resolved_food_ids": sorted(str(fid) for fid in resolved),
-                    "member_a_intersection": bool(resolved & stored[a.id]),
-                    "member_b_intersection": bool(resolved & stored[b.id]),
-                })
-            components.append({
-                "recipe_code": detail.recipe.canonical_code,
-                "recipe_version_id": str(detail.version.id),
-                "version": detail.version.version_number,
-                "course": course.value,
-                "source_recipe_id": detail.version.source_recipe_id,
-                "source_document_sha256": detail.version.source_document_sha256,
-                "source_status": detail.version.verification_status.value,
-                "rights_status": detail.version.rights_review_status.value,
-                "independent_source_review": "NOT_PERFORMED",
-                "member_scales": {"A": "1", "B": "1"},
-                "base_servings": str(detail.version.base_servings),
-                "source_original_servings": str(detail.version.source_original_servings),
-                "source_output_g": (
-                    None if detail.version.source_output_g is None
-                    else str(detail.version.source_output_g)
-                ),
-                "role_suitability": "UNKNOWN",
-                "physical_member_portion": "NOT_PROVEN",
-                "nutrition": _nutrition(setup.nutrition, detail.version.id),
-                "ingredients": rows,
-            })
-        assert read.plans.get_detail(setup.home.id, setup.original.plan.id) == setup.original
+                rows.append(
+                    {
+                        "position": ingredient.position,
+                        "code": food.canonical_code,
+                        "food_id": str(food.id),
+                        "quantity": str(ingredient.quantity),
+                        "unit": str(ingredient.unit),
+                        "default_unit": str(food.default_unit),
+                        "active": food.is_active,
+                        "optional": ingredient.optional,
+                        "allergens_reviewed": food.allergens_reviewed,
+                        "nested_resolution": resolution,
+                        "resolved_food_ids": sorted(str(fid) for fid in resolved),
+                        "member_a_intersection": bool(resolved & stored[a.id]),
+                        "member_b_intersection": bool(resolved & stored[b.id]),
+                    }
+                )
+            components.append(
+                {
+                    "recipe_code": detail.recipe.canonical_code,
+                    "recipe_version_id": str(detail.version.id),
+                    "version": detail.version.version_number,
+                    "course": course.value,
+                    "source_recipe_id": detail.version.source_recipe_id,
+                    "source_document_sha256": detail.version.source_document_sha256,
+                    "source_status": detail.version.verification_status.value,
+                    "rights_status": detail.version.rights_review_status.value,
+                    "independent_source_review": "NOT_PERFORMED",
+                    "member_scales": {
+                        member_labels[serving.member_id]: str(serving.portion_servings)
+                        for serving in composition.servings
+                        if serving.component_id == part_ids[detail.version.id]
+                    },
+                    "base_servings": str(detail.version.base_servings),
+                    "source_original_servings": str(
+                        detail.version.source_original_servings
+                    ),
+                    "source_output_g": (
+                        None
+                        if detail.version.source_output_g is None
+                        else str(detail.version.source_output_g)
+                    ),
+                    "role_suitability": "UNKNOWN",
+                    "physical_member_portion": "NOT_PROVEN",
+                    "nutrition": _nutrition(setup.nutrition, detail.version.id),
+                    "ingredients": rows,
+                }
+            )
+        assert (
+            read.plans.get_detail(setup.home.id, setup.original.plan.id)
+            == setup.original
+        )
         assert read.plans.get_current(setup.home.id, WEEK_START) == setup.anchored
         assert read.plans.get_detail(setup.home.id, setup.draft.plan.id) is None
 
-    blocked = [
-        row["code"] for part in components for row in part["ingredients"]
+    unreviewed = [
+        row["code"]
+        for part in components
+        for row in part["ingredients"]
         if not row["allergens_reviewed"]
     ]
     return {
@@ -379,20 +389,100 @@ def _inventory(engine, setup):
         "baseline_servings": len(setup.original.servings),
         "draft_events": len(setup.draft.events),
         "draft_component_servings": len(setup.draft.compositions[0].servings),
-        "persisted_exclusions": {"A": [EXCLUDED], "B": []},
+        "inventory_persisted_exclusions": {"A": [EXCLUDED], "B": []},
         "planner_member_a_checked_events": checked,
         "planner_persisted_exclusion_union": "PASS",
-        "admission_empty_caller_map": omitted_probe,
-        "admission_explicit_food_code": explicit_probe,
-        "unreviewed_ingredient_rows": len(blocked),
-        "unreviewed_food_codes": sorted(set(blocked)),
+        "unreviewed_ingredient_rows": len(unreviewed),
+        "unreviewed_food_codes": sorted(set(unreviewed)),
         "components": components,
-        "shopping_v2": "NOT_RUN_SOURCE_ADMISSION_BLOCKED"
-        if omitted_probe["status"] == "BLOCKED" else "NOT_RUN_UNPERSISTED_DRAFT",
+        "shopping_v2": "NOT_RUN_SEPARATE_INTEGRATION_STEP",
         "consumer_activation": "NO_GO",
         "prep_safety": "NOT_PROVEN",
-        "old_plan_and_current_anchor_preserved": True,
     }
+
+
+def _check_rejection(engine, path, setup, extras, expected_error):
+    before = database_snapshot(path)
+    try:
+        commit_draft(engine, setup.draft, extras)
+    except expected_error as error:
+        result = {
+            "status": "BLOCKED",
+            "error_type": type(error).__name__,
+            "reason": str(error),
+        }
+    else:
+        raise AssertionError(
+            f"Expected {expected_error.__name__}; committed an invalid revision"
+        )
+    assert database_snapshot(path) == before
+    with SqlAlchemyMealPlanReadScope(engine) as scope:
+        assert (
+            scope.plans.get_detail(setup.home.id, setup.original.plan.id)
+            == setup.original
+        )
+        assert scope.plans.get_current(setup.home.id, WEEK_START) == setup.anchored
+        assert scope.plans.get_detail(setup.home.id, setup.draft.plan.id) is None
+        assert scope.plans.list_history(setup.home.id, WEEK_START) == [
+            setup.original.plan,
+            setup.anchored.plan,
+        ]
+    result["database_unchanged"] = True
+    return result
+
+
+def _check_commit(config, setup, empty):
+    engine = create_sqlite_engine(config)
+    try:
+        homes = create_household_service(engine)
+        assert {
+            m.id: homes.list_member_excluded_food_ids(setup.home.id, m.id)
+            for m in setup.members
+        } == empty
+
+        before = Counter(database_snapshot(config.path)[1])
+        commit_draft(engine, setup.draft, empty)
+        engine.dispose()
+        with SqlAlchemyMealPlanReadScope(engine) as scope:
+            assert (
+                scope.plans.get_detail(setup.home.id, setup.original.plan.id)
+                == setup.original
+            )
+            assert (
+                scope.plans.get_detail(setup.home.id, setup.anchored.plan.id)
+                == setup.anchored
+            )
+            saved = scope.plans.get_detail(setup.home.id, setup.draft.plan.id)
+            assert saved == setup.draft
+            assert saved.plan.status is MealPlanStatus.DRAFT
+            assert scope.plans.get_current(setup.home.id, WEEK_START) == saved
+            assert scope.plans.list_history(setup.home.id, WEEK_START) == [
+                setup.original.plan,
+                setup.anchored.plan,
+                saved.plan,
+            ]
+        after = Counter(database_snapshot(config.path)[1])
+        assert not before - after  # Every previous row and schema object survives.
+        assert all(
+            statement.startswith(('INSERT INTO "meal_plan', 'INSERT INTO "servings"'))
+            for statement in after - before
+        )
+        return {
+            "status": "COMMITTED",
+            "plan_id": str(saved.plan.id),
+            "supersedes_plan_id": str(saved.plan.supersedes_plan_id),
+            "admission_status": saved.compositions[0].admission_status,
+            "rule": saved.compositions[0].rule.code,
+            "rule_version": saved.compositions[0].rule.version,
+            "stored_exclusions": {"A": [], "B": []},
+            "additional_exclusions": {"A": [], "B": []},
+            "fresh_readback": "EXACT",
+            "nested_completeness": "UNKNOWN",
+            "prior_revisions_preserved": True,
+            "non_mealplan_data_unchanged": True,
+        }
+    finally:
+        engine.dispose()
 
 
 def build_report():
@@ -405,12 +495,52 @@ def build_report():
         try:
             setup = _setup(engine)
             with sqlite3.connect(config.path.as_uri() + "?mode=ro", uri=True) as db:
-                applied = {x[0] for x in db.execute("SELECT migration_id FROM schema_migrations")}
+                applied = {
+                    x[0]
+                    for x in db.execute("SELECT migration_id FROM schema_migrations")
+                }
             assert applied == set(expected_migration_ids())
-            before = database_snapshot(config.path)
+            # The positive and negative writers see the exact same synthetic
+            # Household, immutable predecessor, RecipeVersion pins and draft.
+            positive_config = DatabaseConfig(
+                path=Path(directory) / "empty-preferences.sqlite"
+            )
+            with (
+                sqlite3.connect(config.path.as_uri() + "?mode=ro", uri=True) as source,
+                sqlite3.connect(positive_config.path) as destination,
+            ):
+                source.backup(destination)
+            a, b = setup.members
+            empty = {a.id: frozenset(), b.id: frozenset()}
             report = _inventory(engine, setup)
-            assert database_snapshot(config.path) == before
-            report["assessment_db_unchanged"] = True
+            report["admission_empty_saved_and_additional"] = _check_commit(
+                positive_config, setup, empty
+            )
+            report["admission_saved_beef_empty_additional"] = _check_rejection(
+                engine, config.path, setup, empty, MealPlanFoodExclusionConflictError
+            )
+            report["admission_saved_beef_explicit_code"] = _check_rejection(
+                engine,
+                config.path,
+                setup,
+                {**empty, a.id: frozenset({EXCLUDED})},
+                MealPlanFoodExclusionConflictError,
+            )
+            egg = create_food_catalogue_service(engine).get_by_code("EGG")
+            assert all(
+                str(egg.id) not in row["resolved_food_ids"]
+                for part in report["components"]
+                for row in part["ingredients"]
+            )
+            assert setup.homes.replace_member_excluded_food_ids(
+                setup.home.id,
+                a.id,
+                expected=frozenset({setup.beef.id}),
+                selected=frozenset({egg.id}),
+            )
+            report["admission_saved_egg_unresolved"] = _check_rejection(
+                engine, config.path, setup, empty, MealPlanIngredientResolutionError
+            )
             report["migration_head"] = expected_migration_ids()[-1]
             return report
         finally:

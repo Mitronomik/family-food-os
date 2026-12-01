@@ -7,22 +7,19 @@ Only the target source-recipe event changes into a composed diagnostic event.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from uuid import UUID, uuid4
 
 from app.domain.errors import DomainValidationError
-from app.domain.food_ingredients import normalize_allergen_code
 from app.domain.meal_compositions import (
-    COMPOSITION_ADMISSION,
     DraftMealStructureRule,
     MealEventCompositionDraft,
     PersistedMealComponent,
     PersistedMealEventComposition,
     PersistedMemberComponentServing,
     assert_complete_revision_preservation,
-    rule_snapshot_digest,
     validate_composition_draft,
 )
 from app.domain.meal_plans import (
@@ -32,8 +29,11 @@ from app.domain.meal_plans import (
     MemberMealPatternSelectionDetail,
     validate_complete_plan,
 )
+from app.services.meal_plan_composition_admission import (
+    guard_diagnostic_member_exclusions,
+    validate_diagnostic_components,
+)
 from app.services.meal_plan_contracts import (
-    DiagnosticRecipeFacts,
     MealPlanPersistenceConflictError,
     MealPlanUnitOfWork,
 )
@@ -41,21 +41,15 @@ from app.services.meal_plan_contracts import (
 IdFactory = Callable[[], UUID]
 
 
-def _is_normalized_allergen(code: object) -> bool:
-    if not isinstance(code, str):
-        return False
-    try:
-        return normalize_allergen_code(code) == code
-    except DomainValidationError:
-        return False
-
-
 def persist_diagnostic_composition_revision(
     uow: MealPlanUnitOfWork,
     detail: MealPlanDetail,
     *,
-    excluded_food_codes_by_member: dict[UUID, frozenset[str]],
-    excluded_allergen_codes_by_member: dict[UUID, frozenset[str]],
+    excluded_food_ingredient_ids_by_member: Mapping[UUID, frozenset[UUID]]
+    | None = None,
+    excluded_food_codes_by_member: Mapping[UUID, frozenset[str]] | None = None,
+    excluded_allergen_codes_by_member: Mapping[UUID, frozenset[str]] | None = None,
+    expected_member_exclusions: Mapping[UUID, frozenset[UUID]] | None = None,
 ) -> None:
     """Validate a synthetic complete-week revision and insert in ONE active UoW.
 
@@ -70,6 +64,7 @@ def persist_diagnostic_composition_revision(
         raise MealPlanPersistenceConflictError(
             "Only complete diagnostic DRAFT revisions are supported."
         )
+    stored = guard_diagnostic_member_exclusions(uow, detail, expected_member_exclusions)
     previous = uow.plans.get_current(detail.plan.household_id, detail.plan.week_start)
     if previous is None or previous.plan.id != detail.plan.supersedes_plan_id:
         raise MealPlanPersistenceConflictError(
@@ -119,104 +114,14 @@ def persist_diagnostic_composition_revision(
             "Incomplete/changed source week or member meal-pattern coverage."
         ) from exc
 
-    pinned_members = {pin.member_id for pin in detail.member_selections}
-    if set(excluded_food_codes_by_member) != pinned_members or any(
-        not isinstance(codes, frozenset)
-        or any(not isinstance(code, str) or not code for code in codes)
-        for codes in excluded_food_codes_by_member.values()
-    ):
-        raise MealPlanPersistenceConflictError(
-            "Explicit synthetic participant exclusions are required."
-        )
-    if set(excluded_allergen_codes_by_member) != pinned_members or any(
-        not isinstance(codes, frozenset)
-        or any(not _is_normalized_allergen(code) for code in codes)
-        for codes in excluded_allergen_codes_by_member.values()
-    ):
-        raise MealPlanPersistenceConflictError(
-            "Explicit normalized allergen exclusions are required for every participant."
-        )
-
-    identities = {(comp.rule.code, comp.rule.version) for comp in detail.compositions}
-    rule_hashes = uow.plans.get_diagnostic_rule_digests(identities)
-    source_ids = {
-        part.recipe_version_id
-        for comp in detail.compositions
-        for part in comp.components
-    }
-    recipes = uow.plans.get_diagnostic_recipe_facts(source_ids)
-    for comp in detail.compositions:
-        if comp.admission_status != COMPOSITION_ADMISSION:
-            raise MealPlanPersistenceConflictError("No published composition rule.")
-        digest = rule_snapshot_digest(comp.rule)
-        if any(
-            saved != digest
-            for saved in rule_hashes.get((comp.rule.code, comp.rule.version), ())
-        ):
-            raise MealPlanPersistenceConflictError(
-                "Changed rule requirements under the same code/version."
-            )
-        for part in comp.components:
-            facts: DiagnosticRecipeFacts | None = recipes.get(part.recipe_version_id)
-            if (
-                facts is None
-                or facts.verification_status != "SOURCE_VERIFIED"
-                or facts.rights_review_status != "REVIEWED"
-                or not facts.source_document_sha256
-            ):
-                raise MealPlanPersistenceConflictError(
-                    "Component RecipeVersion is not source/right verified."
-                )
-            if not facts.is_active:
-                raise MealPlanPersistenceConflictError(
-                    "Component source Recipe is not active."
-                )
-            if not facts.ingredients or any(
-                ingredient.optional
-                or not ingredient.is_active
-                or ingredient.unit != ingredient.default_unit
-                or ingredient.quantity <= 0
-                for ingredient in facts.ingredients
-            ):
-                raise MealPlanPersistenceConflictError(
-                    "Component FoodIngredient source/unit is not verified."
-                )
-            if any(
-                not ingredient.allergens_reviewed for ingredient in facts.ingredients
-            ):
-                raise MealPlanPersistenceConflictError(
-                    "Component ingredient allergen review is incomplete."
-                )
-            if any(
-                not _is_normalized_allergen(code)
-                for ingredient in facts.ingredients
-                for code in ingredient.allergen_codes
-            ):
-                raise MealPlanPersistenceConflictError(
-                    "Component ingredient allergen catalogue contains invalid codes."
-                )
-            present_foods = {
-                ingredient.canonical_code for ingredient in facts.ingredients
-            }
-            present_allergens = {
-                code
-                for ingredient in facts.ingredients
-                for code in ingredient.allergen_codes
-            }
-            for serving in comp.servings:
-                if serving.component_id != part.id:
-                    continue
-                if present_foods & excluded_food_codes_by_member[serving.member_id]:
-                    raise MealPlanPersistenceConflictError(
-                        "Member hard food exclusion violated by a component."
-                    )
-                if (
-                    present_allergens
-                    & excluded_allergen_codes_by_member[serving.member_id]
-                ):
-                    raise MealPlanPersistenceConflictError(
-                        "Member hard allergen exclusion violated by a component."
-                    )
+    validate_diagnostic_components(
+        uow.plans,
+        detail,
+        stored=stored,
+        additional_ids=excluded_food_ingredient_ids_by_member,
+        additional_codes=excluded_food_codes_by_member,
+        allergen_codes=excluded_allergen_codes_by_member,
+    )
     uow.plans._insert_validated_diagnostic_detail(detail)
 
 

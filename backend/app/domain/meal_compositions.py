@@ -560,6 +560,20 @@ def assert_complete_revision_preservation(
                 != set(old_servings_by_event.get(old.id, {}))
             ):
                 raise _issue("revision", "Target composite meal changed attendance.")
+            composition = new_composed[fresh.id]
+            if (
+                fresh.role != old.role
+                or composition.rule.meal_role != old.role
+                or sum(
+                    part.recipe_version_id == old.recipe_version_id
+                    for part in composition.components
+                )
+                != 1
+            ):
+                raise _issue(
+                    "revision",
+                    "Target must preserve its meal role and exact recipe anchor.",
+                )
             continue
         if (
             fresh.role != old.role

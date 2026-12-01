@@ -599,9 +599,17 @@ def test_p2_unreviewed_allergens_and_missing_member_map_fail_closed(tmp_path):
                 "WHERE canonical_code='TEST_POTATO'"
             )
         with pytest.raises(MealPlanPersistenceConflictError, match="allergen review"):
-            _write(engine, draft, people)
+            _write(
+                engine,
+                draft,
+                people,
+                excluded_allergens={people[0].id: frozenset({"MILK"})},
+            )
         with SqlAlchemyMealPlanReadScope(engine) as scope:
             assert scope.plans.get_current(home.id, prior.plan.week_start) == prior
+        _write(engine, draft, people)
+        with SqlAlchemyMealPlanReadScope(engine) as scope:
+            assert scope.plans.get_current(home.id, prior.plan.week_start) == draft
     finally:
         engine.dispose()
 
