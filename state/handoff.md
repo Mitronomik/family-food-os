@@ -1,6 +1,6 @@
 # 2026-12-01 — Composition Admission Contract ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
 
-[Contract](../docs/family-food/composition-admission-contract-2026-12-01.md) on `codex/composition-admission-contract`, accepted #323 merge `ca6c6e040db45be561b6adb507272595672c820b`. Verify the live PR, CI and exact-head reviews to determine its delivery state. After a verified merge, hold dependent implementation and Shopping V2 for the documented evidence or owner disposition. Preserve #322 as historical evidence, the synthetic household boundary and the closed Evidence Registry scope.
+[Contract](../docs/family-food/composition-admission-contract-2026-12-01.md) on `codex/composition-admission-contract`, accepted #323 merge `ca6c6e040db45be561b6adb507272595672c820b`. Verify the live PR, CI and exact-head reviews to determine its delivery state. After verified contract merge, implement and test the guarded diagnostic DRAFT, including real insert/readback with empty stored preferences and a discriminating saved-beef negative. Follow the documented STOP if a required case needs new authority. Shopping V2 integration follows separately. Preserve #322 as historical evidence, the synthetic household boundary and the closed Evidence Registry scope.
 
 ---
 

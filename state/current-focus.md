@@ -1,6 +1,6 @@
 # 2026-12-01 — Composition Admission Contract ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
 
-Active step on base `ca6c6e040db45be561b6adb507272595672c820b` is independent architectural and adversarial review of the docs-only [Composition Admission Contract](../docs/family-food/composition-admission-contract-2026-12-01.md). Delegated engineering delivery is active after #323. The contract records the NO_GO for dependent implementation pending real ingredient-closure evidence or the owner's decision under the roadmap addendum.
+Active step on base `ca6c6e040db45be561b6adb507272595672c820b` is independent architectural and adversarial review of the docs-only [Composition Admission Contract](../docs/family-food/composition-admission-contract-2026-12-01.md). Delegated engineering delivery is active after #323. After verified contract merge, implement the guarded diagnostic DRAFT. An empty effective preference after an authoritative read supports the real positive. For a nonempty preference, unresolved constituent membership blocks a disjointness claim.
 
 ---
 
