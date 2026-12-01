@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/core_integration_recovery.py'
       - 'backend/app/tests/test_core_integration_recovery.py'
+      - 'backend/app/tests/test_real_shopping_v2.py'
+      - 'backend/app/tests/test_real_shopping_v2_history.py'
       - '.github/workflows/core-integration-recovery.yml'
   workflow_dispatch:
 permissions:
@@ -37,7 +39,19 @@ jobs:
         with:
           name: core-recovery-diagnostic
           path: core-recovery.json
+      - name: Real Shopping V2 demand, history and rollback
+        run: |
+          python -m pytest -q --tb=short --basetemp="${{ runner.temp }}/shopping-v2-tests" \
+            backend/app/tests/test_real_shopping_v2.py \
+            backend/app/tests/test_real_shopping_v2_history.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-shopping-v2
+          path: ${{ runner.temp }}/shopping-v2-tests/test_real_shopping_v20/shopping-v2.json
+          if-no-files-found: error
       - name: Lint and scope
         run: |
           python -m ruff check scripts/core_integration_recovery.py backend/app/tests/test_core_integration_recovery.py
+          python -m ruff check backend/app/tests/test_real_shopping_v2*.py
+          python -m ruff format --check backend/app/tests/test_real_shopping_v2*.py
           git diff --check "${{ github.event.pull_request.base.sha }}"...HEAD

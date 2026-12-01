@@ -1,3 +1,9 @@
+# 2026-12-02 — Real-source Shopping V2 integration (#320)
+
+[Composition Admission #326](https://github.com/Mitronomik/family-food-os/pull/326) merged at `c813e96f599f700f5c6fd8b11f4f27b35a0c20ed`. Its tree matches reviewed `f2581e7c3bb39bd042eaed1df316891e3c82f3ab`. All 5,314 local backend and launcher tests, 28 PR workflows and the [main regression](https://github.com/Mitronomik/family-food-os/actions/runs/46747427854) passed. Independent architecture and adversarial reviews approved the corrected UUID check. See the [acceptance record](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7326333012).
+
+---
+
 # 2026-12-01 — Composition Admission implementation (#320)
 
 [PR #325](https://github.com/Mitronomik/family-food-os/pull/325) merged as `db75bfe73b8fa67a5ab6a574ca2eb2e85c71b5cb`. Its tree matches independently reviewed `548976402920201ee34a94d40fc85e507120e52c`; all 23 PR workflows passed. The [historical Phase 1 report](../docs/family-food/core-integration-recovery-phase1.md) preserves the pre-fix behavior of #322.
