@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission source addendum (#320)
+
+[PR #324](https://github.com/Mitronomik/family-food-os/pull/324) merged as `b8412d560a132dd14b0e327431888939613eb724` after both final reviews and 23 successful workflows on `f59ad8ae3339957ab89f03d7cc2867eb0721918b`. The public R1-F card 303, variant III and its accepted catalogue row support review of one bounded source rule. Runtime acceptance and Shopping V2 remain pending.
+
+---
+
 # 2026-12-01 — Composition Admission Contract ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
 
 [Governance PR #323](https://github.com/Mitronomik/family-food-os/pull/323) merged with explicit post-review owner authorization. Main tree matches reviewed `1d0958d20e527b7e3995951a49de54fc19d8ad0e` (23/23 PR workflows successful). In a disposable DC4-A3 fixture, the [composition contract preflight](../docs/family-food/composition-admission-contract-2026-12-01.md#evidence-and-implementation-disposition) found 58 active recipe versions with ingredient rows and zero versions with row-specific composition bindings. Persisted-set guarding fits the existing UoW. The proposed real positive uses authoritatively empty member preferences and preserves UNKNOWN nested coverage. Actual persistence of that case awaits implementation.

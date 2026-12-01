@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission source addendum (#320)
+
+Review the [single-source addendum](../docs/family-food/composition-admission-contract-2026-12-01.md#addendum--single-source-proof-for-a-nonempty-member-preference) authorized by the owner for a positive disjoint case with saved exclusions. After verified merge, resume the guarded diagnostic DRAFT implementation under #320.
+
+---
+
 # 2026-12-01 — Composition Admission Contract ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
 
 Active step on base `ca6c6e040db45be561b6adb507272595672c820b` is independent architectural and adversarial review of the docs-only [Composition Admission Contract](../docs/family-food/composition-admission-contract-2026-12-01.md). Delegated engineering delivery is active after #323. After verified contract merge, implement the guarded diagnostic DRAFT. An empty effective preference after an authoritative read supports the real positive. For a nonempty preference, unresolved constituent membership blocks a disjointness claim.
