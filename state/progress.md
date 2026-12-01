@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission Contract ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
+
+[Governance PR #323](https://github.com/Mitronomik/family-food-os/pull/323) merged with explicit post-review owner authorization. Main tree matches reviewed `1d0958d20e527b7e3995951a49de54fc19d8ad0e` (23/23 PR workflows successful). In a disposable DC4-A3 fixture, the [composition contract preflight](../docs/family-food/composition-admission-contract-2026-12-01.md#evidence-and-implementation-disposition) found 58 active recipe versions with ingredient rows and zero versions with row-specific composition bindings. Persisted-set guarding fits the existing UoW. The proposed real positive uses authoritatively empty member preferences and preserves UNKNOWN nested coverage. Actual persistence of that case awaits implementation.
+
+---
+
 # 2026-12-01 — Delegated Engineering Autonomy ([#320](https://github.com/Mitronomik/family-food-os/issues/320))
 
 [Phase 1 PR #322](https://github.com/Mitronomik/family-food-os/pull/322) merged as `7b0ab82197e36712393b0bca25bf4cb93171999b`. Its final HEAD `b4657fce6e4b26a69dea11a1e13f1a72dac53bb2` had 25 successful pull-request workflows. [#317 pilot acceptance](https://github.com/Mitronomik/family-food-os/issues/317#issuecomment-7307055500) rests on the local operator report. Qualified decisions remain NOT_PROVIDED and NO_GO_TO_CORRECTION_PUBLICATION holds. Proposed [governance rules](../docs/family-food/agent-git-pr-workflow.md#delegated-engineering-autonomy) await independent review, CI and owner-authorized merge.
