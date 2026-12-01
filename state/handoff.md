@@ -1,3 +1,9 @@
+# 2026-12-02 — Composite Meal Planning (#320)
+
+Base `03b8a3c956380e82f996f86d56d68a9518401982`, branch `codex/composite-meal-planning-contract`. Check exact reviews, PR/CI and main. Follow the [amendment](../docs/family-food/composite-meal-planning-contract-2026-12-02.md) after merge. Keep frozen A/B, #328, D3 and public release gates intact.
+
+---
+
 # 2026-12-02 — Weekly quality baseline (#320)
 
 The [weekly quality baseline](../docs/family-food/weekly-quality-baseline-2026-12-02.md) uses the frozen PR10-FF inputs, two real-service output traces and version-specific Nutrition readback. Verify the weekly-quality-baseline CI artifact, independent reviews and merge. Full nutrient and physical portion evidence remain open. The next decision is the bounded one-dish repair or technical fixture route in #320.

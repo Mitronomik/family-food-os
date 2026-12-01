@@ -1,3 +1,9 @@
+# 2026-12-02 — Composite Meal Planning (#320)
+
+[Weekly Quality Baseline #328](https://github.com/Mitronomik/family-food-os/pull/328) merged at `03b8a3c956380e82f996f86d56d68a9518401982` after 25/25 workflows. The [owner decision](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7329088679) inserts stages A–E before returning to PR10.
+
+---
+
 # 2026-12-02 — Weekly quality baseline (#320)
 
 [Shopping V2 #327](https://github.com/Mitronomik/family-food-os/pull/327) merged as `d44ec91018bf9a789eca2c1e97673e2a1ec40aa4` with the tree reviewed on `56f65c9e311b4e922bfa9c05ea7ed92a10af37a9`. All 25 workflows passed. Independent post-CI review verified the real-source artifact, dated demand, cold replay and FEFO. [Acceptance](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7326866849).
