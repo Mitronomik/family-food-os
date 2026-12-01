@@ -39,7 +39,9 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyRecipeNutritionV2ReadScope,
 )
 from app.persistence.sqlalchemy_core.shopping_uow import SqlAlchemyShoppingReadScope
-from app.seed.dc4_a3_russian_step_corrections import seed_dc4_a3_russian_step_corrections
+from app.seed.dc4_a3_russian_step_corrections import (
+    seed_dc4_a3_russian_step_corrections,
+)
 from app.services.meal_plan_composition_revisions import (
     make_complete_diagnostic_revision,
     persist_diagnostic_composition_revision,

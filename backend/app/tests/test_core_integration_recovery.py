@@ -5,8 +5,13 @@ import json
 from app.persistence.sqlalchemy_core.food_ingredient_composition import (
     create_food_catalogue_service,
 )
-from app.persistence.sqlalchemy_core.household_composition import create_household_service
-from app.tests.persistence.test_meal_plan_composition_persistence import _compose, _setup
+from app.persistence.sqlalchemy_core.household_composition import (
+    create_household_service,
+)
+from app.tests.persistence.test_meal_plan_composition_persistence import (
+    _compose,
+    _setup,
+)
 
 from scripts.core_integration_recovery import (
     EXCLUDED,
