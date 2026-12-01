@@ -29,7 +29,9 @@
 > execution scope and preservation of D2/D3. Historical PR10 text below remains
 > useful context but does not silently override that later accepted amendment.
 
-> **Owner-approved limited sequencing exception — 2026-11-26:** [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md) permits one internal target PWA shell + member exclusions slice before Gate 2, after this governance changeset merges. Then return strictly to remaining backend PR10, PR10-PDF and Gate 2. No release gate or acceptance criterion changes.
+> **Owner-approved limited sequencing exception — 2026-11-26:** [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md) permitted one early internal target PWA shell + member exclusions slice, delivered by #311. No further early frontend work.
+>
+> **Later owner-approved product-first sequencing — 2026-11-30:** [Core Integration Recovery addendum](master-roadmap-addendum-2026-11-30-core-recovery.md) records accepted #319 and the bounded private Registry pilot → core integration recovery → weekly quality baseline before resuming PR10 → PR10-PDF → Gate2. It supersedes only ADR 0033's immediate-return sequencing clause; no gate or release predicate waived, no blanket runtime authorization. Effective on reviewed merge of this amendment.
 
 ## 1. Authority
 
@@ -304,7 +306,10 @@ changes them:
 ──────── GATE 1 — PLANNING CORE ────────
 
 → PR9   Shopping Engine
-→ PR10-CORE  truthful safe-now Prep (Option B; pending docs gate)
+✅ Evidence Registry actual private pilot (technical acceptance per operator report; #317 closed)
+→ CORE-INTEGRATION-RECOVERY (bounded diagnostic and approved correction if needed)
+→ WEEKLY-QUALITY-BASELINE (bounded assessment, not a new positive Gate2 gate)
+→ PR10-CORE  truthful safe-now Prep (A1 diagnostic accepted; A2/D3/B/C remain)
 → PR10-PDF Backend Weekly PDF
 
 ──────── GATE 2 — MVP0 BACKEND ────────
@@ -317,8 +322,9 @@ changes them:
 
 ──────── GATE 3 — CONSUMER CORE ────────
 
-→ PR10-BATCH/SAFE-REUSE (mandatory separate product value/release gate;
-   may develop independently after technical Gate2, NOT a Gate3/PWA precondition)
+→ PR10-BATCH/SAFE-REUSE + PORTION_RELEASE_READY=PASS (mandatory separate
+   product-value/release gates; may develop independently after technical Gate2,
+   NOT a Gate3/PWA precondition; required before real-family testing)
 → DATA READINESS GATE
 
 → SHARED-1 PostgreSQL Cutover
