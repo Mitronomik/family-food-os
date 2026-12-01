@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'scripts/pr10_ff_two_process_proof.py'
+      - 'scripts/weekly_quality_baseline.py'
+      - 'docs/family-food/weekly-quality-baseline-2026-12-02.md'
       - 'scripts/pr10_ff_proof_evidence.py'
       - 'scripts/pr10_ff_portion_reality.py'
       - 'scripts/pr10_ff_one_soup_case.py'
@@ -53,6 +55,19 @@ jobs:
           PYTHONPATH: backend:.
           AI_ENABLED: 'false'
         run: python scripts/pr10_ff_two_process_proof.py --output-dir "$RUNNER_TEMP/pr10-ff-proof"
+      - name: Measure the accepted week against its pinned sources
+        env:
+          PYTHONPATH: backend:.
+          AI_ENABLED: 'false'
+        run: |
+          ruff check scripts/weekly_quality_baseline.py
+          ruff format --check scripts/weekly_quality_baseline.py
+          python -m scripts.weekly_quality_baseline --proof-dir "$RUNNER_TEMP/pr10-ff-proof" > "$RUNNER_TEMP/weekly-quality.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weekly-quality-baseline
+          path: ${{ runner.temp }}/weekly-quality.json
+          if-no-files-found: error
       - name: Verify water choice in generated HTML (no external JS dependencies)
         run: node scripts/test_pr10_ff_water_choice.js "$RUNNER_TEMP/pr10-ff-proof/week-preview.html"
       - name: Upload raw evidence even on NO_GO

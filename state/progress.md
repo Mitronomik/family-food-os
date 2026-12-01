@@ -1,3 +1,9 @@
+# 2026-12-02 — Weekly quality baseline (#320)
+
+[Shopping V2 #327](https://github.com/Mitronomik/family-food-os/pull/327) merged as `d44ec91018bf9a789eca2c1e97673e2a1ec40aa4` with the tree reviewed on `56f65c9e311b4e922bfa9c05ea7ed92a10af37a9`. All 25 workflows passed. Independent post-CI review verified the real-source artifact, dated demand, cold replay and FEFO. [Acceptance](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7326866849).
+
+---
+
 # 2026-12-02 — Real-source Shopping V2 integration (#320)
 
 [Composition Admission #326](https://github.com/Mitronomik/family-food-os/pull/326) merged at `c813e96f599f700f5c6fd8b11f4f27b35a0c20ed`. Its tree matches reviewed `f2581e7c3bb39bd042eaed1df316891e3c82f3ab`. All 5,314 local backend and launcher tests, 28 PR workflows and the [main regression](https://github.com/Mitronomik/family-food-os/actions/runs/46747427854) passed. Independent architecture and adversarial reviews approved the corrected UUID check. See the [acceptance record](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7326333012).
