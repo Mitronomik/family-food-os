@@ -2,14 +2,16 @@
 
 from collections.abc import Mapping
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import insert, select
-from sqlalchemy.engine import Connection
+from sqlalchemy import insert, or_, select
+from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from app.domain.errors import DomainValidationError
+from app.domain.food_ingredients import normalize_canonical_code
 from app.domain.meal_compositions import (
     PersistedMealComponent,
     PersistedMealEventComposition,
@@ -33,6 +35,9 @@ from app.domain.meal_plans import (
     Serving,
     validate_complete_plan,
 )
+from app.persistence.sqlalchemy_core.food_composition_repository import (
+    SqlAlchemyFoodCompositionRepository,
+)
 from app.persistence.sqlalchemy_core.food_ingredient_tables import (
     food_ingredient_allergens_table,
     food_ingredients_table,
@@ -55,15 +60,23 @@ from app.persistence.sqlalchemy_core.meal_plan_tables import (
     member_meal_pattern_selections_table,
     servings_table,
 )
+from app.persistence.sqlalchemy_core.r1f_declared_chicken_input import (
+    r1f_declared_chicken_input,
+)
+from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
+    SqlAlchemyRecipeIngredientCompositionBindingRepository,
+)
 from app.persistence.sqlalchemy_core.reference_methodology_tables import (
     member_reference_methodology_selections_table,
 )
 from app.persistence.sqlalchemy_core.sqlite_errors import (
     is_sqlite_concurrency_conflict,
 )
+from app.services.food_composition import load_dag
 from app.services.meal_plan_contracts import (
     DiagnosticIngredientFacts,
     DiagnosticRecipeFacts,
+    MealPlanIngredientResolutionError,
     MealPlanPersistenceConflictError,
     MealPlanPersistenceError,
 )
@@ -413,7 +426,11 @@ class SqlAlchemyMealPlanRepository:
                             {
                                 "component_id": item.component_id,
                                 "member_id": item.member_id,
-                                "portion_servings": item.portion_servings,
+                                # The domain enforces at most six fractional places;
+                                # 0044 requires all six to be present in SQLite text.
+                                "portion_servings": Decimal(
+                                    format(item.portion_servings, ".6f")
+                                ),
                                 "created_at": item.created_at,
                             }
                             for item in comp.servings
@@ -426,100 +443,208 @@ class SqlAlchemyMealPlanRepository:
         except DBAPIError as exc:
             raise MealPlanPersistenceError("MealPlan persistence failed.") from exc
 
+    def resolve_diagnostic_food_inputs(
+        self,
+        *,
+        codes: frozenset[str],
+        ids: frozenset[UUID],
+        persisted_ids: frozenset[UUID] = frozenset(),
+    ) -> dict[str, UUID]:
+        """Check all stored identities; only additional inputs require active foods."""
+        foods = food_ingredients_table.c
+        all_ids = ids | persisted_ids
+        try:
+            if any(normalize_canonical_code(code) != code for code in codes) or any(
+                not isinstance(food_id, UUID) for food_id in all_ids
+            ):
+                raise ValueError("Invalid food identity.")
+            stored_found = set()
+            resolved = {}
+            rows = self._connection.execute(
+                select(foods.canonical_code, foods.id, foods.is_active).where(
+                    or_(foods.canonical_code.in_(codes), foods.id.in_(all_ids))
+                )
+            )
+            for code, food_id, active in rows:
+                if normalize_canonical_code(code) != code:
+                    raise ValueError("Invalid canonical catalogue code.")
+                if food_id in persisted_ids:
+                    stored_found.add(food_id)
+                if (code in codes or food_id in ids) and active:
+                    if code in resolved:
+                        raise ValueError("Duplicate canonical catalogue identity.")
+                    resolved[code] = food_id
+            if (
+                stored_found != persisted_ids
+                or not codes.issubset(resolved)
+                or not ids.issubset(resolved.values())
+            ):
+                raise ValueError("Missing or unavailable food selection.")
+        except (ValueError, TypeError) as exc:
+            raise MealPlanIngredientResolutionError(
+                "Food restrictions must resolve to allowed canonical identities."
+            ) from exc
+        return resolved
+
     def get_diagnostic_recipe_facts(
         self, version_ids: set[UUID]
     ) -> dict[UUID, DiagnosticRecipeFacts]:
-        """Fetch source/ingredient/allergen facts without deciding admission."""
+        versions = food_recipe_versions_table.c
+        recipes = food_recipes_table.c
         facts = {}
-        for version_id in sorted(version_ids, key=lambda value: value.hex):
-            version = (
-                self._connection.execute(
-                    select(food_recipe_versions_table).where(
-                        food_recipe_versions_table.c.id == version_id
-                    )
+        try:
+            if any(not isinstance(key, UUID) for key in version_ids):
+                raise ValueError("Invalid recipe version identity.")
+            rows = self._connection.execute(
+                select(
+                    versions.id,
+                    versions.version_number,
+                    versions.source_name,
+                    versions.source_recipe_id,
+                    versions.source_version,
+                    versions.verification_status,
+                    versions.rights_review_status,
+                    versions.source_document_sha256,
+                    versions.base_servings,
+                    versions.source_original_servings,
+                    versions.source_output_g,
+                    versions.source_output_text,
+                    recipes.canonical_code,
+                    recipes.is_active,
                 )
-                .mappings()
-                .one_or_none()
+                .outerjoin(food_recipes_table, recipes.id == versions.recipe_id)
+                .where(versions.id.in_(version_ids))
             )
-            if version is None:
-                continue
-            active = self._connection.scalar(
-                select(food_recipes_table.c.is_active).where(
-                    food_recipes_table.c.id == version["recipe_id"]
+            for version in rows:
+                if version.is_active is None:
+                    raise ValueError("Recipe version has no owning recipe.")
+                facts[version.id] = DiagnosticRecipeFacts(
+                    verification_status=version.verification_status,
+                    rights_review_status=version.rights_review_status,
+                    source_document_sha256=version.source_document_sha256,
+                    is_active=version.is_active,
+                    ingredients=self._diagnostic_ingredients(version),
                 )
-            )
-            rows = (
-                self._connection.execute(
-                    select(
-                        food_recipe_ingredients_table.c.food_ingredient_id,
-                        food_recipe_ingredients_table.c.unit,
-                        food_recipe_ingredients_table.c.quantity,
-                        food_recipe_ingredients_table.c.optional,
-                        food_ingredients_table.c.default_unit,
-                        food_ingredients_table.c.is_active,
-                        food_ingredients_table.c.canonical_code,
-                        food_ingredients_table.c.allergens_reviewed,
-                    )
-                    .join(
-                        food_ingredients_table,
-                        food_recipe_ingredients_table.c.food_ingredient_id
-                        == food_ingredients_table.c.id,
-                    )
-                    .where(
-                        food_recipe_ingredients_table.c.recipe_version_id == version_id
-                    )
-                )
-                .mappings()
-                .all()
-            )
-            ingredient_ids = [row["food_ingredient_id"] for row in rows]
-            allergen_rows = (
-                self._connection.execute(
-                    select(
-                        food_ingredient_allergens_table.c.food_ingredient_id,
-                        food_ingredient_allergens_table.c.allergen_code,
-                    ).where(
-                        food_ingredient_allergens_table.c.food_ingredient_id.in_(
-                            ingredient_ids
-                        )
-                    )
-                )
-                .mappings()
-                .all()
-                if ingredient_ids
-                else []
-            )
-            allergens_by_ingredient: dict[UUID, list[str]] = {}
-            for allergen in allergen_rows:
-                allergens_by_ingredient.setdefault(
-                    allergen["food_ingredient_id"], []
-                ).append(allergen["allergen_code"])
-            facts[version_id] = DiagnosticRecipeFacts(
-                verification_status=version["verification_status"],
-                rights_review_status=version["rights_review_status"],
-                source_document_sha256=version["source_document_sha256"],
-                is_active=active is True,
-                ingredients=tuple(
-                    DiagnosticIngredientFacts(
-                        canonical_code=row["canonical_code"],
-                        quantity=row["quantity"],
-                        unit=row["unit"],
-                        default_unit=row["default_unit"],
-                        optional=row["optional"],
-                        is_active=row["is_active"],
-                        allergens_reviewed=row["allergens_reviewed"],
-                        allergen_codes=tuple(
-                            sorted(
-                                allergens_by_ingredient.get(
-                                    row["food_ingredient_id"], []
-                                )
-                            )
-                        ),
-                    )
-                    for row in rows
-                ),
-            )
+            if facts.keys() != version_ids:
+                raise ValueError("A pinned recipe version is missing.")
+        except (ValueError, TypeError, InvalidOperation) as exc:
+            raise MealPlanIngredientResolutionError(
+                "Pinned recipe or ingredient facts are invalid or incomplete."
+            ) from exc
         return facts
+
+    def _diagnostic_ingredients(
+        self, version: Row
+    ) -> tuple[DiagnosticIngredientFacts, ...]:
+        ingredients = food_recipe_ingredients_table.c
+        # The source rows own cardinality: a broken food FK must remain visible.
+        rows = self._connection.execute(
+            select(
+                ingredients.id,
+                ingredients.food_ingredient_id,
+                ingredients.position,
+                ingredients.quantity,
+                ingredients.unit,
+                ingredients.optional,
+                ingredients.source_amount_text,
+                ingredients.normalization_note,
+                ingredients.prep_note,
+            )
+            .where(ingredients.recipe_version_id == version.id)
+            .order_by(ingredients.position)
+        ).all()
+        declared_input_id = r1f_declared_chicken_input(self._connection, version, rows)
+        bindings = SqlAlchemyRecipeIngredientCompositionBindingRepository(
+            self._connection
+        )
+        compositions = SqlAlchemyFoodCompositionRepository(self._connection)
+        nested_by_row: dict[UUID, frozenset[UUID]] = {}
+        food_ids = set()
+        for position, row in enumerate(rows, start=1):
+            if (
+                row.position != position
+                or not isinstance(row.id, UUID)
+                or not isinstance(row.food_ingredient_id, UUID)
+                or row.id in nested_by_row
+            ):
+                raise ValueError("Invalid pinned recipe ingredient row.")
+            nested: frozenset[UUID] = frozenset()
+            binding = bindings.get(row.id)
+            if binding is not None:
+                # The excerpt applies only to its unbound source row.
+                if row.id == declared_input_id:
+                    declared_input_id = None
+                # The sealed repository checks node/step counts and digests.
+                # Postorder traversal checks exact child pins and rejects cycles.
+                graph = load_dag(binding.composition_version_id, compositions)
+                if graph[-1].food_ingredient_id != row.food_ingredient_id:
+                    raise ValueError("Composition root belongs to a different food.")
+                nested = frozenset(node.food_ingredient_id for node in graph[:-1])
+            nested_by_row[row.id] = nested
+            food_ids.add(row.food_ingredient_id)
+            food_ids.update(nested)
+        if not rows:
+            raise ValueError("Recipe version has no ingredient rows.")
+
+        foods = food_ingredients_table.c
+        catalogue = {
+            food.id: food
+            for food in self._connection.execute(
+                select(
+                    foods.id,
+                    foods.canonical_code,
+                    foods.default_unit,
+                    foods.is_active,
+                    foods.allergens_reviewed,
+                ).where(foods.id.in_(food_ids))
+            )
+        }
+        if catalogue.keys() != food_ids or any(
+            normalize_canonical_code(food.canonical_code) != food.canonical_code
+            for food in catalogue.values()
+        ):
+            raise ValueError("Incomplete canonical food resolution.")
+
+        allergens = food_ingredient_allergens_table.c
+        codes_by_food: dict[UUID, set[str]] = {}
+        for food_id, code in self._connection.execute(
+            select(allergens.food_ingredient_id, allergens.allergen_code).where(
+                allergens.food_ingredient_id.in_(food_ids)
+            )
+        ):
+            codes_by_food.setdefault(food_id, set()).add(code)
+        result = []
+        for row in rows:
+            food = catalogue[row.food_ingredient_id]
+            nested = nested_by_row[row.id]
+            applicable = nested.union((food.id,))
+            result.append(
+                DiagnosticIngredientFacts(
+                    recipe_ingredient_id=row.id,
+                    food_ingredient_id=food.id,
+                    nested_food_ingredient_ids=nested,
+                    membership_complete=row.id == declared_input_id,
+                    canonical_code=food.canonical_code,
+                    quantity=row.quantity,
+                    unit=row.unit,
+                    default_unit=food.default_unit,
+                    optional=row.optional,
+                    is_active=all(catalogue[key].is_active for key in applicable),
+                    allergens_reviewed=all(
+                        catalogue[key].allergens_reviewed for key in applicable
+                    ),
+                    allergen_codes=tuple(
+                        sorted(
+                            {
+                                code
+                                for key in applicable
+                                for code in codes_by_food.get(key, ())
+                            }
+                        )
+                    ),
+                )
+            )
+        return tuple(result)
 
     def get_diagnostic_rule_digests(
         self, identities: set[tuple[str, int]]

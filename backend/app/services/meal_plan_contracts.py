@@ -1,10 +1,11 @@
 """Driver-independent contracts for Household MealPlan / Serving state."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from types import TracebackType
-from typing import Mapping, Protocol, Self
+from typing import Protocol, Self
 from uuid import UUID
 
 from app.domain.meal_plans import (
@@ -23,6 +24,10 @@ from app.services.reference_methodology_contracts import (
 class DiagnosticIngredientFacts:
     """Database facts, not an admission verdict, for one recipe ingredient."""
 
+    recipe_ingredient_id: UUID
+    food_ingredient_id: UUID
+    nested_food_ingredient_ids: frozenset[UUID]
+    membership_complete: bool
     canonical_code: str
     quantity: Decimal
     unit: str
@@ -59,6 +64,13 @@ class MemberMealPatternSelectionRepository(Protocol):
 
 class MealPlanRepository(Protocol):
     def add_detail(self, detail: MealPlanDetail) -> None: ...
+    def resolve_diagnostic_food_inputs(
+        self,
+        *,
+        codes: frozenset[str],
+        ids: frozenset[UUID],
+        persisted_ids: frozenset[UUID] = frozenset(),
+    ) -> dict[str, UUID]: ...
     def get_diagnostic_recipe_facts(
         self, version_ids: set[UUID]
     ) -> dict[UUID, DiagnosticRecipeFacts]: ...
@@ -66,7 +78,9 @@ class MealPlanRepository(Protocol):
         self, identities: set[tuple[str, int]]
     ) -> dict[tuple[str, int], tuple[str, ...]]: ...
     def _insert_validated_diagnostic_detail(self, detail: MealPlanDetail) -> None: ...
-    def get_detail(self, household_id: UUID, plan_id: UUID) -> MealPlanDetail | None: ...
+    def get_detail(
+        self, household_id: UUID, plan_id: UUID
+    ) -> MealPlanDetail | None: ...
     def get_current(
         self, household_id: UUID, week_start: date
     ) -> MealPlanDetail | None: ...
@@ -80,6 +94,10 @@ class MealPlanUnitOfWork(Protocol):
     reference_methodologies: MemberReferenceMethodologySelectionRepository
 
     def __enter__(self) -> Self: ...
+
+    def read_member_exclusions(
+        self, *, household_id: UUID, member_ids: frozenset[UUID]
+    ) -> dict[UUID, frozenset[UUID]]: ...
 
     def guard_member_state(
         self,
@@ -126,3 +144,11 @@ class MealPlanPersistenceError(RuntimeError):
 
 class MealPlanPersistenceConflictError(MealPlanPersistenceError):
     """A MealPlan write conflicted with persisted authoritative state."""
+
+
+class MealPlanFoodExclusionConflictError(MealPlanPersistenceConflictError):
+    """An assigned component contains a known excluded canonical food."""
+
+
+class MealPlanIngredientResolutionError(MealPlanPersistenceConflictError):
+    """Ingredient identities or membership evidence cannot support admission."""

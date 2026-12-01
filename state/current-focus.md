@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission implementation (#320)
+
+Implement and verify the internal Composition Admission writer under the [accepted contract](../docs/family-food/composition-admission-contract-2026-12-01.md) on #325 main `db75bfe73b8fa67a5ab6a574ca2eb2e85c71b5cb`. The two real diagnostic positives require fresh database readback. Internal Shopping V2 follows in a separate step.
+
+---
+
 # 2026-12-01 — Composition Admission source addendum (#320)
 
 Review the [single-source addendum](../docs/family-food/composition-admission-contract-2026-12-01.md#addendum--single-source-proof-for-a-nonempty-member-preference) authorized by the owner for a positive disjoint case with saved exclusions. After verified merge, resume the guarded diagnostic DRAFT implementation under #320.

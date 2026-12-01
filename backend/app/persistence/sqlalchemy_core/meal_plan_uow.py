@@ -28,7 +28,9 @@ from app.persistence.sqlalchemy_core.uow import (
     SqlAlchemyReadOnlyScope,
     SqlAlchemyUnitOfWork,
 )
+from app.services.household_contracts import HouseholdPersistenceConflictError
 from app.services.meal_plan_contracts import (
+    MealPlanIngredientResolutionError,
     MealPlanPersistenceConflictError,
     MealPlanPersistenceError,
 )
@@ -87,6 +89,32 @@ class SqlAlchemyMealPlanUnitOfWork:
             SqlAlchemyMemberReferenceMethodologySelectionRepository(connection)
         )
         return self
+
+    def read_member_exclusions(
+        self, *, household_id: UUID, member_ids: frozenset[UUID]
+    ) -> dict[UUID, frozenset[UUID]]:
+        """Read the scoped snapshot on the connection that will revalidate it."""
+        try:
+            return {
+                member_id: self.members.list_excluded_food_ids(household_id, member_id)
+                for member_id in sorted(member_ids, key=lambda member: member.hex)
+            }
+        except HouseholdPersistenceConflictError as exc:
+            raise MealPlanPersistenceConflictError(
+                "Missing pinned Household member."
+            ) from exc
+        except (ValueError, TypeError) as exc:
+            raise MealPlanIngredientResolutionError(
+                "Cannot decode persisted member or food exclusion identity."
+            ) from exc
+        except DBAPIError as exc:
+            if isinstance(exc, OperationalError) and is_sqlite_concurrency_conflict(
+                exc
+            ):
+                raise MealPlanPersistenceConflictError(
+                    "Concurrent writer blocked the member exclusion snapshot."
+                ) from exc
+            raise MealPlanPersistenceError("MealPlan exclusion read failed.") from exc
 
     def guard_member_exclusions(
         self,
@@ -185,6 +213,12 @@ class SqlAlchemyMealPlanUnitOfWork:
                 "MealPlan transaction conflicted with persisted state."
             ) from exc
         except DBAPIError as exc:
+            if isinstance(exc, OperationalError) and is_sqlite_concurrency_conflict(
+                exc
+            ):
+                raise MealPlanPersistenceConflictError(
+                    "MealPlan commit conflicted with a concurrent transaction."
+                ) from exc
             raise MealPlanPersistenceError(
                 "MealPlan transaction commit failed."
             ) from exc

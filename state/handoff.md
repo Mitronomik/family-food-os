@@ -1,3 +1,9 @@
+# 2026-12-01 — Composition Admission implementation (#320)
+
+Branch `codex/composition-admission-implementation` integrates #324 and #325. Verify the #322 soup/goulash regression, the card 303 variant III per-member fixture, typed negative controls, and SQLite concurrency and rollback. Verify exact HEAD, CI, independent reviews and merge before beginning Shopping V2.
+
+---
+
 # 2026-12-01 — Composition Admission source addendum (#320)
 
 Branch `codex/composition-source-addendum` starts at verified #324 merge `b8412d560a132dd14b0e327431888939613eb724`. Verify the live PR, CI, independent reviews and main before using the single-source rule. Continue runtime on its separate branch, then prove internal Shopping V2 in a separate step. Preserve the historical #322 evidence.
