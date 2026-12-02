@@ -70,6 +70,10 @@ def persist_diagnostic_composition_revision(
         raise MealPlanPersistenceConflictError(
             "Composition revision must supersede exact current plan."
         )
+    if previous.plan.revision_number == 1 and previous.compositions:
+        raise MealPlanPersistenceConflictError(
+            "A diagnostic successor cannot inherit an initial admission."
+        )
     try:
         target_events = {
             event.id
