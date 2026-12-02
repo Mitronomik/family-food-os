@@ -1,3 +1,9 @@
+# 2026-12-02 — Пакет одного взрослого обеда (#320)
+
+#334 принят в ce50d9728a9e48575a7b9a4b59b385cf7badbe78. Зафиксирован пятничный обед для взрослого, расчётная порция 229 г. В двух каталогах #333 найдено 0 из 4 точных RecipeVersion. [Пакет](../docs/family-food/menu-first-adult-lunch-pack-2026-12-02.md).
+
+---
+
 # 2026-12-02 — Menu-first Data Recovery (#320)
 
 После #333 подтверждён main `1db98ac67b23cb4dd6f4738fd1ff0bc8c7f138c7`. Приёмка E открыта. Новый маршрут исследования зарегистрирован в [#320](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7336822684). [Контракт](../docs/family-food/menu-first-qualification-contract-2026-12-02.md).
