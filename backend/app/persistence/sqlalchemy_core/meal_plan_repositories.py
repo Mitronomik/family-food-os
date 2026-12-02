@@ -18,6 +18,7 @@ from app.domain.errors import DomainValidationError
 from app.domain.food_ingredients import normalize_canonical_code
 from app.domain.initial_admission_receipt import (
     InitialAdmissionReceipt,
+    InitialAdmissionReceiptError,
     read_initial_receipt,
 )
 from app.domain.meal_compositions import (
@@ -714,7 +715,9 @@ class SqlAlchemyMealPlanRepository:
             )
         self._insert_detail(detail)
 
-    def get_detail(self, household_id: UUID, plan_id: UUID) -> MealPlanDetail | None:
+    def _read_by_id(
+        self, household_id: UUID, plan_id: UUID
+    ) -> tuple[MealPlanDetail | None, InitialAdmissionReceipt | None]:
         return self._read_plan(
             select(meal_plans_table).where(
                 meal_plans_table.c.id == plan_id,
@@ -722,10 +725,20 @@ class SqlAlchemyMealPlanRepository:
             )
         )
 
+    def get_detail(self, household_id: UUID, plan_id: UUID) -> MealPlanDetail | None:
+        detail, _ = self._read_by_id(household_id, plan_id)
+        return detail
+
+    def get_initial_admission_receipt(
+        self, household_id: UUID, plan_id: UUID
+    ) -> InitialAdmissionReceipt | None:
+        _, receipt = self._read_by_id(household_id, plan_id)
+        return receipt
+
     def get_current(
         self, household_id: UUID, week_start: date
     ) -> MealPlanDetail | None:
-        return self._read_plan(
+        detail, _ = self._read_plan(
             select(meal_plans_table)
             .where(
                 meal_plans_table.c.household_id == household_id,
@@ -734,13 +747,16 @@ class SqlAlchemyMealPlanRepository:
             .order_by(meal_plans_table.c.revision_number.desc())
             .limit(1)
         )
+        return detail
 
-    def _read_plan(self, statement) -> MealPlanDetail | None:
+    def _read_plan(
+        self, statement
+    ) -> tuple[MealPlanDetail | None, InitialAdmissionReceipt | None]:
         db = self._connection.connection.driver_connection
         with read_snapshot(db):
             row = self._connection.execute(statement).mappings().one_or_none()
             if row is None:
-                return None
+                return None, None
             lineage = inspect_migration_lineage(db)
             if not lineage.is_known_prefix:
                 raise MealPlanPersistenceError("MealPlan read requires a known schema.")
@@ -748,7 +764,7 @@ class SqlAlchemyMealPlanRepository:
 
     def _replay_history(
         self, target: Mapping[str, Any], applied: tuple[str, ...]
-    ) -> MealPlanDetail:
+    ) -> tuple[MealPlanDetail, InitialAdmissionReceipt | None]:
         plans = meal_plans_table
         composed_event = (
             select(meal_plan_events_table.c.id)
@@ -823,7 +839,7 @@ class SqlAlchemyMealPlanRepository:
             verify_historical_admission(
                 detail, receipt, self._initial_admission_archive
             )
-            return detail
+            return detail, receipt
 
         # Only the last ordinary base and its consecutive composed successors
         # need full graph replay. The header/receipt checks above cover even
@@ -840,7 +856,7 @@ class SqlAlchemyMealPlanRepository:
                 "Persisted diagnostic composition week failed complete replay."
             ) from exc
         assert previous is not None  # The target row belongs to this snapshot.
-        return previous
+        return previous, None
 
     def _read_complete_detail(
         self, row: Mapping[str, Any], applied: tuple[str, ...], *, initial: bool = False
@@ -1148,6 +1164,72 @@ class SqlAlchemyMealPlanRepository:
                     "Persisted composition rule/servings cannot be replayed."
                 ) from exc
         return tuple(result)
+
+
+class _SqlAlchemyInitialMealPlanRepository(SqlAlchemyMealPlanRepository):
+    """Bound exclusively by the internal UoW after it acquires the writer reservation."""
+
+    def _insert_validated_initial_detail(
+        self, detail: MealPlanDetail, receipt: InitialAdmissionReceipt
+    ) -> MealPlanDetail:
+        plan = detail.plan
+        if (
+            plan.status is not MealPlanStatus.DRAFT
+            or plan.revision_number != 1
+            or plan.supersedes_plan_id is not None
+            or not detail.compositions
+            or not isinstance(receipt, InitialAdmissionReceipt)
+        ):
+            raise MealPlanPersistenceConflictError(
+                "An initial composite DRAFT and receipt are required."
+            )
+        try:
+            requested = read_initial_receipt(
+                detail, receipt.payload_json, receipt.payload_sha256
+            )
+        except InitialAdmissionReceiptError as exc:
+            raise MealPlanPersistenceConflictError(
+                "Initial receipt does not bind the requested MealPlan."
+            ) from exc
+        if requested != receipt:
+            raise MealPlanPersistenceConflictError(
+                "Initial receipt digests do not match its canonical payload."
+            )
+        if self.get_current(plan.household_id, plan.week_start) is not None:
+            raise MealPlanPersistenceConflictError(
+                "This Household week already has a plan."
+            )
+        # Savepoint also protects callers that catch a rejected insert and then commit.
+        try:
+            with self._connection.begin_nested():
+                self._insert_detail(detail)
+                self._connection.execute(
+                    insert(meal_plan_initial_admission_receipts_table).values(
+                        plan_id=plan.id,
+                        payload_json=receipt.payload_json,
+                        payload_sha256=receipt.payload_sha256,
+                    )
+                )
+                restored, checked = self._read_by_id(plan.household_id, plan.id)
+                if restored is None or restored.plan != plan or checked != receipt:
+                    raise InitialAdmissionHistoryInvalid(
+                        "Stored initial MealPlan failed canonical readback."
+                    )
+                return restored
+        except IntegrityError as exc:
+            raise MealPlanPersistenceConflictError(
+                "Initial MealPlan storage conflict."
+            ) from exc
+        except DBAPIError as exc:
+            if isinstance(exc, OperationalError) and is_sqlite_concurrency_conflict(
+                exc
+            ):
+                raise MealPlanPersistenceConflictError(
+                    "Concurrent initial MealPlan write."
+                ) from exc
+            raise MealPlanPersistenceError(
+                "Could not store the initial MealPlan."
+            ) from exc
 
 
 def _selection_values(value: MemberMealPatternSelection) -> dict[str, object]:

@@ -178,7 +178,7 @@ class MemberComponentServingDraft:
 
 @dataclass(frozen=True)
 class MealEventCompositionDraft:
-    """Recipe course plan anchored to one existing event, never a new MealEvent."""
+    """Course assignments scoped to one plan and event identity, without creating either."""
 
     plan_id: UUID
     event_id: UUID
@@ -265,8 +265,17 @@ def validate_composition_draft(
     # Member attendance comes exclusively from persisted Serving rows. No
     # outside-food events, phantom guests or zero-kcal stand-ins are created.
     old_members = {s.member_id for s in existing.servings if s.event_id == event.id}
+    validate_assigned_courses(proposal, structure, old_members)
+
+
+def validate_assigned_courses(
+    proposal: MealEventCompositionDraft,
+    structure: DraftMealStructureRule,
+    participants: set[UUID],
+) -> None:
+    """Check actual assignments against the event's attendance and course contract."""
     new_members = {s.member_id for s in proposal.servings}
-    if not old_members or new_members != old_members:
+    if not participants or new_members != participants:
         raise _issue(
             "member_id", "Proposed members must equal actual home participants."
         )
@@ -287,7 +296,7 @@ def validate_composition_draft(
         by_position = {
             component.position: component.course for component in proposal.components
         }
-        per_member = {member_id: Counter() for member_id in old_members}
+        per_member = {member_id: Counter() for member_id in participants}
         for serving in proposal.servings:
             per_member[serving.member_id][by_position[serving.component_position]] += 1
         for member_courses in per_member.values():

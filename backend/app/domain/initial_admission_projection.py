@@ -34,7 +34,7 @@ def _member_servings(servings) -> list[dict]:
     ]
 
 
-def _member_snapshot_digest(pin: MealPlanMemberReferenceMethodologyPin) -> str:
+def member_snapshot_digest(pin: MealPlanMemberReferenceMethodologyPin) -> str:
     # Bind the existing persisted member snapshot without copying private values
     # to the projection. member_updated_at identifies source state, not insertion.
     snapshot = {
@@ -152,7 +152,7 @@ def semantic_projection(detail: MealPlanDetail) -> dict:
                 "reference_methodology_selection_id": str(
                     pin.reference_methodology_selection_id
                 ),
-                "member_snapshot_sha256": _member_snapshot_digest(pin),
+                "member_snapshot_sha256": member_snapshot_digest(pin),
             }
             for pin in sorted(
                 detail.reference_methodology_pins, key=lambda item: item.member_id

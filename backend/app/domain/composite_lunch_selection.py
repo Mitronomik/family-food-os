@@ -22,7 +22,7 @@ from app.domain.meal_compositions import (
     MealEventCompositionDraft,
     MemberComponentServingDraft,
     RequiredCourseCoverage,
-    validate_composition_draft,
+    validate_assigned_courses,
     validate_persisted_component_portion,
 )
 from app.domain.meal_patterns import MealRole
@@ -230,10 +230,16 @@ def _member_nutrients(menus, members, facts):
     return tuple(rows)
 
 
-def _evaluate(
-    plan, event, structure, facts, members, menus, targets, exclusions, masses
-):
-    event_id = event.id
+@dataclass(frozen=True)
+class _LunchSlot:
+    plan_id: UUID
+    event_id: UUID
+    members: tuple[UUID, ...]
+    required_recipe: UUID | None
+
+
+def _evaluate(slot, structure, facts, menus, targets, exclusions, masses):
+    members, event_id = slot.members, slot.event_id
     totals = defaultdict(Decimal)
     unresolved_counts = Counter()
     energies = defaultdict(Decimal)
@@ -277,7 +283,11 @@ def _evaluate(
             item = facts[version]
             if not exclusions[member].isdisjoint(item.present_food_ids):
                 return None, set()
-            if exclusions[member] and not item.membership_complete:
+            # Fresh menu qualification requires a declared composition for each assignment.
+            # The legacy predecessor path requires completeness when a member excludes foods.
+            if not item.membership_complete and (
+                slot.required_recipe is None or exclusions[member]
+            ):
                 missing.add("INGREDIENT_MEMBERSHIP_UNRESOLVED")
             if not isinstance(item.source_pin, str) or not item.source_pin.strip():
                 missing.add("SOURCE_PIN_MISSING")
@@ -301,9 +311,9 @@ def _evaluate(
                 quantities[member, version] = factor
 
     versions = totals.keys() | unresolved_counts.keys()
-    if event.recipe_version_id not in versions or structure.standalone != (
-        len(versions) == 1
-    ):
+    if (
+        slot.required_recipe is not None and slot.required_recipe not in versions
+    ) or structure.standalone != (len(versions) == 1):
         return None, set()
     courses = Counter(facts[v].course for v in versions)
     if any(
@@ -350,9 +360,9 @@ def _evaluate(
         for m in members
         if (m, v) in quantities
     )
-    proposal = MealEventCompositionDraft(plan.plan.id, event_id, parts, servings)
+    proposal = MealEventCompositionDraft(slot.plan_id, event_id, parts, servings)
     try:
-        validate_composition_draft(proposal, plan, structure.rule)
+        validate_assigned_courses(proposal, structure.rule, set(members))
     except DomainValidationError:
         # This combination can violate the anchor or cardinality even when a
         # different combination in the same applicable family is admissible.
@@ -407,14 +417,8 @@ def select_composite_lunch(
     if (
         not isinstance(plan, MealPlanDetail)
         or not _uuid4(event_id)
-        or not isinstance(targets_kcal, Mapping)
-        or type(require_joint_portions) is not bool
-        or not isinstance(options, tuple)
-        or not all(isinstance(item, QualifiedLunchStructure) for item in options)
-        or not isinstance(open_evidence, tuple)
-        or any(
-            not isinstance(reason, str) or not reason.strip()
-            for reason in open_evidence
+        or not _valid_selection_inputs(
+            targets_kcal, options, open_evidence, require_joint_portions
         )
     ):
         return _failure(LunchSelectionStatus.INVALID_INPUT, "INVALID_SELECTION_INPUT")
@@ -430,6 +434,77 @@ def select_composite_lunch(
     members = tuple(
         sorted(s.member_id for s in plan.servings if s.event_id == event_id)
     )
+    return _select_qualified(
+        _LunchSlot(plan.plan.id, event_id, members, matches[0].recipe_version_id),
+        targets_kcal,
+        options,
+        open_evidence,
+        exclusions_by_member,
+        search_limit,
+        require_joint_portions,
+    )
+
+
+def select_initial_lunch(
+    *,
+    plan_id: UUID,
+    event_id: UUID,
+    role: MealRole,
+    member_ids: tuple[UUID, ...],
+    targets_kcal: Mapping[UUID, Decimal],
+    options: tuple[QualifiedLunchStructure, ...],
+    exclusions_by_member: Mapping[UUID, frozenset[UUID]] | None = None,
+    open_evidence: tuple[str, ...] = (),
+    search_limit: int = 4096,
+) -> LunchSelection:
+    """Choose portions for the scheduled attendees of an unpersisted slot.
+
+    The internal caller resolves attendance and effective exclusions and supplies
+    the qualified options. No prior event, recipe anchor or approval is inferred.
+    """
+    if (
+        not _uuid4(plan_id)
+        or not _uuid4(event_id)
+        or not isinstance(role, MealRole)
+        or not isinstance(member_ids, tuple)
+        or not all(_uuid4(member) for member in member_ids)
+        or not _valid_selection_inputs(targets_kcal, options, open_evidence, True)
+    ):
+        return _failure(LunchSelectionStatus.INVALID_INPUT, "INVALID_SELECTION_INPUT")
+    if role is not MealRole.LUNCH:
+        return _failure(LunchSelectionStatus.UNSUPPORTED_ROLE, "LUNCH_ONLY")
+    return _select_qualified(
+        _LunchSlot(plan_id, event_id, tuple(sorted(member_ids)), None),
+        targets_kcal,
+        options,
+        open_evidence,
+        exclusions_by_member,
+        search_limit,
+        True,
+    )
+
+
+def _valid_selection_inputs(targets, options, open_evidence, require_joint):
+    return (
+        isinstance(targets, Mapping)
+        and type(require_joint) is bool
+        and isinstance(options, tuple)
+        and all(isinstance(item, QualifiedLunchStructure) for item in options)
+        and isinstance(open_evidence, tuple)
+        and all(isinstance(reason, str) and reason.strip() for reason in open_evidence)
+    )
+
+
+def _select_qualified(
+    slot,
+    targets_kcal,
+    options,
+    open_evidence,
+    exclusions_by_member,
+    search_limit,
+    require_joint_portions,
+):
+    members = slot.members
     if (
         not members
         or len(members) != len(set(members))
@@ -475,8 +550,8 @@ def select_composite_lunch(
             arithmetic.traps[Inexact] = True
             for structure in options:
                 if (
-                    structure.plan_id != plan.plan.id
-                    or structure.event_id != event_id
+                    structure.plan_id != slot.plan_id
+                    or structure.event_id != slot.event_id
                     or not isinstance(structure.rule, DraftMealStructureRule)
                     or type(structure.standalone) is not bool
                     or structure.rule.meal_role is not MealRole.LUNCH
@@ -624,11 +699,9 @@ def select_composite_lunch(
                             assigned[member].append((version, factor))
                     menus = tuple(assigned[m] for m in members)
                     result, unresolved = _evaluate(
-                        plan,
-                        matches[0],
+                        slot,
                         structure,
                         facts,
-                        members,
                         menus,
                         targets_kcal,
                         exclusions_by_member,

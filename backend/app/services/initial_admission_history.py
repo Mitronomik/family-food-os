@@ -117,7 +117,8 @@ def verify_historical_admission(
     detail: MealPlanDetail,
     receipt: InitialAdmissionReceipt,
     archive: InitialAdmissionArchive | None,
-) -> None:
+) -> HistoricalMaterial:
+    """Verify every archived grant and return the authenticated candidate snapshot."""
     if archive is None:
         raise InitialAdmissionHistoryUnavailable(
             "Архив оснований допуска для этой недели недоступен."
@@ -144,6 +145,7 @@ def verify_historical_admission(
         result_digest=receipt.result_digest,
     )
     pins = {}
+    snapshots = {}
     for kind in ("policy", "candidates"):
         pin = HistoricalPin(**inputs[kind])
         try:
@@ -165,6 +167,7 @@ def verify_historical_admission(
                 "Редакция архивного снимка расходится с планом."
             )
         pins[kind] = pin
+        snapshots[kind] = material
 
     rows = assignment_rows(detail)
     assignments = {assignment_scope_digest(row) for row in rows}
@@ -204,3 +207,4 @@ def verify_historical_admission(
             raise InitialAdmissionHistoryInvalid(
                 "Архивное решение не подтверждает основание назначения."
             )
+    return snapshots["candidates"]
