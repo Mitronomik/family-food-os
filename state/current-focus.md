@@ -1,3 +1,9 @@
+# 2026-12-02 — Composite lunch selection (#320)
+
+Deliver the internal read-only lunch selector on the [Composite Meal Planning contract](../docs/family-food/composite-meal-planning-contract-2026-12-02.md). Real candidate observations must retain their exact versions and uncovered evidence. Joint optimization and a distinct weekly baseline follow under the staged contract.
+
+---
+
 # 2026-12-02 — Composite Meal Planning (#320)
 
 Deliver the docs-only [Composite Meal Planning contract](../docs/family-food/composite-meal-planning-contract-2026-12-02.md). On verified merge begin internal deterministic lunch selection. Require scoped evidence for every positive claim.

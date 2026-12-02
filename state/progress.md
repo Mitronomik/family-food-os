@@ -1,3 +1,9 @@
+# 2026-12-02 — Composite lunch selection (#320)
+
+[Composite Meal Planning contract #329](https://github.com/Mitronomik/family-food-os/pull/329) merged as `9e3033cc20ad116ef0062ab2dc6b5ad84e9a94b5`. Its tree matches reviewed `8d48078076c8da895d5d99444962b9a330f15615`. All 23 PR workflows passed. Separate architectural and adversarial reviews verified event attendance and the handling of optional unknowns on the final candidate.
+
+---
+
 # 2026-12-02 — Composite Meal Planning (#320)
 
 [Weekly Quality Baseline #328](https://github.com/Mitronomik/family-food-os/pull/328) merged at `03b8a3c956380e82f996f86d56d68a9518401982` after 25/25 workflows. The [owner decision](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7329088679) inserts stages A–E before returning to PR10.

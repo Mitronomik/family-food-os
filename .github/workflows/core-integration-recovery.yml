@@ -4,6 +4,10 @@ on:
     paths:
       - 'scripts/core_integration_recovery.py'
       - 'backend/app/tests/test_core_integration_recovery.py'
+      - 'backend/app/domain/composite_lunch_selection.py'
+      - 'backend/app/services/composite_lunch_selection.py'
+      - 'backend/app/persistence/sqlalchemy_core/composite_lunch_read.py'
+      - 'backend/app/tests/test_composite_lunch*.py'
       - 'backend/app/tests/test_real_shopping_v2.py'
       - 'backend/app/tests/test_real_shopping_v2_history.py'
       - '.github/workflows/core-integration-recovery.yml'
@@ -48,6 +52,19 @@ jobs:
         with:
           name: real-shopping-v2
           path: ${{ runner.temp }}/shopping-v2-tests/test_real_shopping_v20/shopping-v2.json
+          if-no-files-found: error
+      - name: Composite lunch selection and real catalogue evidence
+        run: |
+          python -m pytest -q --tb=short --basetemp="${{ runner.temp }}/composite-lunch" backend/app/tests/test_composite_lunch*.py
+          files=(backend/app/{domain,services}/composite_lunch_selection.py
+                 backend/app/persistence/sqlalchemy_core/composite_lunch_read.py
+                 backend/app/tests/test_composite_lunch*.py)
+          python -m ruff check "${files[@]}"
+          python -m ruff format --check "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: composite-lunch-assessment
+          path: ${{ runner.temp }}/composite-lunch/test_real_lunch_preserves_the_0/composite-lunch.json
           if-no-files-found: error
       - name: Lint and scope
         run: |
