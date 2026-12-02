@@ -232,6 +232,16 @@ def test_concurrent_upgrade_observes_one_snapshot(tmp_path, monkeypatch, operati
         assert db.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0] == 0
 
 
+def test_read_only_inspection_releases_explicit_snapshot_in_autocommit(tmp_path):
+    config = DatabaseConfig(tmp_path / "autocommit.sqlite")
+    with closing(sqlite3.connect(config.path, autocommit=True)) as db:
+        assert not inspect_migration_lineage(db).is_known_prefix
+        assert not db.in_transaction
+        migrations.apply_migrations(config)
+        assert inspect_migration_lineage(db).is_current_head
+        assert not db.in_transaction
+
+
 def test_operational_restore_before_and_after_upgrade_preserves_cold_history(
     tmp_path, monkeypatch
 ):

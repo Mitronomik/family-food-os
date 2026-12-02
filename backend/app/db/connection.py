@@ -1,7 +1,7 @@
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-import sqlite3
 
 from app.db.config import DatabaseConfig, get_database_config
 
@@ -29,7 +29,7 @@ def read_snapshot(connection: sqlite3.Connection) -> Iterator[None]:
     try:
         yield
     finally:
-        connection.rollback()
+        connection.execute("ROLLBACK")
 
 
 @contextmanager
