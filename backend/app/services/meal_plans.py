@@ -412,18 +412,7 @@ class MealPlanService:
                     )
                 )
         reference_pins = tuple(
-            MealPlanMemberReferenceMethodologyPin(
-                plan_id=plan_id,
-                member_id=member_id,
-                reference_methodology_selection_id=selection.id,
-                birth_date=members[member_id].birth_date,
-                sex=members[member_id].sex,
-                height_cm=members[member_id].height_cm,
-                weight_kg=members[member_id].weight_kg,
-                activity_level=members[member_id].activity_level,
-                goal=members[member_id].goal,
-                member_updated_at=members[member_id].updated_at,
-            )
+            pin_member_reference(plan_id, members[member_id], selection)
             for member_id, selection in sorted(
                 reference_selections.items(),
                 key=lambda item: item[0].hex,
@@ -492,6 +481,23 @@ class MealPlanService:
         if household is None or member is None:
             raise MealPlanValidationError("Household member was not found.")
         return household, member
+
+
+def pin_member_reference(
+    plan_id, member, selection
+) -> MealPlanMemberReferenceMethodologyPin:
+    return MealPlanMemberReferenceMethodologyPin(
+        plan_id=plan_id,
+        member_id=member.id,
+        reference_methodology_selection_id=selection.id,
+        birth_date=member.birth_date,
+        sex=member.sex,
+        height_cm=member.height_cm,
+        weight_kg=member.weight_kg,
+        activity_level=member.activity_level,
+        goal=member.goal,
+        member_updated_at=member.updated_at,
+    )
 
 
 def _member_age_years(member: HouseholdMember, *, local_date: date) -> int | None:

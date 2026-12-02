@@ -457,8 +457,59 @@ def _failure(
     )
 
 
+class AcceptedScheduleError(ValueError):
+    def __init__(self, code: PlannerFailureCode) -> None:
+        self.code = code
+        super().__init__(code.value)
+
+
+def _accepted_opportunities(week_start, selections):
+    slots: dict[tuple[date, MealRole, int], set[UUID]] = defaultdict(set)
+    slot_order: dict[tuple[date, MealRole, int], int] = {}
+    for selection in selections:
+        for offset in range(7):
+            seen: Counter[MealRole] = Counter()
+            for order, role in enumerate(selection.roles_for_weekday(offset + 1), 1):
+                seen[role] += 1
+                key = (week_start + timedelta(days=offset), role, seen[role])
+                slots[key].add(selection.selection.member_id)
+                slot_order[key] = min(slot_order.get(key, order), order)
+
+    return slots, slot_order
+
+
+def ordered_accepted_slots(
+    *,
+    household_id: UUID,
+    week_start: date,
+    selections: tuple[MemberMealPatternSelectionDetail, ...],
+) -> tuple[tuple[date, MealRole, int, tuple[UUID, ...]], ...]:
+    """Apply the accepted v0.5 ordering before any recipe or generated plan exists."""
+    if type(week_start) is not date or week_start.isoweekday() != 1:
+        raise AcceptedScheduleError(PlannerFailureCode.INVALID_WEEK_START)
+    if not selections:
+        raise AcceptedScheduleError(PlannerFailureCode.NO_MEMBERS)
+    if (
+        not isinstance(selections, tuple)
+        or not all(
+            isinstance(s, MemberMealPatternSelectionDetail)
+            and s.selection.household_id == household_id
+            for s in selections
+        )
+        or len({s.selection.member_id for s in selections}) != len(selections)
+        or len({s.selection.id for s in selections}) != len(selections)
+    ):
+        raise AcceptedScheduleError(PlannerFailureCode.MISSING_ACCEPTED_PATTERN)
+    slots, slot_order = _accepted_opportunities(week_start, selections)
+    ordered = _ordered_slots_v05(week_start, selections, slots, slot_order)
+    if ordered is None:
+        raise AcceptedScheduleError(PlannerFailureCode.INCOMPATIBLE_SLOT_ORDER)
+    return tuple((*key, tuple(sorted(slots[key]))) for key in ordered)
+
+
 def _ordered_slots_v05(
-    request: PlannerRequest,
+    week_start: date,
+    selections: tuple[MemberMealPatternSelectionDetail, ...],
     slots: dict[tuple[date, MealRole, int], set[UUID]],
     slot_order: dict[tuple[date, MealRole, int], int],
 ) -> tuple[tuple[date, MealRole, int], ...] | None:
@@ -466,15 +517,15 @@ def _ordered_slots_v05(
 
     ordered: list[tuple[date, MealRole, int]] = []
     for offset in range(7):
-        local_date = request.week_start + timedelta(days=offset)
+        local_date = week_start + timedelta(days=offset)
         day_keys = tuple(key for key in slots if key[0] == local_date)
         successors = {key: set() for key in day_keys}
         indegree = {key: 0 for key in day_keys}
 
-        for member in sorted(request.members, key=lambda item: item.member_id.hex):
+        for selection in selections:
             seen: Counter[MealRole] = Counter()
             sequence: list[tuple[date, MealRole, int]] = []
-            for role in member.selection.roles_for_weekday(offset + 1):
+            for role in selection.roles_for_weekday(offset + 1):
                 seen[role] += 1
                 key = (local_date, role, seen[role])
                 if key not in successors:
@@ -564,18 +615,8 @@ def generate_week(
         allocation_shares, allocation_residuals, allocation_sources = allocation
 
     members = {m.member_id: m for m in request.members}
-    slots: dict[tuple[date, MealRole, int], set[UUID]] = defaultdict(set)
-    slot_order: dict[tuple[date, MealRole, int], int] = {}
-    for member in sorted(request.members, key=lambda x: x.member_id.hex):
-        for offset in range(7):
-            seen: Counter[MealRole] = Counter()
-            for order, role in enumerate(
-                member.selection.roles_for_weekday(offset + 1), 1
-            ):
-                seen[role] += 1
-                key = (request.week_start + timedelta(days=offset), role, seen[role])
-                slots[key].add(member.member_id)
-                slot_order[key] = min(slot_order.get(key, order), order)
+    selections = tuple(member.selection for member in request.members)
+    slots, slot_order = _accepted_opportunities(request.week_start, selections)
 
     fixed: dict[tuple[date, MealRole, int], FixedPlannerEvent] = {}
     for event in request.fixed_events:
@@ -612,7 +653,9 @@ def generate_week(
         ]
     ] = []
     if config.version == "planner-v0.5":
-        ordered_keys = _ordered_slots_v05(request, slots, slot_order)
+        ordered_keys = _ordered_slots_v05(
+            request.week_start, selections, slots, slot_order
+        )
         if ordered_keys is None:
             return _failure(
                 request,

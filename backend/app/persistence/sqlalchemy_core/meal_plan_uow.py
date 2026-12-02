@@ -1,15 +1,18 @@
 """Household MealPlan scopes over the shared SQLAlchemy transaction foundation."""
 
 from collections.abc import Mapping
+from contextlib import ExitStack
 from datetime import datetime
 from types import TracebackType
-from typing import Self
+from typing import Self, cast
 from uuid import UUID
 
 from sqlalchemy import update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
+from app.db.migration_lineage import inspect_migration_lineage
+from app.db.migrations import admission_receipts_migration
 from app.persistence.sqlalchemy_core.household_repositories import (
     SqlAlchemyHouseholdMemberRepository,
 )
@@ -17,6 +20,7 @@ from app.persistence.sqlalchemy_core.household_tables import household_members_t
 from app.persistence.sqlalchemy_core.meal_plan_repositories import (
     SqlAlchemyMealPlanRepository,
     SqlAlchemyMemberMealPatternSelectionRepository,
+    _SqlAlchemyInitialMealPlanRepository,
 )
 from app.persistence.sqlalchemy_core.reference_methodology_repositories import (
     SqlAlchemyMemberReferenceMethodologySelectionRepository,
@@ -29,7 +33,10 @@ from app.persistence.sqlalchemy_core.uow import (
     SqlAlchemyUnitOfWork,
 )
 from app.services.household_contracts import HouseholdPersistenceConflictError
-from app.services.initial_admission_history import InitialAdmissionArchive
+from app.services.initial_admission_history import (
+    InitialAdmissionArchive,
+    InitialAdmissionHistoryUnavailable,
+)
 from app.services.meal_plan_contracts import (
     MealPlanIngredientResolutionError,
     MealPlanPersistenceConflictError,
@@ -252,6 +259,68 @@ class SqlAlchemyMealPlanUnitOfWork:
         self._plans = None
         self._members = None
         self._reference_methodologies = None
+
+
+class SqlAlchemyInitialMealPlanUnitOfWork(SqlAlchemyMealPlanUnitOfWork):
+    """Internal initial-week writer; obtain the reservation before any application reads."""
+
+    def __init__(
+        self, engine: Engine, *, initial_admission_archive: InitialAdmissionArchive
+    ) -> None:
+        super().__init__(engine)
+        if initial_admission_archive is None:
+            raise InitialAdmissionHistoryUnavailable(
+                "Initial MealPlan storage requires a historical archive."
+            )
+        self._initial_admission_archive = initial_admission_archive
+
+    @property
+    def plans(self) -> _SqlAlchemyInitialMealPlanRepository:
+        return cast(_SqlAlchemyInitialMealPlanRepository, super().plans)
+
+    def __enter__(self) -> Self:
+        with ExitStack() as cleanup:
+            super().__enter__()
+            cleanup.push(self)
+            connection = self._scope.adapter_connection
+            db = connection.connection.driver_connection
+            if getattr(db, "autocommit", None) is not False:
+                raise MealPlanPersistenceError(
+                    "Initial MealPlan storage requires sqlite3 explicit transaction control."
+                )
+            # Python 3.12 opens an empty deferred transaction at checkout. End it
+            # before any reads. Restoring False leaves the physical IMMEDIATE
+            # transaction in place, so the common UoW owns commit and rollback.
+            db.autocommit = True
+            try:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+                if not db.in_transaction:
+                    raise MealPlanPersistenceError(
+                        "Could not reserve the initial MealPlan writer."
+                    )
+            except OperationalError as exc:
+                if is_sqlite_concurrency_conflict(exc):
+                    raise MealPlanPersistenceConflictError(
+                        "Concurrent initial MealPlan writer."
+                    ) from exc
+                raise MealPlanPersistenceError(
+                    "Initial MealPlan writer reservation failed."
+                ) from exc
+            finally:
+                db.autocommit = False
+            lineage = inspect_migration_lineage(db)
+            if (
+                not lineage.is_known_prefix
+                or admission_receipts_migration.MIGRATION_ID not in lineage.applied_ids
+            ):
+                raise MealPlanPersistenceError(
+                    "Initial MealPlan storage requires the verified receipt schema."
+                )
+            self._plans = _SqlAlchemyInitialMealPlanRepository(
+                connection, initial_admission_archive=self._initial_admission_archive
+            )
+            cleanup.pop_all()
+        return self
 
 
 class SqlAlchemyMealPlanReadScope:

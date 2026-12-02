@@ -129,6 +129,40 @@ def persist_diagnostic_composition_revision(
     uow.plans._insert_validated_diagnostic_detail(detail)
 
 
+def materialize_composition(proposal, rule, *, event_id, created_at, id_factory):
+    """Create persisted component identities for the selected event in memory."""
+    components = tuple(
+        PersistedMealComponent(
+            id=id_factory(),
+            event_id=event_id,
+            position=item.position,
+            course=item.course,
+            recipe_version_id=item.recipe_version_id,
+            created_at=created_at,
+        )
+        for item in sorted(proposal.components, key=lambda c: c.position)
+    )
+    positions = {c.position: c.id for c in components}
+    member_servings = tuple(
+        PersistedMemberComponentServing(
+            component_id=positions[item.component_position],
+            member_id=item.member_id,
+            portion_servings=item.portion_servings,
+            created_at=created_at,
+        )
+        for item in sorted(
+            proposal.servings, key=lambda s: (s.component_position, s.member_id.hex)
+        )
+    )
+    return PersistedMealEventComposition(
+        event_id=event_id,
+        rule=rule,
+        components=components,
+        servings=member_servings,
+        created_at=created_at,
+    )
+
+
 def make_complete_diagnostic_revision(
     *,
     prior: MealPlanDetail,
@@ -192,40 +226,15 @@ def make_complete_diagnostic_revision(
     ):
         raise MealPlanPersistenceConflictError("A historical Serving was lost.")
 
-    def components_from_proposal():
-        target = mapping[proposal.event_id]
-        components = tuple(
-            PersistedMealComponent(
-                id=id_factory(),
-                event_id=target,
-                position=item.position,
-                course=item.course,
-                recipe_version_id=item.recipe_version_id,
-                created_at=created_at,
-            )
-            for item in sorted(proposal.components, key=lambda c: c.position)
-        )
-        positions = {c.position: c.id for c in components}
-        member_servings = tuple(
-            PersistedMemberComponentServing(
-                component_id=positions[item.component_position],
-                member_id=item.member_id,
-                portion_servings=item.portion_servings,
-                created_at=created_at,
-            )
-            for item in sorted(
-                proposal.servings, key=lambda s: (s.component_position, s.member_id.hex)
-            )
-        )
-        return PersistedMealEventComposition(
-            event_id=target,
-            rule=rule,
-            components=components,
-            servings=member_servings,
+    composition_rows = [
+        materialize_composition(
+            proposal,
+            rule,
+            event_id=mapping[proposal.event_id],
             created_at=created_at,
+            id_factory=id_factory,
         )
-
-    composition_rows = [components_from_proposal()]
+    ]
     for previous in prior.compositions:
         target = mapping[previous.event_id]
         new_components = tuple(
