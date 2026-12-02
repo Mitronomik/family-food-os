@@ -212,6 +212,8 @@ def test_cli_masks_an_inaccessible_snapshot_path(snapshot, monkeypatch, capsys):
 
 def test_blocks_stale_schema_without_migrating(snapshot):
     with sqlite3.connect(snapshot) as conn:
+        # Reconstruct the genuine 0046 shape on this disposable seeded copy.
+        conn.execute("DROP TABLE meal_plan_initial_admission_receipts")
         conn.execute(
             "DELETE FROM schema_migrations WHERE migration_id = ?",
             (expected_migration_ids()[-1],),

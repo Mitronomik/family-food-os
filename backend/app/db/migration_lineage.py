@@ -30,7 +30,12 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Literal
 
-from app.db.migrations import MIGRATION_TABLE, expected_migration_ids
+from app.db.connection import read_snapshot
+from app.db.migrations import (
+    MIGRATION_TABLE,
+    admission_receipts_migration,
+    expected_migration_ids,
+)
 from app.identity import WORKSPACE_SOURCE, WORKSPACE_SOURCE_SETTING_KEY
 
 FAMILY_FOOD_IDENTITY_MIGRATION_ID = "0021_family_food_identity"
@@ -210,6 +215,9 @@ REQUIRED_TABLES_BY_MIGRATION: dict[str, frozenset[str]] = {
             "evidence_links",
         }
     ),
+    "0047_meal_plan_initial_admission_receipts": frozenset(
+        {"meal_plan_initial_admission_receipts"}
+    ),
 }
 
 # The foundational tables promised by migration `0001`. Stable FamilyFoodOS
@@ -224,6 +232,7 @@ LineageStatus = Literal["known_prefix", "rejected"]
 LineageRejection = Literal[
     "migration-table-missing",
     "migration-table-shape-unexpected",
+    "migration-schema-mismatch",
     "migration-history-empty",
     "migration-history-unreadable",
     "duplicate-migration-id",
@@ -390,14 +399,24 @@ def inspect_migration_lineage(connection: sqlite3.Connection) -> MigrationLineag
     the file rather than a promise of this function.
     """
     try:
-        if not migration_table_exists(connection):
-            return _rejected("migration-table-missing")
-        if not _migration_table_shape_matches(connection):
-            return _rejected("migration-table-shape-unexpected")
-        recorded = read_recorded_migration_ids(connection)
+        with read_snapshot(connection):
+            if not migration_table_exists(connection):
+                return _rejected("migration-table-missing")
+            if not _migration_table_shape_matches(connection):
+                return _rejected("migration-table-shape-unexpected")
+            recorded = read_recorded_migration_ids(connection)
+            lineage = classify_recorded_migration_ids(recorded)
+            if (
+                lineage.is_known_prefix
+                and not admission_receipts_migration.schema_matches(
+                    connection,
+                    applied=admission_receipts_migration.MIGRATION_ID in recorded,
+                )
+            ):
+                return _rejected("migration-schema-mismatch")
     except sqlite3.Error:
         return _rejected("migration-history-unreadable")
-    return classify_recorded_migration_ids(recorded)
+    return lineage
 
 
 def required_tables_for_prefix(

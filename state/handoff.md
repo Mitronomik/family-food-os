@@ -1,3 +1,9 @@
+# 2026-12-02 — Хранение основания допуска (#320)
+
+База c2d319115c24ecaab648951eb5603442e3695dc7, ветка codex/0047-admission-storage. Перед слиянием проверить миграцию с 0046, неизменяемость таблицы, сохранность истории, backup/restore, обе полные регрессии. Реальный взрослый обед и текущая предметная применимость остаются отдельным этапом. [Контракт #337](../docs/family-food/menu-first-admission-receipt-migration-2026-12-02.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7343640171).
+
+---
+
 # 2026-12-02 — Проект миграции основания допуска (#320)
 
 База ef9e326dbcd7750c5f72776e0b2494a2268beb10, ветка codex/fresh-admission-receipt-contract. Только docs-only gate для одной неизменяемой записи MealPlan. Отдельно остаются реализация после авторизации и [предметные вопросы для обеда](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7340452484). [Контракт миграции](../docs/family-food/menu-first-admission-receipt-migration-2026-12-02.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7341180819).

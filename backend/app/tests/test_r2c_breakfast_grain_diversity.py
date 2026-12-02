@@ -257,11 +257,12 @@ def test_r2c_fresh_publication_adds_three_grain_breakfasts_without_rewriting_cor
         assert row == (WHEAT_GROATS_FOOD_CODE, 0, 0)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
-    assert migrations.expected_migration_ids()[-4:] == [
+    assert migrations.expected_migration_ids()[-5:] == [
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     assert accepted_snapshot(database) == before
 

@@ -36,14 +36,24 @@ def seed_previous(config):
 
 def snapshot(config):
     with sqlite3.connect(config.path) as connection:
-        return {
-            name: connection.execute(
-                f'SELECT * FROM "{name}" ORDER BY rowid'
+        tables = connection.execute(
+            "SELECT name, wr FROM pragma_table_list WHERE schema='main' "
+            "AND type != 'view' AND name NOT IN ('sqlite_schema', 'schema_migrations')"
+        )
+        result = {}
+        for name, without_rowid in tables:
+            order = "rowid"
+            if without_rowid:
+                keys = connection.execute(
+                    "SELECT cid + 1 FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
+                    (name,),
+                )
+                order = ", ".join(str(position) for (position,) in keys)
+            quoted_name = name.replace('"', '""')
+            result[name] = connection.execute(
+                f'SELECT * FROM "{quoted_name}" ORDER BY {order}'
             ).fetchall()
-            for (name,) in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name != 'schema_migrations'"
-            )
-        }
+        return result
 
 
 def assert_snapshot_preserved(before, after):

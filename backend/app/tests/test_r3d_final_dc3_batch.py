@@ -366,11 +366,12 @@ def test_r3d_fresh_publication_activation_and_authority(database):
     assert len(rows) == 10
     assert all(row[1:] == (0, 0, 0) for row in rows)
 
-    assert migrations.expected_migration_ids()[-4:] == [
+    assert migrations.expected_migration_ids()[-5:] == [
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
 
 

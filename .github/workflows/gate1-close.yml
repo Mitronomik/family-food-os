@@ -122,6 +122,9 @@ jobs:
           python - <<'PY'
           from app.db import migrations
           ids = migrations.expected_migration_ids()
+          if ids[-1:] == ['0047_meal_plan_initial_admission_receipts']:
+              assert ids[-2] == '0046_evidence_registry_v1'
+              ids = ids[:-1]
           assert '0042_recipe_prepared_output_nutrition' in ids
           if '0046_evidence_registry_v1' in ids:
               assert ids[-5:] == [

@@ -197,7 +197,9 @@ def test_frozen_214_card_bundle_repeat_and_late_conflict_leave_database_unchange
     assert len(cards) == 214
     config = DatabaseConfig(path=tmp_path / "frozen.sqlite")
     apply_migrations(config)
-    assert max(current_migrations(config)) == "0046_evidence_registry_v1"
+    assert (
+        max(current_migrations(config)) == "0047_meal_plan_initial_admission_receipts"
+    )
     engine = create_sqlite_engine(config)
     try:
         with engine.begin() as connection:

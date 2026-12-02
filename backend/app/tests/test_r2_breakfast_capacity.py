@@ -254,11 +254,12 @@ def test_r2_fresh_publication_adds_exact_breakfasts_without_rewriting_r1(databas
         )
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
-    assert migrations.expected_migration_ids()[-4:] == [
+    assert migrations.expected_migration_ids()[-5:] == [
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     assert r1_snapshot(database) == before
 

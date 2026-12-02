@@ -93,6 +93,7 @@ CURRENT_ALLOWED_TABLES = {
     "evidence_subjects",
     "evidence_records",
     "evidence_artifacts",
+    "meal_plan_initial_admission_receipts",
     "evidence_links",
     "sqlite_sequence",
 }

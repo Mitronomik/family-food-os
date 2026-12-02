@@ -337,7 +337,7 @@ def test_receipt_revision_contours_and_frozen_runtime(historical_candidate_a, tm
     assert (
         report["target"]["schema_revision"]
         == report["target"]["recorded_schema_revision"]
-        == REVISION
+        == "0047_meal_plan_initial_admission_receipts"
     )
     with pytest.raises(diff.DiffBlocked, match="UNSUPPORTED_TARGET_SCHEMA"):
         diff.validate_candidate_a_receipt(report)
@@ -384,8 +384,14 @@ def test_migration_upgrade_preserves_all_canonical_rows_and_rollback(
             migrations.apply_migrations(DatabaseConfig(target))
     assert sqlite_state(target, include_lineage=False) == before
     assert REVISION not in migrations.current_migrations(DatabaseConfig(target))
-    assert migrations.apply_migrations(DatabaseConfig(target)) == [REVISION]
-    assert sqlite_state(target, include_lineage=False, include_registry=False) == before
+    assert migrations.apply_migrations(DatabaseConfig(target)) == [
+        REVISION,
+        "0047_meal_plan_initial_admission_receipts",
+    ]
+    assert sqlite_state(target, include_lineage=False, include_registry=False) == {
+        **before,
+        "meal_plan_initial_admission_receipts": [],
+    }
     assert migrations.apply_migrations(DatabaseConfig(target)) == []
     with migrations.session(DatabaseConfig(target)) as db:
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
