@@ -1,4 +1,4 @@
-"""Read-only assessment of a real recipe-backed lunch under the B1 contract."""
+"""Assess a real recipe-backed lunch and its source-pinned nutrient quantities."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,9 +13,14 @@ from app.domain.composite_lunch_selection import (
 from app.domain.food_recipes import MealTypeCode, RightsReviewStatus, VerificationStatus
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MealSourceKind
+from app.domain.nutrient_vector import NutrientVectorUnavailableError
 from app.domain.nutrition_config import calculation_context
 from app.domain.nutrition_targets import calculate_member_reference_target
-from app.domain.recipe_nutrition_v2 import NUTRIENT_CODES
+from app.domain.recipe_nutrition_v2 import (
+    NUTRIENT_CODES,
+    CanonicalNutrientAmount,
+    CanonicalRecipeVersionNutrition,
+)
 from app.services.meal_plan_contracts import MealPlanIngredientResolutionError
 from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
 
@@ -58,6 +63,11 @@ class LunchCandidate:
     excluded_members: tuple[UUID, ...]
     unresolved_members: tuple[UUID, ...]
     limitations: tuple[str, ...]
+    nutrition_registry_version: str | None
+    nutrient_set_version: str | None
+    composition_calculation_version: str | None
+    nutrients_per_serving: tuple[CanonicalNutrientAmount, ...]
+    nutrient_units: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -181,7 +191,19 @@ _APPLICABILITY_GAPS = (
 )
 
 
-def _candidate(scope, nutrition, detail, attendees):
+def _nutrient_units(registry, version):
+    units = []
+    for code in NUTRIENT_CODES:
+        try:
+            definition = registry.get(version, code)
+        except NutrientVectorUnavailableError:
+            continue
+        if definition.code == code and definition.registry_version == version:
+            units.append((code, definition.unit))
+    return tuple(units)
+
+
+def _candidate(scope, nutrition, detail, attendees, units_by_registry):
     version = detail.version
     limits = list(_APPLICABILITY_GAPS)
     if version.rights_review_status is not RightsReviewStatus.REVIEWED:
@@ -196,6 +218,21 @@ def _candidate(scope, nutrition, detail, attendees):
     except RecipeNutritionV2UnavailableError:
         profile = None
         limits.append("CANONICAL_NUTRITION_UNAVAILABLE")
+    units = ()
+    kcal_per_serving = None
+    if profile is not None:
+        registry = profile.registry_version
+        if registry not in units_by_registry:
+            units_by_registry[registry] = _nutrient_units(
+                scope.nutrient_registry, registry
+            )
+        units = units_by_registry[registry]
+        if len(units) != len(profile.per_base_serving):
+            limits.append("NUTRIENT_UNIT_UNAVAILABLE")
+        if dict(units).get("ENERGY_KCAL") == "kcal":
+            kcal_per_serving = profile.per_serving_amount("ENERGY_KCAL")
+        else:
+            limits.append("KCAL_UNIT_UNCONFIRMED")
     known_codes = (
         ()
         if profile is None
@@ -249,11 +286,20 @@ def _candidate(scope, nutrition, detail, attendees):
         version.source_output_g,
         known_codes,
         unknown_codes,
-        None if profile is None else profile.per_serving_amount("ENERGY_KCAL"),
+        kcal_per_serving,
         None if profile is None else profile.recipe_calculation_version,
         excluded,
         unresolved,
         tuple(limits),
+        nutrition_registry_version=profile.registry_version if profile else None,
+        nutrient_set_version=profile.nutrient_set_version if profile else None,
+        composition_calculation_version=(
+            profile.composition_calculation_version
+            if isinstance(profile, CanonicalRecipeVersionNutrition)
+            else None
+        ),
+        nutrients_per_serving=profile.per_base_serving if profile else (),
+        nutrient_units=units,
     )
 
 
@@ -290,7 +336,11 @@ class CompositeLunchSelectionService:
                 or event.source_kind is not MealSourceKind.COOK_RECIPE
             ):
                 selection = select_composite_lunch(
-                    plan, event_id, targets_kcal={}, options=()
+                    plan,
+                    event_id,
+                    targets_kcal={},
+                    options=(),
+                    require_joint_portions=True,
                 )
                 return CompositeLunchAssessment(
                     household_id, plan_id, event_id, (), (), selection
@@ -323,6 +373,8 @@ class CompositeLunchSelectionService:
             )
             limits = {reason for a in attendees for reason in a.limitations}
             candidates = []
+            # Registry definitions are shared inside this single read snapshot.
+            units_by_registry = {}
             for recipe in sorted(
                 scope.recipes.list_all(), key=lambda r: r.canonical_code
             ):
@@ -332,7 +384,11 @@ class CompositeLunchSelectionService:
                 if detail is None:
                     limits.add("NO_CURRENT_VERIFIED_VERSION")
                     continue
-                candidates.append(_candidate(scope, self._nutrition, detail, attendees))
+                candidates.append(
+                    _candidate(
+                        scope, self._nutrition, detail, attendees, units_by_registry
+                    )
+                )
             if event.recipe_version_id not in {c.recipe_version_id for c in candidates}:
                 limits.add("ANCHOR_NOT_CURRENT_VERIFIED")
             if not candidates:
@@ -355,6 +411,7 @@ class CompositeLunchSelectionService:
                     event_id,
                     targets_kcal=targets,
                     options=(),
+                    require_joint_portions=True,
                     exclusions_by_member={
                         a.member_id: a.excluded_food_ids for a in attendees
                     },

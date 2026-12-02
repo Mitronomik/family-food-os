@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -12,6 +12,7 @@ from app.db.config import DatabaseConfig
 from app.domain.composite_lunch_selection import LunchSelectionStatus
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MemberMealPatternSourceKind
+from app.domain.nutrient_vector import NutrientVectorUnavailableError
 from app.domain.planner import PlannerSuccess
 from app.persistence.sqlalchemy_core.composite_lunch_read import (
     create_composite_lunch_service,
@@ -22,6 +23,12 @@ from app.persistence.sqlalchemy_core.food_ingredient_composition import (
 )
 from app.persistence.sqlalchemy_core.household_composition import (
     create_household_service,
+)
+from app.persistence.sqlalchemy_core.nutrient_vector_repository import (
+    SqlAlchemyNutrientRegistryRepository,
+)
+from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
+    create_recipe_nutrition_v2_service,
 )
 from app.persistence.sqlalchemy_core.reference_methodology_composition import (
     create_reference_methodology_service,
@@ -146,6 +153,29 @@ def test_real_lunch_preserves_the_frozen_week(technical_week):
     assert source.kcal_per_serving == Decimal(112)
     assert set(source.known_nutrient_codes) == {"ENERGY_KCAL"}
     assert "PROTEIN" in source.unknown_nutrient_codes
+    nutrition = create_recipe_nutrition_v2_service(engine)
+    anchor = next(
+        c
+        for c in assessment.candidates
+        if c.recipe_version_id == lunch.recipe_version_id
+    )
+    for candidate in (source, anchor):
+        profile = nutrition.prepared_canonical_nutrition(candidate.recipe_version_id)
+        assert candidate.nutrients_per_serving == profile.per_base_serving
+        assert candidate.nutrition_registry_version == profile.registry_version
+        assert candidate.nutrient_set_version == profile.nutrient_set_version
+        assert candidate.nutrition_method_version == profile.recipe_calculation_version
+        assert candidate.composition_calculation_version is None
+        units = dict(candidate.nutrient_units)
+        amounts = {a.code: a.amount for a in candidate.nutrients_per_serving}
+        assert set(units) == set(amounts)
+        assert (amounts["ENERGY_KCAL"], units["ENERGY_KCAL"]) == (
+            candidate.kcal_per_serving,
+            "kcal",
+        )
+        assert (amounts["PROTEIN"], units["PROTEIN"]) == (None, "g")
+        assert amounts["FIBER_TOTAL_DIETARY"] is None
+        assert units["IRON"] == "mg"
     assert {
         "COURSE_APPLICABILITY_UNKNOWN",
         "MEMBER_PORTION_UNKNOWN",
@@ -365,3 +395,31 @@ def test_concurrent_preference_change_is_seen_on_the_next_assessment(technical_w
         c for c in fresh.candidates if c.recipe_version_id == lunch.recipe_version_id
     )
     assert anchor.excluded_members == (member,)
+
+
+def test_unresolved_units_withhold_kcal_for_the_real_lunch(technical_week, monkeypatch):
+    config, engine, home_id, week, _ = technical_week
+    lunch = _on_soup_day(week, MealRole.LUNCH)
+    get = SqlAlchemyNutrientRegistryRepository.get
+
+    def damaged_definition(self, version, code):
+        if code == "PROTEIN":
+            raise NutrientVectorUnavailableError("missing test definition")
+        definition = get(self, version, code)
+        return replace(definition, unit="g") if code == "ENERGY_KCAL" else definition
+
+    before = database_snapshot(config.path)
+    monkeypatch.setattr(SqlAlchemyNutrientRegistryRepository, "get", damaged_definition)
+    assessed = create_composite_lunch_service(engine).assess(
+        home_id, week.plan.id, lunch.id
+    )
+    anchor = next(
+        c for c in assessed.candidates if c.recipe_version_id == lunch.recipe_version_id
+    )
+    assert anchor.kcal_per_serving is None
+    assert "PROTEIN" not in dict(anchor.nutrient_units)
+    assert {"KCAL_UNIT_UNCONFIRMED", "NUTRIENT_UNIT_UNAVAILABLE"} <= set(
+        anchor.limitations
+    )
+    assert assessed.selection.status is LunchSelectionStatus.MISSING_EVIDENCE
+    assert database_snapshot(config.path) == before

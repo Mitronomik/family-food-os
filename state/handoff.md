@@ -1,3 +1,9 @@
+# 2026-12-02 — Joint member portions (#320)
+
+Base `db28b3a049fa138903d3f33acdff601b7c112ef0`, branch `codex/composite-joint-portions`. Compare joint finite portion selection against a small exhaustive control. Re-read the canonical Nutrition vectors for the exact candidates. Production qualification for the 3 November lunch still requires a reviewed scope for its adult recipient, recipe versions, edible portions, combined dish and batch scale.
+
+---
+
 # 2026-12-02 — Composite lunch selection (#320)
 
 [Contract #329](https://github.com/Mitronomik/family-food-os/pull/329) is accepted on base for this slice `9e3033cc20ad116ef0062ab2dc6b5ad84e9a94b5`. Verify the finite lunch selection controls and the real catalogue against a current Household revision and its actual event recipients. Physical and course applicability remain unverified for the real candidates.
