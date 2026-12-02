@@ -3,8 +3,10 @@
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from dataclasses import asdict, replace
 from datetime import timedelta
 from pathlib import Path
@@ -118,7 +120,7 @@ class TechnicalArchive:
             and not set(
                 subjects[row["member_id"]]["stored"]
                 + subjects[row["member_id"]]["additional"]
-            ).intersection(record["foods"])
+            ).intersection(record["foods"][row["recipe_version_id"]])
         }
         return HistoricalQualification(
             record["axis"],
@@ -165,9 +167,21 @@ def _technical_graph(tmp_path):
     return config, engine, detail
 
 
-def _evidence(path, detail, edition):
+def _evidence(path, detail, edition, config):
     rows = assignment_rows(detail)
     recipes = sorted({row["recipe_version_id"] for row in rows})
+    with closing(sqlite3.connect(config.path)) as db:
+        foods_by_recipe = {
+            recipe: [
+                str(UUID(row[0]))
+                for row in db.execute(
+                    "SELECT food_ingredient_id FROM food_recipe_ingredients WHERE recipe_version_id=? ORDER BY position",
+                    (UUID(recipe).hex,),
+                )
+            ]
+            for recipe in recipes
+        }
+    assert all(foods_by_recipe.values())
     documents = {
         "policy": {
             "edition": edition,
@@ -206,7 +220,7 @@ def _evidence(path, detail, edition):
                 "structures": [
                     rule_snapshot_digest(c.rule) for c in detail.compositions
                 ],
-                "foods": ["00000000-0000-4000-8000-000000000001"],
+                "foods": foods_by_recipe,
                 "evidence": "evidence",
                 "kinds": kinds,
                 "recipes": recipes,
@@ -299,8 +313,8 @@ def test_restore_historical_admission_in_another_process(tmp_path, monkeypatch):
 
     config, engine, detail = _technical_graph(tmp_path)
     path = tmp_path / "synthetic-archive.json"
-    receipt = _evidence(path, detail, "1")
-    alternative = _evidence(tmp_path / "second-edition.json", detail, "2")
+    receipt = _evidence(path, detail, "1", config)
+    alternative = _evidence(tmp_path / "second-edition.json", detail, "2", config)
     assert receipt.result_digest == alternative.result_digest
     assert receipt.payload_sha256 != alternative.payload_sha256
     try:
@@ -402,10 +416,10 @@ def test_restore_historical_admission_in_another_process(tmp_path, monkeypatch):
 def test_historical_scope_depends_on_actual_structure_and_member_inputs(
     tmp_path, difference
 ):
-    _, engine, detail = _technical_graph(tmp_path)
+    config, engine, detail = _technical_graph(tmp_path)
     engine.dispose()
     path = tmp_path / "source.json"
-    initial = _evidence(path, detail, "1")
+    initial = _evidence(path, detail, "1", config)
     archive = TechnicalArchive(path)
     verify_historical_admission(detail, initial, archive)
     body = json.loads(initial.payload_json)
@@ -428,9 +442,8 @@ def test_historical_scope_depends_on_actual_structure_and_member_inputs(
         )
         detail = replace(detail, compositions=(changed,))
     else:
-        body["inputs"]["members"][0][difference] = [
-            "00000000-0000-4000-8000-000000000001"
-        ]
+        facts = archive.data["documents"]["COMPOSITION"]["content"]["foods"]
+        body["inputs"]["members"][0][difference] = next(iter(facts.values()))
     candidate = make_initial_receipt(
         detail, inputs=body["inputs"], bases=body["bases"], bindings=body["bindings"]
     )

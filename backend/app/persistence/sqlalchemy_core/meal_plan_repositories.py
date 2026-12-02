@@ -1,5 +1,6 @@
 """SQLAlchemy Core repositories for Household MealPlan / Serving state."""
 
+import json
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -15,7 +16,10 @@ from app.db.migration_lineage import inspect_migration_lineage
 from app.db.migrations import admission_receipts_migration
 from app.domain.errors import DomainValidationError
 from app.domain.food_ingredients import normalize_canonical_code
-from app.domain.initial_admission_receipt import read_initial_receipt
+from app.domain.initial_admission_receipt import (
+    InitialAdmissionReceipt,
+    read_initial_receipt,
+)
 from app.domain.meal_compositions import (
     PersistedMealComponent,
     PersistedMealEventComposition,
@@ -51,7 +55,14 @@ from app.persistence.sqlalchemy_core.food_recipe_tables import (
     food_recipe_versions_table,
     food_recipes_table,
 )
-from app.persistence.sqlalchemy_core.household_tables import household_members_table
+from app.persistence.sqlalchemy_core.household_tables import (
+    household_members_table,
+    households_table,
+)
+from app.persistence.sqlalchemy_core.meal_pattern_tables import (
+    meal_pattern_program_versions_table,
+    meal_pattern_programs_table,
+)
 from app.persistence.sqlalchemy_core.meal_plan_tables import (
     meal_plan_component_servings_table,
     meal_plan_event_components_table,
@@ -797,6 +808,9 @@ class SqlAlchemyMealPlanRepository:
                 receipt = read_initial_receipt(
                     detail, latest["payload_json"], latest["payload_sha256"]
                 )
+                self._validate_initial_parents(detail, receipt)
+            except InitialAdmissionHistoryInvalid:
+                raise
             except (
                 ValueError,
                 TypeError,
@@ -843,20 +857,103 @@ class SqlAlchemyMealPlanRepository:
                 for pin in detail.member_selections
             }
             validate_complete_plan(detail, accepted)
-            if initial and (
-                any(
-                    pattern.selection.accepted_at > detail.plan.created_at
-                    for pattern in accepted.values()
-                )
-                or not all(
-                    self._has_accepted_reference_selection(detail.plan, pin)
-                    for pin in detail.reference_methodology_pins
-                )
-            ):
-                raise MealPlanPersistenceError(
-                    "Initial MealPlan member selections must have been accepted by its creation."
-                )
+            if initial:
+                self._validate_initial_selections(detail, accepted)
         return detail
+
+    def _validate_initial_selections(self, detail, accepted) -> None:
+        if any(
+            pattern.selection.accepted_at > detail.plan.created_at
+            for pattern in accepted.values()
+        ) or not all(
+            self._has_accepted_reference_selection(detail.plan, pin)
+            for pin in detail.reference_methodology_pins
+        ):
+            raise InitialAdmissionHistoryInvalid(
+                "Initial MealPlan member selections must have been accepted by its creation."
+            )
+        programs = {
+            pattern.selection.program_version_id
+            for pattern in accepted.values()
+            if pattern.selection.program_version_id is not None
+        }
+        versions = meal_pattern_program_versions_table
+        catalogue = meal_pattern_programs_table
+        if programs and programs != set(
+            self._connection.scalars(
+                select(versions.c.id)
+                .join(catalogue, catalogue.c.id == versions.c.program_id)
+                .where(versions.c.id.in_(programs))
+            )
+        ):
+            raise InitialAdmissionHistoryInvalid(
+                "Missing historical MealPatternProgram parent."
+            )
+
+    def _validate_initial_parents(
+        self, detail: MealPlanDetail, receipt: InitialAdmissionReceipt
+    ) -> None:
+        # These identities belong to the local catalogue/Household. External policy,
+        # candidates, evidence and qualified decisions are resolved by the archive.
+        members = {pin.member_id for pin in detail.member_selections}
+        people = household_members_table
+        households = households_table
+        found = self._connection.scalars(
+            select(people.c.id)
+            .join(households, households.c.id == people.c.household_id)
+            .where(
+                households.c.id == detail.plan.household_id, people.c.id.in_(members)
+            )
+        )
+        if members != set(found):
+            raise InitialAdmissionHistoryInvalid(
+                "Missing historical Household/member parent."
+            )
+
+        recipes = {
+            event.recipe_version_id
+            for event in detail.events
+            if event.recipe_version_id is not None
+        }
+        recipes.update(
+            part.recipe_version_id
+            for meal in detail.compositions
+            for part in meal.components
+        )
+        versions = food_recipe_versions_table
+        catalogue = food_recipes_table
+        found = self._connection.scalars(
+            select(versions.c.id)
+            .join(catalogue, catalogue.c.id == versions.c.recipe_id)
+            .where(versions.c.id.in_(recipes))
+        )
+        if recipes != set(found):
+            raise InitialAdmissionHistoryInvalid(
+                "Missing historical RecipeVersion or Recipe parent."
+            )
+
+        ingredients = food_recipe_ingredients_table
+        foods = set(
+            self._connection.scalars(
+                select(ingredients.c.food_ingredient_id)
+                .distinct()
+                .where(ingredients.c.recipe_version_id.in_(recipes))
+            )
+        )
+        for member in json.loads(receipt.payload_json)["inputs"]["members"]:
+            foods.update(
+                UUID(value) for key in ("stored", "additional") for value in member[key]
+            )
+        if foods and foods != set(
+            self._connection.scalars(
+                select(food_ingredients_table.c.id).where(
+                    food_ingredients_table.c.id.in_(foods)
+                )
+            )
+        ):
+            raise InitialAdmissionHistoryInvalid(
+                "Missing historical FoodIngredient parent."
+            )
 
     @staticmethod
     def _validate_composed_successor(

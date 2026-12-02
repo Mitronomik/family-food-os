@@ -1,12 +1,15 @@
 """Cold MealPlan replay against damaged and pre-0047 synthetic histories."""
 
+import json
 import sqlite3
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from app.db import migrations
 from app.db.config import DatabaseConfig
+from app.domain.initial_admission_receipt import make_initial_receipt
+from app.domain.meal_plans import MemberMealPatternSourceKind
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
 from app.persistence.sqlalchemy_core.household_uow import SqlAlchemyHouseholdUnitOfWork
 from app.persistence.sqlalchemy_core.meal_plan_repositories import (
@@ -16,6 +19,7 @@ from app.persistence.sqlalchemy_core.meal_plan_uow import (
     SqlAlchemyMealPlanReadScope,
     SqlAlchemyMealPlanUnitOfWork,
 )
+from app.seed.meal_patterns import seed_meal_patterns
 from app.services.initial_admission_history import (
     InitialAdmissionHistoryInvalid,
     InitialAdmissionHistoryUnavailable,
@@ -228,14 +232,18 @@ def test_receipt_lookup_is_independent_of_compositions_and_shares_plan_snapshot(
 def _store_admitted_graph(tmp_path):
     config, engine, first = _technical_graph(tmp_path)
     archive_path = tmp_path / "qualification.json"
-    receipt = _evidence(archive_path, first, "1")
+    receipt = _evidence(archive_path, first, "1", config)
+    _insert_receipted_graph(engine, first, receipt)
+    return config, engine, first, TechnicalArchive(archive_path)
+
+
+def _insert_receipted_graph(engine, first, receipt):
     with engine.begin() as connection:
         SqlAlchemyMealPlanRepository(connection)._insert_detail(first)
         connection.exec_driver_sql(
             "INSERT INTO meal_plan_initial_admission_receipts VALUES (?, ?, ?)",
             (first.plan.id.hex, receipt.payload_json, receipt.payload_sha256),
         )
-    return config, engine, first, TechnicalArchive(archive_path)
 
 
 def test_generic_ordinary_successor_cannot_inherit_initial_admission(tmp_path):
@@ -363,10 +371,12 @@ def test_initial_history_uses_pinned_profile_after_member_changes(tmp_path):
     try:
         with sqlite3.connect(config.path) as db:
             cursor = db.execute(
-                "UPDATE household_members SET weight_kg='90.000', updated_at=? WHERE id=?",
+                "UPDATE household_members SET active=0, weight_kg='90.000', updated_at=? WHERE id=?",
                 ("2099-01-01 00:00:00.000000", pin.member_id.hex),
             )
             assert cursor.rowcount == 1
+            db.execute("UPDATE food_recipes SET is_active=0")
+            db.execute("UPDATE food_ingredients SET is_active=0")
         with SqlAlchemyMealPlanReadScope(
             engine, initial_admission_archive=archive
         ) as scope:
@@ -404,7 +414,7 @@ def test_0032_confirmed_plan_replays_before_reference_pins_exist(tmp_path, monke
             db.execute(
                 "INSERT INTO member_meal_pattern_selections "
                 "(id, household_id, member_id, version_number, source_kind, has_user_overrides, accepted_at, created_at) "
-                "VALUES (?, ?, ?, 1, 'CUSTOM', 1, ?, ?)",
+                "VALUES (?, ?, ?, 1, 'CUSTOM', 0, ?, ?)",
                 (
                     selection_id.hex,
                     home.id.hex,
@@ -452,6 +462,239 @@ def test_initial_history_rejects_later_meal_pattern_selection(tmp_path):
                 engine, initial_admission_archive=archive
             ) as scope,
             pytest.raises(InitialAdmissionHistoryInvalid),
+        ):
+            scope.plans.get_detail(first.plan.household_id, first.plan.id)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "household",
+        "member",
+        "member_moved",
+        "component_version",
+        "recipe",
+        "ingredient",
+    ],
+)
+def test_initial_history_rejects_broken_physical_parents(tmp_path, damage):
+    config, engine, first, archive = _store_admitted_graph(tmp_path)
+    try:
+        if damage == "member_moved":
+            foreign_home = _household("Moved member home")
+            _seed_household(engine, foreign_home)
+        member = first.member_selections[0].member_id.hex
+        ordinary_versions = {
+            event.recipe_version_id for event in first.events if event.recipe_version_id
+        }
+        only_component = next(
+            c.recipe_version_id.hex
+            for c in first.compositions[0].components
+            if c.recipe_version_id not in ordinary_versions
+        )
+        with sqlite3.connect(config.path) as db:
+            if damage == "household":
+                changed = db.execute(
+                    "DELETE FROM households WHERE id=?", (first.plan.household_id.hex,)
+                )
+            elif damage == "member":
+                changed = db.execute(
+                    "DELETE FROM household_members WHERE id=?", (member,)
+                )
+            elif damage == "member_moved":
+                changed = db.execute(
+                    "UPDATE household_members SET household_id=? WHERE id=?",
+                    (foreign_home.id.hex, member),
+                )
+            elif damage == "component_version":
+                db.execute("DROP TRIGGER trg_food_recipe_versions_no_delete")
+                changed = db.execute(
+                    "DELETE FROM food_recipe_versions WHERE id=?", (only_component,)
+                )
+            elif damage == "recipe":
+                changed = db.execute(
+                    "DELETE FROM food_recipes WHERE id=(SELECT recipe_id FROM food_recipe_versions WHERE id=?)",
+                    (only_component,),
+                )
+            else:
+                changed = db.execute(
+                    "DELETE FROM food_ingredients WHERE id=(SELECT food_ingredient_id FROM food_recipe_ingredients WHERE recipe_version_id=? LIMIT 1)",
+                    (only_component,),
+                )
+            assert changed.rowcount == 1
+        with (
+            SqlAlchemyMealPlanReadScope(
+                engine, initial_admission_archive=archive
+            ) as scope,
+            pytest.raises(InitialAdmissionHistoryInvalid),
+        ):
+            scope.plans.get_detail(first.plan.household_id, first.plan.id)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("removed", ["version", "program"])
+def test_initial_history_recovers_program_selected_by_member(tmp_path, removed):
+    config, engine, first = _technical_graph(tmp_path)
+    try:
+        seed_meal_patterns(config)
+        with sqlite3.connect(config.path) as db:
+            program_version, program = db.execute(
+                "SELECT id, program_id FROM meal_pattern_program_versions ORDER BY id LIMIT 1"
+            ).fetchone()
+        old_pin = first.member_selections[0]
+        with SqlAlchemyMealPlanUnitOfWork(engine) as scope:
+            prior = scope.selections.get_detail(
+                first.plan.household_id, old_pin.selection_id
+            )
+            selected = replace(
+                prior.selection,
+                id=uuid4(),
+                version_number=prior.selection.version_number + 1,
+                supersedes_selection_id=old_pin.selection_id,
+                source_kind=MemberMealPatternSourceKind.PROGRAM,
+                program_version_id=UUID(program_version),
+                has_user_overrides=True,
+                accepted_at=first.plan.created_at,
+                created_at=first.plan.created_at,
+            )
+            scope.selections.add_detail(
+                replace(
+                    prior,
+                    selection=selected,
+                    opportunities=tuple(
+                        replace(o, selection_id=selected.id)
+                        for o in prior.opportunities
+                    ),
+                )
+            )
+            scope.commit()
+        first = replace(
+            first,
+            member_selections=(
+                replace(old_pin, selection_id=selected.id),
+                *first.member_selections[1:],
+            ),
+        )
+        path = tmp_path / "qualification.json"
+        _insert_receipted_graph(engine, first, _evidence(path, first, "1", config))
+        archive = TechnicalArchive(path)
+        with SqlAlchemyMealPlanReadScope(
+            engine, initial_admission_archive=archive
+        ) as scope:
+            assert (
+                scope.plans.get_detail(first.plan.household_id, first.plan.id)
+                is not None
+            )
+        with sqlite3.connect(config.path) as db:
+            if removed == "version":
+                db.execute("DROP TRIGGER trg_meal_pattern_versions_no_delete")
+                db.execute(
+                    "DELETE FROM meal_pattern_program_versions WHERE id=?",
+                    (program_version,),
+                )
+            else:
+                db.execute("DROP TRIGGER trg_meal_pattern_programs_no_delete")
+                db.execute("DELETE FROM meal_pattern_programs WHERE id=?", (program,))
+        with (
+            SqlAlchemyMealPlanReadScope(
+                engine, initial_admission_archive=archive
+            ) as scope,
+            pytest.raises(InitialAdmissionHistoryInvalid, match="MealPatternProgram"),
+        ):
+            scope.plans.get_detail(first.plan.household_id, first.plan.id)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("excluded_by", ["stored", "additional"])
+def test_initial_history_requires_canonical_foods_only_in_exclusions(
+    tmp_path, excluded_by
+):
+    config, engine, first = _technical_graph(tmp_path)
+    archive_path = tmp_path / "qualification.json"
+    archived = _evidence(archive_path, first, "1", config)
+    food = uuid4()
+    body = json.loads(archived.payload_json)
+    body["inputs"]["members"][0][excluded_by] = [str(food)]
+    receipt = make_initial_receipt(
+        first, inputs=body["inputs"], bases=body["bases"], bindings=body["bindings"]
+    )
+    try:
+        with sqlite3.connect(config.path) as db:
+            db.execute(
+                "INSERT INTO food_ingredients "
+                "(id,canonical_code,canonical_name,canonical_name_key,category_code,default_unit,"
+                "allergens_reviewed,is_active,created_at,updated_at) VALUES "
+                "(?,'TEST_UNUSED','Контрольный продукт','контрольный продукт','vegetables','g',0,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+                (food.hex,),
+            )
+        _insert_receipted_graph(engine, first, receipt)
+        archive = TechnicalArchive(archive_path)
+        with SqlAlchemyMealPlanReadScope(
+            engine, initial_admission_archive=archive
+        ) as scope:
+            assert (
+                scope.plans.get_detail(first.plan.household_id, first.plan.id)
+                is not None
+            )
+        with sqlite3.connect(config.path) as db:
+            db.execute("DELETE FROM food_ingredients WHERE id=?", (food.hex,))
+        with (
+            SqlAlchemyMealPlanReadScope(
+                engine, initial_admission_archive=archive
+            ) as scope,
+            pytest.raises(InitialAdmissionHistoryInvalid, match="FoodIngredient"),
+        ):
+            scope.plans.get_detail(first.plan.household_id, first.plan.id)
+    finally:
+        engine.dispose()
+
+
+def test_initial_history_checks_recipe_used_only_by_ordinary_servings(tmp_path):
+    config, engine, first = _technical_graph(tmp_path)
+    meal = first.compositions[0]
+    dessert = meal.components[-1]
+    # Keep the optional dessert version exclusively in the ordinary event slots.
+    composed = replace(
+        meal,
+        components=meal.components[:-1],
+        servings=tuple(s for s in meal.servings if s.component_id != dessert.id),
+    )
+    first = replace(
+        first,
+        compositions=(composed,),
+        events=tuple(
+            replace(e, recipe_version_id=dessert.recipe_version_id)
+            if e.recipe_version_id is not None
+            else e
+            for e in first.events
+        ),
+    )
+    path = tmp_path / "qualification.json"
+    try:
+        _insert_receipted_graph(engine, first, _evidence(path, first, "1", config))
+        archive = TechnicalArchive(path)
+        with SqlAlchemyMealPlanReadScope(
+            engine, initial_admission_archive=archive
+        ) as scope:
+            assert (
+                scope.plans.get_detail(first.plan.household_id, first.plan.id)
+                is not None
+            )
+        with sqlite3.connect(config.path) as db:
+            db.execute("DROP TRIGGER trg_food_recipe_versions_no_delete")
+            db.execute(
+                "DELETE FROM food_recipe_versions WHERE id=?",
+                (dessert.recipe_version_id.hex,),
+            )
+        with (
+            SqlAlchemyMealPlanReadScope(
+                engine, initial_admission_archive=archive
+            ) as scope,
+            pytest.raises(InitialAdmissionHistoryInvalid, match="RecipeVersion"),
         ):
             scope.plans.get_detail(first.plan.household_id, first.plan.id)
     finally:
