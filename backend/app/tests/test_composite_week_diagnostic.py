@@ -213,8 +213,8 @@ def _observe_week(config, engine):
             unresolved = sorted(
                 c.canonical_code for c in candidates if m in c.unresolved_members
             )
-            assert denied and not set(denied).intersection(unresolved)
-            assert m not in anchor.excluded_members
+            assert not set(denied).intersection(unresolved)
+            assert m in anchor.unresolved_members and m not in anchor.excluded_members
             remaining = [
                 {
                     "code": c.canonical_code,
@@ -223,7 +223,15 @@ def _observe_week(config, engine):
                 for c in candidates
                 if m not in c.excluded_members and m not in c.unresolved_members
             ]
-            assert len(denied) + len(unresolved) + len(remaining) == len(candidates)
+            # On this frozen catalogue only the #325 chicken card proves
+            # disjointness for the lunch recipient's stored beef exclusion.
+            assert (len(candidates), len(denied), len(unresolved)) == (51, 14, 36)
+            assert remaining == [
+                {
+                    "code": "BOILED_CHICKEN_MAIN_PRODUCT",
+                    "recipe_version_id": "95cfafed-e4c4-457e-bf2a-e8e8850aba1b",
+                }
+            ]
             assert {
                 "COURSE_APPLICABILITY_UNKNOWN",
                 "MEMBER_PORTION_UNKNOWN",
