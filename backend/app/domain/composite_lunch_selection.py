@@ -14,6 +14,8 @@ from uuid import UUID
 
 from app.domain.errors import DomainValidationError
 from app.domain.meal_compositions import (
+    COMPONENT_SERVING_STEP,
+    MAX_COMPONENT_SERVING,
     DraftMealStructureRule,
     MealComponentDraft,
     MealCourseKind,
@@ -233,7 +235,7 @@ def _evaluate(
 ):
     event_id = event.id
     totals = defaultdict(Decimal)
-    unresolved_versions = set()
+    unresolved_counts = Counter()
     energies = defaultdict(Decimal)
     quantities = {}
     meal_masses = {}
@@ -292,13 +294,13 @@ def _evaluate(
             elif factor is not _PortionDomain.NOT_FINITE:
                 energies[member] += item.kcal_per_serving * factor
             if factor is _PortionDomain.NOT_FINITE:
-                unresolved_versions.add(version)
+                unresolved_counts[version] += 1
                 missing.add("PORTION_DOMAIN_NOT_FINITE")
             else:
                 totals[version] += factor
                 quantities[member, version] = factor
 
-    versions = totals.keys() | unresolved_versions
+    versions = totals.keys() | unresolved_counts.keys()
     if event.recipe_version_id not in versions or structure.standalone != (
         len(versions) == 1
     ):
@@ -314,9 +316,17 @@ def _evaluate(
         total = totals.get(version, Decimal(0))
         if scales is None:
             missing.add("BATCH_SCALE_UNKNOWN")
-        elif version in unresolved_versions:
-            # At least one strictly positive quantity would still have to fit.
-            if not any(total < scale for scale in scales):
+        elif count := unresolved_counts[version]:
+            # Every unknown recipient still needs one storable positive Serving.
+            # A representable remainder only keeps this assignment unresolved.
+            remainders = (scale - total for scale in scales)
+            if not any(
+                count * COMPONENT_SERVING_STEP
+                <= remainder
+                <= count * MAX_COMPONENT_SERVING
+                and remainder % COMPONENT_SERVING_STEP == 0
+                for remainder in remainders
+            ):
                 return None, set()
         elif total not in scales:
             return None, set()

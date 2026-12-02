@@ -749,3 +749,28 @@ def test_positive_unknown_mass_requires_strict_headroom(upper, expected):
         {m: choices}, {m: LunchMassBounds(Decimal(1), Decimal(upper))}
     )
     assert _select(plan, people, replace(pool, joint_portions=joint)).status == expected
+
+
+@pytest.mark.parametrize(
+    ("batch", "expected"),
+    [
+        ("0.000001", LunchSelectionStatus.INFEASIBLE),
+        ("0.000002", LunchSelectionStatus.MISSING_EVIDENCE),
+        ("0.0000021", LunchSelectionStatus.INFEASIBLE),
+        ("1999999999999.999998", LunchSelectionStatus.MISSING_EVIDENCE),
+        ("1999999999999.999999", LunchSelectionStatus.INFEASIBLE),
+    ],
+)
+def test_unresolved_shared_batch_must_fit_the_number_of_recipients(batch, expected):
+    plan, people, pool = _joint_control(members=2)
+    first, *rest = pool.components
+    choices = {
+        m: {**versions, first.recipe_version_id: None}
+        for m, versions in pool.joint_portions.choices_by_member.items()
+    }
+    pool = replace(
+        pool,
+        components=(replace(first, batch_factors=frozenset({Decimal(batch)})), *rest),
+        joint_portions=replace(pool.joint_portions, choices_by_member=choices),
+    )
+    assert _select(plan, people, pool).status is expected

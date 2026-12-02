@@ -25,7 +25,8 @@ from app.domain.errors import DomainIssue, DomainIssueCode, DomainValidationErro
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MealPlanDetail, MealPlanStatus, MealSourceKind
 
-_SERVING_STEP = Decimal("0.000001")
+COMPONENT_SERVING_STEP = Decimal("0.000001")
+MAX_COMPONENT_SERVING = Decimal("999999999999.999999")
 DRAFT_STATUS = "NON_PERSISTENT_RESEARCH_PROPOSAL"
 
 
@@ -167,7 +168,7 @@ class MemberComponentServingDraft:
         if not isinstance(value, Decimal) or not value.is_finite() or value <= 0:
             raise _issue("portion_servings", "A finite positive Decimal is required.")
         try:
-            if value.quantize(_SERVING_STEP) != value:
+            if value.quantize(COMPONENT_SERVING_STEP) != value:
                 raise _issue(
                     "portion_servings", "Fraction exceeds supported precision."
                 )
@@ -424,7 +425,10 @@ class PersistedMealComponent:
 def validate_persisted_component_portion(value: Decimal) -> None:
     if not isinstance(value, Decimal) or not value.is_finite() or value <= 0:
         raise _issue("portion_servings", "A finite positive Decimal is required.")
-    if value.as_tuple().exponent < -6 or value > Decimal("999999999999.999999"):
+    if (
+        value.as_tuple().exponent < COMPONENT_SERVING_STEP.as_tuple().exponent
+        or value > MAX_COMPONENT_SERVING
+    ):
         raise _issue("portion_servings", "Component portion exceeds exact bounds.")
 
 
