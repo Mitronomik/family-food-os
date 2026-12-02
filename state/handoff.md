@@ -1,3 +1,9 @@
+# 2026-12-02 — Нутриентное покрытие двух компонентов (#320)
+
+База `7914f0d46085bfe9d04ccadda95650620dad867d`, ветка `codex/composite-nutrition-coverage`. Сопоставить строки источников, точные UUID и действующие права публикации. Предметное заключение для новых значений и для взрослой порции отсутствует в проверенных спецификациях. [Отчёт этапа D](../docs/family-food/composite-nutrition-coverage-2026-12-02.md).
+
+---
+
 # 2026-12-02 — Joint member portions (#320)
 
 Base `db28b3a049fa138903d3f33acdff601b7c112ef0`, branch `codex/composite-joint-portions`. Compare joint finite portion selection against a small exhaustive control. Re-read the canonical Nutrition vectors for the exact candidates. Production qualification for the 3 November lunch still requires a reviewed scope for its adult recipient, recipe versions, edible portions, combined dish and batch scale.

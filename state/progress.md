@@ -1,3 +1,9 @@
+# 2026-12-02 — Нутриентное покрытие двух компонентов (#320)
+
+#331 слит в `7914f0d46085bfe9d04ccadda95650620dad867d`. Все 27 проверок CI прошли, полная регрессия — 5363 passed, 2 skipped. Оба независимых финальных ревью одобрили проверенный HEAD. В двух картах найдены исходные БЖУ. В опубликованных профилях каждой версии известна только энергия. [Отчёт этапа D](../docs/family-food/composite-nutrition-coverage-2026-12-02.md).
+
+---
+
 # 2026-12-02 — Joint member portions (#320)
 
 [B1 #330](https://github.com/Mitronomik/family-food-os/pull/330) merged at `db28b3a049fa138903d3f33acdff601b7c112ef0` with the reviewed tree of `450b08af65a2922888dc5dc9225629db56fa29ea`. All 27 PR workflows succeeded, full backend/launcher CI reported 5,341 passed and two skipped. The [real catalogue receipt](https://github.com/Mitronomik/family-food-os/actions/runs/46773536607) matched local bytes. Technical selection controls passed and real adult portion/role evidence remains open. [Acceptance](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7330794697).

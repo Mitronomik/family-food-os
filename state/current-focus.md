@@ -1,3 +1,9 @@
+# 2026-12-02 — Нутриентное покрытие двух компонентов (#320)
+
+Сверить ограниченный отчёт по нутриентам двух фактически рассмотренных рецептов. После приёмки проверить отдельную диагностическую неделю в пределах действующих допусков. Положительный результат требует подтверждённых ролей и порций. [Отчёт этапа D](../docs/family-food/composite-nutrition-coverage-2026-12-02.md).
+
+---
+
 # 2026-12-02 — Joint member portions (#320)
 
 Verify joint member portion allocation over finite, source-qualified choices under the [Composite Meal Planning contract](../docs/family-food/composite-meal-planning-contract-2026-12-02.md). Keep missing mass, applicability, meal-specific targets and nutrient amounts explicit. Real additional meal roles require applicable evidence.
