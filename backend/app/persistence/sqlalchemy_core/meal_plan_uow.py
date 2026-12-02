@@ -29,6 +29,7 @@ from app.persistence.sqlalchemy_core.uow import (
     SqlAlchemyUnitOfWork,
 )
 from app.services.household_contracts import HouseholdPersistenceConflictError
+from app.services.initial_admission_history import InitialAdmissionArchive
 from app.services.meal_plan_contracts import (
     MealPlanIngredientResolutionError,
     MealPlanPersistenceConflictError,
@@ -254,7 +255,13 @@ class SqlAlchemyMealPlanUnitOfWork:
 
 
 class SqlAlchemyMealPlanReadScope:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        initial_admission_archive: InitialAdmissionArchive | None = None,
+    ) -> None:
+        self._initial_admission_archive = initial_admission_archive
         self._scope = SqlAlchemyReadOnlyScope(engine)
         self._selections: SqlAlchemyMemberMealPatternSelectionRepository | None = None
         self._plans: SqlAlchemyMealPlanRepository | None = None
@@ -286,7 +293,9 @@ class SqlAlchemyMealPlanReadScope:
         self._scope.__enter__()
         connection = self._scope.adapter_connection
         self._selections = SqlAlchemyMemberMealPatternSelectionRepository(connection)
-        self._plans = SqlAlchemyMealPlanRepository(connection)
+        self._plans = SqlAlchemyMealPlanRepository(
+            connection, initial_admission_archive=self._initial_admission_archive
+        )
         self._reference_methodologies = (
             SqlAlchemyMemberReferenceMethodologySelectionRepository(connection)
         )

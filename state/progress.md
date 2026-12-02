@@ -1,3 +1,9 @@
+# 2026-12-02 — Чтение исторического основания (#320)
+
+Миграция 0047 принята в ce13f8ef044d197b280d513899bb664770d2e578. Для проверенного 5f267b9c04e27a5ab92617e842adaae2a738e7c5 прошли 4732 backend и 645 launcher тестов и 32 процесса CI для PR. Оба независимых ревью одобрили слияние. Дерево main сверено, все шесть проверок после слияния прошли. [PR #338](https://github.com/Mitronomik/family-food-os/pull/338) · [Проверки main](https://github.com/Mitronomik/family-food-os/actions/runs/46886013518).
+
+---
+
 # 2026-12-02 — Хранение основания допуска (#320)
 
 Проект миграции #337 принят в c2d319115c24ecaab648951eb5603442e3695dc7. Владелец разрешил реализацию в пределах принятого контракта и поиск альтернативного опубликованного обеда. [Контракт #337](../docs/family-food/menu-first-admission-receipt-migration-2026-12-02.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7343640171).

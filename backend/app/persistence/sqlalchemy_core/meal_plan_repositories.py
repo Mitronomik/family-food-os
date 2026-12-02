@@ -10,8 +10,12 @@ from sqlalchemy import insert, or_, select
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
+from app.db.connection import read_snapshot
+from app.db.migration_lineage import inspect_migration_lineage
+from app.db.migrations import admission_receipts_migration
 from app.domain.errors import DomainValidationError
 from app.domain.food_ingredients import normalize_canonical_code
+from app.domain.initial_admission_receipt import read_initial_receipt
 from app.domain.meal_compositions import (
     PersistedMealComponent,
     PersistedMealEventComposition,
@@ -53,6 +57,7 @@ from app.persistence.sqlalchemy_core.meal_plan_tables import (
     meal_plan_event_components_table,
     meal_plan_event_compositions_table,
     meal_plan_events_table,
+    meal_plan_initial_admission_receipts_table,
     meal_plan_member_reference_methodology_pins_table,
     meal_plan_member_selections_table,
     meal_plans_table,
@@ -73,6 +78,11 @@ from app.persistence.sqlalchemy_core.sqlite_errors import (
     is_sqlite_concurrency_conflict,
 )
 from app.services.food_composition import load_dag
+from app.services.initial_admission_history import (
+    InitialAdmissionArchive,
+    InitialAdmissionHistoryInvalid,
+    verify_historical_admission,
+)
 from app.services.meal_plan_contracts import (
     DiagnosticIngredientFacts,
     DiagnosticRecipeFacts,
@@ -218,10 +228,15 @@ class SqlAlchemyMemberMealPatternSelectionRepository:
 
 class SqlAlchemyMealPlanRepository:
     def __init__(
-        self, connection: Connection, *, allow_internal_composition_write: bool = False
+        self,
+        connection: Connection,
+        *,
+        allow_internal_composition_write: bool = False,
+        initial_admission_archive: InitialAdmissionArchive | None = None,
     ) -> None:
         self._connection = connection
         self._allow_composition_write = allow_internal_composition_write
+        self._initial_admission_archive = initial_admission_archive
 
     def add_detail(self, detail: MealPlanDetail) -> None:
         # The generic repository method has no authority to persist composites,
@@ -233,6 +248,18 @@ class SqlAlchemyMealPlanRepository:
             raise MealPlanPersistenceConflictError(
                 "Use the validated diagnostic composition revision writer."
             )
+        if detail.plan.supersedes_plan_id is not None:
+            parent = self.get_detail(
+                detail.plan.household_id, detail.plan.supersedes_plan_id
+            )
+            if (
+                parent is not None
+                and parent.plan.revision_number == 1
+                and parent.compositions
+            ):
+                raise MealPlanPersistenceConflictError(
+                    "A MealPlan successor cannot inherit an initial admission."
+                )
         self._insert_detail(detail)
 
     def _insert_detail(self, detail: MealPlanDetail) -> None:
@@ -677,35 +704,169 @@ class SqlAlchemyMealPlanRepository:
         self._insert_detail(detail)
 
     def get_detail(self, household_id: UUID, plan_id: UUID) -> MealPlanDetail | None:
-        row = (
-            self._connection.execute(
-                select(meal_plans_table).where(
-                    meal_plans_table.c.id == plan_id,
-                    meal_plans_table.c.household_id == household_id,
-                )
+        return self._read_plan(
+            select(meal_plans_table).where(
+                meal_plans_table.c.id == plan_id,
+                meal_plans_table.c.household_id == household_id,
             )
-            .mappings()
-            .one_or_none()
         )
-        return None if row is None else self._detail_from_row(row)
 
     def get_current(
         self, household_id: UUID, week_start: date
     ) -> MealPlanDetail | None:
-        row = (
-            self._connection.execute(
-                select(meal_plans_table)
-                .where(
-                    meal_plans_table.c.household_id == household_id,
-                    meal_plans_table.c.week_start == week_start,
-                )
-                .order_by(meal_plans_table.c.revision_number.desc())
-                .limit(1)
+        return self._read_plan(
+            select(meal_plans_table)
+            .where(
+                meal_plans_table.c.household_id == household_id,
+                meal_plans_table.c.week_start == week_start,
             )
-            .mappings()
-            .one_or_none()
+            .order_by(meal_plans_table.c.revision_number.desc())
+            .limit(1)
         )
-        return None if row is None else self._detail_from_row(row)
+
+    def _read_plan(self, statement) -> MealPlanDetail | None:
+        db = self._connection.connection.driver_connection
+        with read_snapshot(db):
+            row = self._connection.execute(statement).mappings().one_or_none()
+            if row is None:
+                return None
+            lineage = inspect_migration_lineage(db)
+            if not lineage.is_known_prefix:
+                raise MealPlanPersistenceError("MealPlan read requires a known schema.")
+            return self._replay_history(row, lineage.applied_ids)
+
+    def _replay_history(
+        self, target: Mapping[str, Any], applied: tuple[str, ...]
+    ) -> MealPlanDetail:
+        plans = meal_plans_table
+        composed_event = (
+            select(meal_plan_events_table.c.id)
+            .where(
+                meal_plan_events_table.c.plan_id == plans.c.id,
+                meal_plan_events_table.c.source_kind
+                == MealSourceKind.COOK_COMPOSITION.value,
+            )
+            .exists()
+        )
+        statement = (
+            select(plans, composed_event.label("has_composed_event"))
+            .where(
+                plans.c.household_id == target["household_id"],
+                plans.c.week_start == target["week_start"],
+                plans.c.revision_number <= target["revision_number"],
+            )
+            .order_by(plans.c.revision_number)
+        )
+        # A true pre-0047 schema has no receipt table. A false marker or
+        # partially removed table already failed the read-only lineage check.
+        if admission_receipts_migration.MIGRATION_ID in applied:
+            receipts = meal_plan_initial_admission_receipts_table
+            statement = statement.outerjoin(
+                receipts, receipts.c.plan_id == plans.c.id
+            ).add_columns(receipts.c.payload_json, receipts.c.payload_sha256)
+        rows = self._connection.execute(statement).mappings().all()
+        previous_id = None
+        first_needed = 0
+        for index, row in enumerate(rows):
+            if (
+                row["revision_number"] != index + 1
+                or row["supersedes_plan_id"] != previous_id
+            ):
+                raise MealPlanPersistenceError("Invalid MealPlan previous revision.")
+            previous_id = row["id"]
+            receipt_present = row.get("payload_json") is not None
+            if receipt_present and (
+                index != 0
+                or row["id"] != target["id"]
+                or not row["has_composed_event"]
+                or row["status"] != MealPlanStatus.DRAFT.value
+            ):
+                raise InitialAdmissionHistoryInvalid(
+                    "Invalid initial MealPlan receipt or successor."
+                )
+            if index == 0 and row["has_composed_event"] and not receipt_present:
+                raise InitialAdmissionHistoryInvalid(
+                    "Missing initial MealPlan admission receipt."
+                )
+            if not row["has_composed_event"]:
+                first_needed = index
+        latest = rows[-1]
+        if latest.get("payload_json") is not None:
+            try:
+                detail = self._read_complete_detail(latest, applied)
+                receipt = read_initial_receipt(
+                    detail, latest["payload_json"], latest["payload_sha256"]
+                )
+            except (
+                ValueError,
+                TypeError,
+                InvalidOperation,
+                MealPlanPersistenceError,
+            ) as exc:
+                raise InitialAdmissionHistoryInvalid(
+                    "Invalid initial MealPlan admission graph or receipt."
+                ) from exc
+            verify_historical_admission(
+                detail, receipt, self._initial_admission_archive
+            )
+            return detail
+
+        # Only the last ordinary base and its consecutive composed successors
+        # need full graph replay. The header/receipt checks above cover even
+        # intermediate ordinary revisions without recursively following bad IDs.
+        previous = None
+        try:
+            for row in rows[first_needed:]:
+                detail = self._read_complete_detail(row, applied)
+                if detail.compositions:
+                    self._validate_composed_successor(previous, detail)
+                previous = detail
+        except DomainValidationError as exc:
+            raise MealPlanPersistenceError(
+                "Persisted diagnostic composition week failed complete replay."
+            ) from exc
+        assert previous is not None  # The target row belongs to this snapshot.
+        return previous
+
+    def _read_complete_detail(
+        self, row: Mapping[str, Any], applied: tuple[str, ...]
+    ) -> MealPlanDetail:
+        detail = self._detail_from_row(row, applied)
+        if detail.compositions:
+            selections = SqlAlchemyMemberMealPatternSelectionRepository(
+                self._connection
+            )
+            accepted = {
+                pin.selection_id: selections.get_detail(
+                    detail.plan.household_id, pin.selection_id
+                )
+                for pin in detail.member_selections
+            }
+            validate_complete_plan(detail, accepted)
+        return detail
+
+    @staticmethod
+    def _validate_composed_successor(
+        prior: MealPlanDetail | None, detail: MealPlanDetail
+    ) -> None:
+        if prior is None:
+            raise MealPlanPersistenceError(
+                "Persisted composition previous week is unavailable."
+            )
+        new_slots = {(e.local_date, e.position): e for e in detail.events}
+        targets = [
+            event.id
+            for event in prior.events
+            if event.source_kind is MealSourceKind.COOK_RECIPE
+            and (event.local_date, event.position) in new_slots
+            and new_slots[(event.local_date, event.position)].source_kind
+            is MealSourceKind.COOK_COMPOSITION
+        ]
+        if len(targets) != 1:
+            raise MealPlanPersistenceError(
+                "Persisted composition revision has no unique target."
+            )
+        assert_complete_revision_preservation(prior, detail, targets[0])
 
     def list_history(self, household_id: UUID, week_start: date) -> list[MealPlan]:
         rows = self._connection.execute(
@@ -718,7 +879,9 @@ class SqlAlchemyMealPlanRepository:
         ).mappings()
         return [_plan_from_row(row) for row in rows]
 
-    def _detail_from_row(self, row: Mapping[str, Any]) -> MealPlanDetail:
+    def _detail_from_row(
+        self, row: Mapping[str, Any], applied: tuple[str, ...]
+    ) -> MealPlanDetail:
         plan_id = row["id"]
         pins = self._connection.execute(
             select(meal_plan_member_selections_table)
@@ -759,10 +922,12 @@ class SqlAlchemyMealPlanRepository:
                     item["member_id"].hex,
                 )
             )
-        compositions = self._read_compositions(
-            event_ids, {event["id"]: event for event in events}
+        compositions = (
+            self._read_compositions(event_ids, {event["id"]: event for event in events})
+            if "0044_meal_plan_components" in applied
+            else ()
         )
-        detail = MealPlanDetail(
+        return MealPlanDetail(
             plan=_plan_from_row(row),
             member_selections=tuple(_pin_from_row(item) for item in pins),
             events=tuple(_event_from_row(item) for item in events),
@@ -772,52 +937,6 @@ class SqlAlchemyMealPlanRepository:
             ),
             compositions=compositions,
         )
-        # Historical legacy plans keep their original read contract. An
-        # explicitly composed DRAFT, however, must replay as the entire pinned
-        # seven-day revision, never as just the remaining surviving rows.
-        if detail.compositions:
-            try:
-                selections = SqlAlchemyMemberMealPatternSelectionRepository(
-                    self._connection
-                )
-                accepted = {
-                    pin.selection_id: selections.get_detail(
-                        detail.plan.household_id, pin.selection_id
-                    )
-                    for pin in detail.member_selections
-                }
-                validate_complete_plan(detail, accepted)
-                prior_id = detail.plan.supersedes_plan_id
-                if prior_id is None:
-                    raise MealPlanPersistenceError(
-                        "Persisted composition revision has no previous week."
-                    )
-                prior = self.get_detail(detail.plan.household_id, prior_id)
-                if prior is None:
-                    raise MealPlanPersistenceError(
-                        "Persisted composition previous week is unavailable."
-                    )
-                new_slots = {
-                    (event.local_date, event.position): event for event in detail.events
-                }
-                targets = [
-                    event.id
-                    for event in prior.events
-                    if event.source_kind is MealSourceKind.COOK_RECIPE
-                    and (event.local_date, event.position) in new_slots
-                    and new_slots[(event.local_date, event.position)].source_kind
-                    is MealSourceKind.COOK_COMPOSITION
-                ]
-                if len(targets) != 1:
-                    raise MealPlanPersistenceError(
-                        "Persisted composition revision has no unique target."
-                    )
-                assert_complete_revision_preservation(prior, detail, targets[0])
-            except DomainValidationError as exc:
-                raise MealPlanPersistenceError(
-                    "Persisted diagnostic composition week failed complete replay."
-                ) from exc
-        return detail
 
     def _read_compositions(self, event_ids, events):
         if not event_ids:

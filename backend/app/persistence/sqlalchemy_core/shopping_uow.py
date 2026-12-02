@@ -32,6 +32,7 @@ from app.persistence.sqlalchemy_core.shopping_repositories import (
 )
 from app.persistence.sqlalchemy_core.sqlite_errors import is_sqlite_concurrency_conflict
 from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope
+from app.services.initial_admission_history import InitialAdmissionArchive
 from app.services.shopping_contracts import (
     ShoppingPersistenceConflictError,
     ShoppingPersistenceError,
@@ -41,9 +42,13 @@ from app.services.shopping_contracts import (
 class _ShoppingRepositories:
     """Read/write repositories sharing precisely the active Core connection."""
 
-    def _bind(self, connection: Connection) -> None:
+    def _bind(
+        self, connection: Connection, *, archive: InitialAdmissionArchive | None = None
+    ) -> None:
         self.shopping = SqlAlchemyShoppingListRepository(connection)
-        self.plans = SqlAlchemyMealPlanRepository(connection)
+        self.plans = SqlAlchemyMealPlanRepository(
+            connection, initial_admission_archive=archive
+        )
         self.recipes = SqlAlchemyRecipeVersionRepository(connection)
         self.foods = SqlAlchemyFoodIngredientRepository(connection)
         self.pantry = SqlAlchemyPantryItemRepository(connection)
@@ -160,12 +165,20 @@ class SqlAlchemyShoppingUnitOfWork(_ShoppingRepositories):
 
 
 class SqlAlchemyShoppingReadScope(_ShoppingRepositories):
-    def __init__(self, engine: Engine) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        initial_admission_archive: InitialAdmissionArchive | None = None,
+    ) -> None:
+        self._initial_admission_archive = initial_admission_archive
         self._scope = SqlAlchemyReadOnlyScope(engine)
 
     def __enter__(self) -> Self:
         self._scope.__enter__()
-        self._bind(self._scope.adapter_connection)
+        self._bind(
+            self._scope.adapter_connection, archive=self._initial_admission_archive
+        )
         return self
 
     def __exit__(
