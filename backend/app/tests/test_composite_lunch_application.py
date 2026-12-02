@@ -23,6 +23,9 @@ from app.persistence.sqlalchemy_core.food_ingredient_composition import (
 from app.persistence.sqlalchemy_core.household_composition import (
     create_household_service,
 )
+from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
+    create_recipe_nutrition_v2_service,
+)
 from app.persistence.sqlalchemy_core.reference_methodology_composition import (
     create_reference_methodology_service,
 )
@@ -146,6 +149,29 @@ def test_real_lunch_preserves_the_frozen_week(technical_week):
     assert source.kcal_per_serving == Decimal(112)
     assert set(source.known_nutrient_codes) == {"ENERGY_KCAL"}
     assert "PROTEIN" in source.unknown_nutrient_codes
+    nutrition = create_recipe_nutrition_v2_service(engine)
+    anchor = next(
+        c
+        for c in assessment.candidates
+        if c.recipe_version_id == lunch.recipe_version_id
+    )
+    for candidate in (source, anchor):
+        profile = nutrition.prepared_canonical_nutrition(candidate.recipe_version_id)
+        assert candidate.nutrients_per_serving == profile.per_base_serving
+        assert candidate.nutrition_registry_version == profile.registry_version
+        assert candidate.nutrient_set_version == profile.nutrient_set_version
+        assert candidate.nutrition_method_version == profile.recipe_calculation_version
+        assert candidate.composition_calculation_version is None
+        units = dict(candidate.nutrient_units)
+        amounts = {a.code: a.amount for a in candidate.nutrients_per_serving}
+        assert set(units) == set(amounts)
+        assert (amounts["ENERGY_KCAL"], units["ENERGY_KCAL"]) == (
+            candidate.kcal_per_serving,
+            "kcal",
+        )
+        assert (amounts["PROTEIN"], units["PROTEIN"]) == (None, "g")
+        assert amounts["FIBER_TOTAL_DIETARY"] is None
+        assert units["IRON"] == "mg"
     assert {
         "COURSE_APPLICABILITY_UNKNOWN",
         "MEMBER_PORTION_UNKNOWN",

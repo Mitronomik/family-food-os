@@ -1,3 +1,9 @@
+# 2026-12-02 — Joint member portions (#320)
+
+Verify joint member portion allocation over finite, source-qualified choices under the [Composite Meal Planning contract](../docs/family-food/composite-meal-planning-contract-2026-12-02.md). Keep missing mass, applicability, meal-specific targets and nutrient amounts explicit. Real additional meal roles require applicable evidence.
+
+---
+
 # 2026-12-02 — Composite lunch selection (#320)
 
 Deliver the internal read-only lunch selector on the [Composite Meal Planning contract](../docs/family-food/composite-meal-planning-contract-2026-12-02.md). Real candidate observations must retain their exact versions and uncovered evidence. Joint optimization and a distinct weekly baseline follow under the staged contract.

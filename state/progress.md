@@ -1,3 +1,9 @@
+# 2026-12-02 — Joint member portions (#320)
+
+[B1 #330](https://github.com/Mitronomik/family-food-os/pull/330) merged at `db28b3a049fa138903d3f33acdff601b7c112ef0` with the reviewed tree of `450b08af65a2922888dc5dc9225629db56fa29ea`. All 27 PR workflows succeeded, full backend/launcher CI reported 5,341 passed and two skipped. The [real catalogue receipt](https://github.com/Mitronomik/family-food-os/actions/runs/46773536607) matched local bytes. Technical selection controls passed and real adult portion/role evidence remains open. [Acceptance](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7330794697).
+
+---
+
 # 2026-12-02 — Composite lunch selection (#320)
 
 [Composite Meal Planning contract #329](https://github.com/Mitronomik/family-food-os/pull/329) merged as `9e3033cc20ad116ef0062ab2dc6b5ad84e9a94b5`. Its tree matches reviewed `8d48078076c8da895d5d99444962b9a330f15615`. All 23 PR workflows passed. Separate architectural and adversarial reviews verified event attendance and the handling of optional unknowns on the final candidate.
