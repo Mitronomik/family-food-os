@@ -196,6 +196,42 @@ def test_startup_rejects_mismatched_receipt_schema_without_writing(
     assert _fingerprint(config.path) == before
 
 
+@pytest.mark.parametrize("operation", ["inspect", "caller_transaction", "migrate"])
+def test_concurrent_upgrade_observes_one_snapshot(tmp_path, monkeypatch, operation):
+    config = DatabaseConfig(tmp_path / "concurrent.sqlite")
+    with _at_0046(monkeypatch):
+        migrations.apply_migrations(config)
+    with closing(sqlite3.connect(config.path)) as db:
+        assert db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+
+    migration = migrations.admission_receipts_migration
+    inspect_schema = migration.schema_matches
+    competing = []
+
+    def advance_before_schema_read(db, *, applied):
+        if not competing:
+            competing.append(True)
+            assert migrations.apply_migrations(config) == [NEW]
+        return inspect_schema(db, applied=applied)
+
+    monkeypatch.setattr(migration, "schema_matches", advance_before_schema_read)
+    if operation != "migrate":
+        with closing(sqlite3.connect(config.path)) as db:
+            if operation == "caller_transaction":
+                db.execute("BEGIN")
+            lineage = inspect_migration_lineage(db)
+            assert lineage.is_known_prefix and lineage.applied_ids[-1] == OLD
+            assert db.in_transaction == (operation == "caller_transaction")
+            db.rollback()
+            assert inspect_migration_lineage(db).is_current_head
+    else:
+        assert migrations.apply_migrations(config) == []
+    assert competing == [True]
+    with closing(sqlite3.connect(config.path)) as db:
+        assert inspect_migration_lineage(db).is_current_head
+        assert db.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0] == 0
+
+
 def test_operational_restore_before_and_after_upgrade_preserves_cold_history(
     tmp_path, monkeypatch
 ):

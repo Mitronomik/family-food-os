@@ -30,6 +30,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Literal
 
+from app.db.connection import read_snapshot
 from app.db.migrations import (
     MIGRATION_TABLE,
     admission_receipts_migration,
@@ -398,16 +399,21 @@ def inspect_migration_lineage(connection: sqlite3.Connection) -> MigrationLineag
     the file rather than a promise of this function.
     """
     try:
-        if not migration_table_exists(connection):
-            return _rejected("migration-table-missing")
-        if not _migration_table_shape_matches(connection):
-            return _rejected("migration-table-shape-unexpected")
-        recorded = read_recorded_migration_ids(connection)
-        lineage = classify_recorded_migration_ids(recorded)
-        if lineage.is_known_prefix and not admission_receipts_migration.schema_matches(
-            connection, applied=admission_receipts_migration.MIGRATION_ID in recorded
-        ):
-            return _rejected("migration-schema-mismatch")
+        with read_snapshot(connection):
+            if not migration_table_exists(connection):
+                return _rejected("migration-table-missing")
+            if not _migration_table_shape_matches(connection):
+                return _rejected("migration-table-shape-unexpected")
+            recorded = read_recorded_migration_ids(connection)
+            lineage = classify_recorded_migration_ids(recorded)
+            if (
+                lineage.is_known_prefix
+                and not admission_receipts_migration.schema_matches(
+                    connection,
+                    applied=admission_receipts_migration.MIGRATION_ID in recorded,
+                )
+            ):
+                return _rejected("migration-schema-mismatch")
     except sqlite3.Error:
         return _rejected("migration-history-unreadable")
     return lineage

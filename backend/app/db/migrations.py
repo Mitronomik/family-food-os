@@ -2,7 +2,7 @@ import sqlite3
 from importlib import import_module
 
 from app.db.config import DatabaseConfig
-from app.db.connection import session
+from app.db.connection import read_snapshot, session
 
 admission_receipts_migration = import_module(
     "app.migrations.versions.0047_meal_plan_initial_admission_receipts"
@@ -113,7 +113,16 @@ def _apply_foreign_key_rebuild(connection, migration):
         connection.execute("PRAGMA foreign_keys=OFF")
         if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 0:
             raise MigrationRunnerError("Could not disable foreign keys before rebuild.")
-        connection.execute("BEGIN")
+        if migration.MIGRATION_ID == admission_receipts_migration.MIGRATION_ID:
+            # Another startup may have completed 0047 since our initial read.
+            connection.execute("BEGIN IMMEDIATE")
+            applied = migration.MIGRATION_ID in applied_migration_ids(connection)
+            _validate_admission_schema(connection, applied)
+            if applied:
+                connection.rollback()
+                return False
+        else:
+            connection.execute("BEGIN")
         connection.set_authorizer(_rebuild_authorizer)
         try:
             migration.upgrade(connection)
@@ -125,6 +134,7 @@ def _apply_foreign_key_rebuild(connection, migration):
             raise MigrationForeignKeyValidationError(migration.MIGRATION_ID, violations)
         connection.commit()
         committed = True
+        return True
     except BaseException:
         connection.rollback()
         raise
@@ -181,16 +191,19 @@ def pending_migration_ids(config: DatabaseConfig | None = None) -> list[str]:
     return [migration_id for migration_id in expected if migration_id not in existing]
 
 
+def _validate_admission_schema(connection, applied: bool) -> None:
+    if not admission_receipts_migration.schema_matches(connection, applied=applied):
+        raise MigrationRunnerError("Migration 0047 does not match the stored schema.")
+
+
 def apply_migrations(config: DatabaseConfig | None = None) -> list[str]:
     applied: list[str] = []
     with session(config) as connection:
         _ensure_migration_table(connection)
-        existing = applied_migration_ids(connection)
-        if not admission_receipts_migration.schema_matches(
-            connection, applied=admission_receipts_migration.MIGRATION_ID in existing
-        ):
-            raise MigrationRunnerError(
-                "Migration 0047 does not match the stored schema."
+        with read_snapshot(connection):
+            existing = applied_migration_ids(connection)
+            _validate_admission_schema(
+                connection, admission_receipts_migration.MIGRATION_ID in existing
             )
         for module_name in MIGRATION_MODULES:
             migration = import_module(module_name)
@@ -203,7 +216,8 @@ def apply_migrations(config: DatabaseConfig | None = None) -> list[str]:
             if migration_id in existing:
                 continue
             if mode == "foreign_key_rebuild":
-                _apply_foreign_key_rebuild(connection, migration)
+                if not _apply_foreign_key_rebuild(connection, migration):
+                    continue
             else:
                 migration.upgrade(connection)
                 _insert_migration_marker(connection, migration_id)
