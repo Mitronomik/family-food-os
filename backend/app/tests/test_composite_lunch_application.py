@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -12,6 +12,7 @@ from app.db.config import DatabaseConfig
 from app.domain.composite_lunch_selection import LunchSelectionStatus
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MemberMealPatternSourceKind
+from app.domain.nutrient_vector import NutrientVectorUnavailableError
 from app.domain.planner import PlannerSuccess
 from app.persistence.sqlalchemy_core.composite_lunch_read import (
     create_composite_lunch_service,
@@ -22,6 +23,9 @@ from app.persistence.sqlalchemy_core.food_ingredient_composition import (
 )
 from app.persistence.sqlalchemy_core.household_composition import (
     create_household_service,
+)
+from app.persistence.sqlalchemy_core.nutrient_vector_repository import (
+    SqlAlchemyNutrientRegistryRepository,
 )
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     create_recipe_nutrition_v2_service,
@@ -391,3 +395,31 @@ def test_concurrent_preference_change_is_seen_on_the_next_assessment(technical_w
         c for c in fresh.candidates if c.recipe_version_id == lunch.recipe_version_id
     )
     assert anchor.excluded_members == (member,)
+
+
+def test_unresolved_units_withhold_kcal_for_the_real_lunch(technical_week, monkeypatch):
+    config, engine, home_id, week, _ = technical_week
+    lunch = _on_soup_day(week, MealRole.LUNCH)
+    get = SqlAlchemyNutrientRegistryRepository.get
+
+    def damaged_definition(self, version, code):
+        if code == "PROTEIN":
+            raise NutrientVectorUnavailableError("missing test definition")
+        definition = get(self, version, code)
+        return replace(definition, unit="g") if code == "ENERGY_KCAL" else definition
+
+    before = database_snapshot(config.path)
+    monkeypatch.setattr(SqlAlchemyNutrientRegistryRepository, "get", damaged_definition)
+    assessed = create_composite_lunch_service(engine).assess(
+        home_id, week.plan.id, lunch.id
+    )
+    anchor = next(
+        c for c in assessed.candidates if c.recipe_version_id == lunch.recipe_version_id
+    )
+    assert anchor.kcal_per_serving is None
+    assert "PROTEIN" not in dict(anchor.nutrient_units)
+    assert {"KCAL_UNIT_UNCONFIRMED", "NUTRIENT_UNIT_UNAVAILABLE"} <= set(
+        anchor.limitations
+    )
+    assert assessed.selection.status is LunchSelectionStatus.MISSING_EVIDENCE
+    assert database_snapshot(config.path) == before

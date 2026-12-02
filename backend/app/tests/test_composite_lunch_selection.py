@@ -617,3 +617,135 @@ def test_unknown_explicit_energy_disagrees_with_known_kcal_and_factors_cannot_ro
         ).status
         == LunchSelectionStatus.INVALID_INPUT
     )
+
+
+def test_legacy_absent_profile_can_coexist_with_joint_projection_but_conflicts_cannot():
+    plan, people, joint = _joint_control()
+    m = people[0]
+    legacy = replace(
+        joint,
+        qualification_pin="test-legacy",
+        components=tuple(
+            replace(r, nutrition_pin=None, nutrients_per_serving=())
+            for r in joint.components
+        ),
+        fixed_factors_by_member={
+            m: {r.recipe_version_id: Decimal(1) for r in joint.components}
+        },
+        joint_portions=None,
+    )
+
+    def run(a, b):
+        return select_composite_lunch(
+            plan,
+            plan.events[0].id,
+            targets_kcal={m: Decimal(300)},
+            options=(a, b),
+            exclusions_by_member={m: frozenset()},
+            require_joint_portions=True,
+        )
+
+    for a, b in ((legacy, joint), (joint, legacy)):
+        assert run(a, b) == _select(plan, people, joint)
+    first, *rest = joint.components
+    for changed in (
+        replace(first, source_pin="inconsistent-source"),
+        replace(first, nutrition_pin="different-method"),
+        replace(
+            first,
+            nutrients_per_serving=(CanonicalNutrientAmount("PROTEIN", Decimal(99)),),
+        ),
+    ):
+        other = replace(
+            joint, qualification_pin="another-pool", components=(changed, *rest)
+        )
+        for a, b in ((other, joint), (joint, other)):
+            assert run(a, b).reasons == ("CONFLICTING_RECIPE_VERSION",)
+
+
+def test_non_finite_only_matters_in_an_otherwise_possible_assignment():
+    plan, people, pool = _joint_control(2)
+    a, b = people
+    first, lean, rich = pool.components
+    joint = pool.joint_portions
+    offered = joint.choices_by_member[a]
+
+    def outcome(
+        first_a,
+        first_b,
+        seconds_a,
+        seconds_b,
+        *,
+        exclude_a=frozenset(),
+        standalone=False,
+    ):
+        by_member = {
+            a: {first.recipe_version_id: first_a, **seconds_a},
+            b: {first.recipe_version_id: first_b, **seconds_b},
+        }
+        candidate = replace(
+            pool,
+            standalone=standalone,
+            joint_portions=replace(joint, choices_by_member=by_member),
+        )
+        return _select(
+            plan, people, candidate, exclusions={a: exclude_a, b: frozenset()}
+        ).status
+
+    finite_first = offered[first.recipe_version_id]
+    lean_second = {lean.recipe_version_id: offered[lean.recipe_version_id]}
+    rich_continuous = {rich.recipe_version_id: None}
+    # Original anchor absent for both, then missing at one of two required attendees.
+    assert (
+        outcome((), (), rich_continuous, lean_second) == LunchSelectionStatus.INFEASIBLE
+    )
+    assert (
+        outcome((), finite_first, rich_continuous, lean_second)
+        == LunchSelectionStatus.INFEASIBLE
+    )
+    # The required second course for B cannot be supplied by an unresolved A portion.
+    assert (
+        outcome(finite_first, finite_first, rich_continuous, {})
+        == LunchSelectionStatus.INFEASIBLE
+    )
+    assert (
+        outcome(
+            finite_first,
+            finite_first,
+            rich_continuous,
+            lean_second,
+            exclude_a=rich.present_food_ids,
+        )
+        == LunchSelectionStatus.INFEASIBLE
+    )
+    assert (
+        outcome(
+            finite_first, finite_first, rich_continuous, lean_second, standalone=True
+        )
+        == LunchSelectionStatus.INFEASIBLE
+    )
+    assert (
+        outcome(finite_first, finite_first, rich_continuous, lean_second)
+        == LunchSelectionStatus.MISSING_EVIDENCE
+    )
+
+
+@pytest.mark.parametrize(
+    ("upper", "expected"),
+    [
+        ("65", LunchSelectionStatus.INFEASIBLE),
+        ("65.000001", LunchSelectionStatus.MISSING_EVIDENCE),
+    ],
+)
+def test_positive_unknown_mass_requires_strict_headroom(upper, expected):
+    plan, people, pool = _joint_control()
+    m = people[0]
+    first, lean, _ = pool.components
+    choices = {
+        first.recipe_version_id: (LunchPortionChoice(Decimal("0.5"), None),),
+        lean.recipe_version_id: (LunchPortionChoice(Decimal("0.5"), Decimal(65)),),
+    }
+    joint = JointLunchPortions(
+        {m: choices}, {m: LunchMassBounds(Decimal(1), Decimal(upper))}
+    )
+    assert _select(plan, people, replace(pool, joint_portions=joint)).status == expected

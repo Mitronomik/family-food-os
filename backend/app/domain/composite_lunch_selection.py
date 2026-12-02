@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException, Inexact, localcontext
-from enum import StrEnum
+from enum import Enum, StrEnum
 from itertools import product
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from app.domain.meal_compositions import (
     MealCourseKind,
     MealEventCompositionDraft,
     MemberComponentServingDraft,
+    RequiredCourseCoverage,
     validate_composition_draft,
     validate_persisted_component_portion,
 )
@@ -35,6 +36,10 @@ class LunchSelectionStatus(StrEnum):
     UNSUPPORTED_REPRESENTATION = "UNSUPPORTED_REPRESENTATION"
     SEARCH_LIMIT = "SEARCH_LIMIT"
     INFEASIBLE = "INFEASIBLE"
+
+
+class _PortionDomain(Enum):
+    NOT_FINITE = "NOT_FINITE"
 
 
 @dataclass(frozen=True)
@@ -161,7 +166,6 @@ def _portion_space(structure, members, facts):
         offered = joint.choices_by_member
     dimensions = []
     masses = {}
-    unenumerable = []
     for member in members:
         row = offered[member]
         if not isinstance(row, Mapping) or not row.keys() <= facts.keys():
@@ -169,7 +173,7 @@ def _portion_space(structure, members, facts):
         for version in sorted(row):
             choices = row[version]
             if choices is None:
-                unenumerable.append((member, version))
+                dimensions.append((member, version, (None, _PortionDomain.NOT_FINITE)))
                 continue
             if not isinstance(choices, tuple):
                 raise TypeError("Portion choices must be a finite tuple")
@@ -188,7 +192,7 @@ def _portion_space(structure, members, facts):
                 factors.append(choice.factor)
             if factors:
                 dimensions.append((member, version, (None, *sorted(factors))))
-    return dimensions, masses, unenumerable
+    return dimensions, masses
 
 
 def _member_nutrients(menus, members, facts):
@@ -225,9 +229,11 @@ def _member_nutrients(menus, members, facts):
 
 
 def _evaluate(
-    plan, event_id, structure, facts, members, menus, targets, exclusions, masses
+    plan, event, structure, facts, members, menus, targets, exclusions, masses
 ):
+    event_id = event.id
     totals = defaultdict(Decimal)
+    unresolved_versions = set()
     energies = defaultdict(Decimal)
     quantities = {}
     meal_masses = {}
@@ -237,12 +243,21 @@ def _evaluate(
             return None, set()
         counts = Counter(facts[version].course for version, _ in menu)
         if any(
-            count > structure.member_course_maxima[member][kind]
+            count > structure.member_course_maxima[member].get(kind, 0)
             for kind, count in counts.items()
         ):
             return None, set()
+        if structure.rule.coverage is RequiredCourseCoverage.PER_PARTICIPANT and any(
+            counts[r.kind] < r.minimum for r in structure.rule.requirements
+        ):
+            return None, set()
         if structure.joint_portions is not None:
-            measured = [masses[member, v, f] for v, f in menu]
+            measured = [
+                masses[member, v, f]
+                for v, f in menu
+                if f is not _PortionDomain.NOT_FINITE
+            ]
+            complete_mass = len(measured) == len(menu) and None not in measured
             known_mass = sum((g for g in measured if g is not None), Decimal(0))
             bounds = structure.joint_portions.mass_bounds_by_member.get(member)
             if bounds is None:
@@ -251,7 +266,8 @@ def _evaluate(
                 missing.add("PORTION_EDIBLE_MASS_UNKNOWN")
             if bounds is not None and (
                 known_mass > bounds.maximum_g
-                or (None not in measured and known_mass < bounds.minimum_g)
+                or (not complete_mass and known_mass == bounds.maximum_g)
+                or (complete_mass and known_mass < bounds.minimum_g)
             ):
                 return None, set()
             meal_masses[member] = known_mass
@@ -273,22 +289,43 @@ def _evaluate(
                 or item.kcal_per_serving < 0
             ):
                 raise ValueError("Invalid energy")
-            else:
+            elif factor is not _PortionDomain.NOT_FINITE:
                 energies[member] += item.kcal_per_serving * factor
-            quantities[member, version] = factor
-            totals[version] += factor
+            if factor is _PortionDomain.NOT_FINITE:
+                unresolved_versions.add(version)
+                missing.add("PORTION_DOMAIN_NOT_FINITE")
+            else:
+                totals[version] += factor
+                quantities[member, version] = factor
 
-    if structure.standalone != (len(totals) == 1):
+    versions = totals.keys() | unresolved_versions
+    if event.recipe_version_id not in versions or structure.standalone != (
+        len(versions) == 1
+    ):
         return None, set()
-    for version, total in totals.items():
+    courses = Counter(facts[v].course for v in versions)
+    if any(
+        not r.minimum <= courses[r.kind] <= r.maximum
+        for r in structure.rule.requirements
+    ):
+        return None, set()
+    for version in versions:
         scales = facts[version].batch_factors
+        total = totals.get(version, Decimal(0))
         if scales is None:
             missing.add("BATCH_SCALE_UNKNOWN")
+        elif version in unresolved_versions:
+            # At least one strictly positive quantity would still have to fit.
+            if not any(total < scale for scale in scales):
+                return None, set()
         elif total not in scales:
             return None, set()
+    if missing:
+        # Attendance, anchor, course coverage, exclusions and all decidable
+        # physical constraints above apply equally to symbolic assignments.
+        # A non-finite domain has no proposed quantity to send to the writer.
+        return None, missing
     course_order = {req.kind: i for i, req in enumerate(structure.rule.requirements)}
-    if any(facts[v].course not in course_order for v in totals):
-        return None, set()
     ordered = sorted(
         totals,
         key=lambda v: (course_order[facts[v].course], facts[v].source_pin or "", v.hex),
@@ -310,8 +347,6 @@ def _evaluate(
         # This combination can violate the anchor or cardinality even when a
         # different combination in the same applicable family is admissible.
         return None, set()
-    if missing:
-        return None, missing
     residuals = tuple((m, energies[m] - targets[m]) for m in members)
     pins = (structure.qualification_pin, *(facts[v].source_pin for v in ordered))
     if structure.joint_portions is not None:
@@ -419,6 +454,7 @@ def select_composite_lunch(
     qualification_pins = {}
     spaces = []
     recipe_pins = {}
+    nutrition_pins = {}
     rule_pins = {}
     best = None
     best_key = None
@@ -487,6 +523,7 @@ def select_composite_lunch(
                     for row in structure.components
                 ):
                     raise ValueError("Invalid qualified recipe facts")
+                profiles = {}
                 for row in facts.values():
                     if (
                         not isinstance(row.nutrients_per_serving, tuple)
@@ -517,8 +554,6 @@ def select_composite_lunch(
                         row.kcal_per_serving,
                         row.present_food_ids,
                         row.membership_complete,
-                        row.nutrition_pin,
-                        nutrients,
                     )
                     if (
                         recipe_pins.setdefault(row.recipe_version_id, signature)
@@ -528,7 +563,19 @@ def select_composite_lunch(
                             LunchSelectionStatus.INVALID_INPUT,
                             "CONFLICTING_RECIPE_VERSION",
                         )
-                offers, masses, unenumerable = _portion_space(structure, members, facts)
+                    profile = (row.nutrition_pin, nutrients)
+                    profiles[row.recipe_version_id] = profile
+                    # Legacy B1's absent projection asserts nothing about the
+                    # frozen C vector. Distinct asserted profiles must agree.
+                    if (row.nutrition_pin is not None or nutrients) and (
+                        nutrition_pins.setdefault(row.recipe_version_id, profile)
+                        != profile
+                    ):
+                        return _failure(
+                            LunchSelectionStatus.INVALID_INPUT,
+                            "CONFLICTING_RECIPE_VERSION",
+                        )
+                offers, masses = _portion_space(structure, members, facts)
                 joint = structure.joint_portions
                 qualification = (
                     structure.rule,
@@ -536,7 +583,7 @@ def select_composite_lunch(
                     {v: (r.course, r.batch_factors) for v, r in facts.items()},
                     offers,
                     masses,
-                    unenumerable,
+                    profiles,
                     joint.mass_bounds_by_member if joint is not None else None,
                     structure.member_course_maxima,
                 )
@@ -551,16 +598,6 @@ def select_composite_lunch(
                 if joint_search and joint is None:
                     missing.add("JOINT_PORTION_EVIDENCE_MISSING")
                     continue
-                for member, version in unenumerable:
-                    item = facts[version]
-                    if (
-                        structure.member_course_maxima[member].get(item.course, 0) > 0
-                        and exclusions_by_member[member].isdisjoint(
-                            item.present_food_ids
-                        )
-                        and item.batch_factors != frozenset()
-                    ):
-                        missing.add("PORTION_DOMAIN_NOT_FINITE")
                 spaces.append((structure, facts, offers, masses))
             for structure, facts, offers, masses in spaces:
                 for selection in product(*(axis for _, _, axis in offers)):
@@ -578,7 +615,7 @@ def select_composite_lunch(
                     menus = tuple(assigned[m] for m in members)
                     result, unresolved = _evaluate(
                         plan,
-                        event_id,
+                        matches[0],
                         structure,
                         facts,
                         members,

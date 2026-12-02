@@ -219,6 +219,7 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry):
         profile = None
         limits.append("CANONICAL_NUTRITION_UNAVAILABLE")
     units = ()
+    kcal_per_serving = None
     if profile is not None:
         registry = profile.registry_version
         if registry not in units_by_registry:
@@ -228,6 +229,10 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry):
         units = units_by_registry[registry]
         if len(units) != len(profile.per_base_serving):
             limits.append("NUTRIENT_UNIT_UNAVAILABLE")
+        if dict(units).get("ENERGY_KCAL") == "kcal":
+            kcal_per_serving = profile.per_serving_amount("ENERGY_KCAL")
+        else:
+            limits.append("KCAL_UNIT_UNCONFIRMED")
     known_codes = (
         ()
         if profile is None
@@ -281,7 +286,7 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry):
         version.source_output_g,
         known_codes,
         unknown_codes,
-        None if profile is None else profile.per_serving_amount("ENERGY_KCAL"),
+        kcal_per_serving,
         None if profile is None else profile.recipe_calculation_version,
         excluded,
         unresolved,
