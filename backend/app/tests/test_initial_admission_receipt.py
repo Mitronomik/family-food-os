@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 from dataclasses import replace
+from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
 
@@ -327,7 +328,7 @@ def test_meal_targets_pin_the_actual_recipient_and_slot():
                 "period": "MEAL",
                 "day": day,
                 "event_position": position,
-                "value": "50.000000",
+                "value": "50.000000000000",
             }
         )
     receipt = make_initial_receipt(detail, **args)
@@ -336,5 +337,47 @@ def test_meal_targets_pin_the_actual_recipient_and_slot():
         == receipt
     )
     member["targets"][-1]["event_position"] += 50
+    with pytest.raises(InitialAdmissionReceiptError):
+        make_initial_receipt(detail, **args)
+
+
+def test_meal_energy_replays_the_full_product_of_daily_energy_and_event_share():
+    detail = _week()
+    args = _receipt_inputs(detail)
+    member = args["inputs"]["members"][0]
+    row = next(
+        r for r in assignment_rows(detail) if r["member_id"] == member["member_id"]
+    )
+    meal = {
+        "code": "ENERGY_KCAL",
+        "unit": "kcal",
+        "period": "MEAL",
+        "day": row["day"],
+        "event_position": row["event_position"],
+    }
+    member["targets"].append(meal)
+    share = Decimal("0.333333")
+    receipts = []
+    for daily_energy, expected in (
+        ("2371.790000", "790.595876070000"),
+        ("2371.790001", "790.595876403333"),
+    ):
+        meal["value"] = format(Decimal(daily_energy) * share, "f")
+        assert meal["value"] == expected
+        receipt = make_initial_receipt(detail, **args)
+        assert (
+            read_initial_receipt(detail, receipt.payload_json, receipt.payload_sha256)
+            == receipt
+        )
+        receipts.append(receipt)
+    assert receipts[0].input_digest != receipts[1].input_digest
+    assert receipts[0].result_digest == receipts[1].result_digest
+
+    for noncanonical in ("790.595876", "790.5958764033330", 790.595876):
+        meal["value"] = noncanonical
+        with pytest.raises(InitialAdmissionReceiptError):
+            make_initial_receipt(detail, **args)
+    meal["value"] = "790.595876403333"
+    member["targets"][0]["value"] = "2371.790000000000"
     with pytest.raises(InitialAdmissionReceiptError):
         make_initial_receipt(detail, **args)

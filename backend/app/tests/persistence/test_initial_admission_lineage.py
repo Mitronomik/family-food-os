@@ -6,10 +6,16 @@ from uuid import uuid4
 
 import pytest
 from app.db import migrations
+from app.db.config import DatabaseConfig
+from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
+from app.persistence.sqlalchemy_core.household_uow import SqlAlchemyHouseholdUnitOfWork
 from app.persistence.sqlalchemy_core.meal_plan_repositories import (
     SqlAlchemyMealPlanRepository,
 )
-from app.persistence.sqlalchemy_core.meal_plan_uow import SqlAlchemyMealPlanReadScope
+from app.persistence.sqlalchemy_core.meal_plan_uow import (
+    SqlAlchemyMealPlanReadScope,
+    SqlAlchemyMealPlanUnitOfWork,
+)
 from app.services.initial_admission_history import (
     InitialAdmissionHistoryInvalid,
     InitialAdmissionHistoryUnavailable,
@@ -28,7 +34,12 @@ from app.tests.persistence.test_meal_plan_composition_persistence import (
     _setup,
     _write,
 )
-from app.tests.persistence.test_meal_plan_repository import _plan
+from app.tests.persistence.test_meal_plan_repository import (
+    _household,
+    _member,
+    _plan,
+    _seed_household,
+)
 from sqlalchemy import event
 
 
@@ -276,6 +287,165 @@ def test_receipt_cannot_replay_after_last_composition_header_disappears(tmp_path
             db.execute(
                 "DELETE FROM meal_plan_event_compositions WHERE event_id=?",
                 (first.compositions[0].event_id.hex,),
+            )
+        with (
+            SqlAlchemyMealPlanReadScope(
+                engine, initial_admission_archive=archive
+            ) as scope,
+            pytest.raises(InitialAdmissionHistoryInvalid),
+        ):
+            scope.plans.get_detail(first.plan.household_id, first.plan.id)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "damage", ["missing", "foreign_household", "foreign_member", "later"]
+)
+def test_initial_history_requires_exact_preexisting_member_reference_selection(
+    tmp_path, damage
+):
+    config, engine, first, archive = _store_admitted_graph(tmp_path)
+    pin = first.reference_methodology_pins[0]
+    selection_id = pin.reference_methodology_selection_id.hex
+    try:
+        if damage == "foreign_household":
+            foreign_home = _household("Other home")
+            _seed_household(engine, foreign_home)
+        elif damage == "foreign_member":
+            other = _member(first.plan.household_id, "Other member")
+            with SqlAlchemyHouseholdUnitOfWork(engine) as scope:
+                scope.members.add_member(other)
+                scope.commit()
+        # Only the referred 0036 record changes; 0037 pins, plan and receipt stay intact.
+        with sqlite3.connect(config.path) as db:
+            if damage == "missing":
+                db.execute("DROP TRIGGER trg_member_reference_methodology_no_delete")
+                db.execute(
+                    "DELETE FROM member_reference_methodology_selections WHERE id=?",
+                    (selection_id,),
+                )
+            else:
+                db.execute("DROP TRIGGER trg_member_reference_methodology_no_update")
+                if damage == "foreign_household":
+                    db.execute(
+                        "UPDATE member_reference_methodology_selections SET household_id=? WHERE id=?",
+                        (foreign_home.id.hex, selection_id),
+                    )
+                elif damage == "foreign_member":
+                    db.execute(
+                        "UPDATE member_reference_methodology_selections SET member_id=? WHERE id=?",
+                        (other.id.hex, selection_id),
+                    )
+                else:
+                    db.execute(
+                        "UPDATE member_reference_methodology_selections SET accepted_at=?, created_at=? WHERE id=?",
+                        (
+                            "2099-01-01 00:00:00.000000",
+                            "2099-01-01 00:00:00.000000",
+                            selection_id,
+                        ),
+                    )
+        with (
+            SqlAlchemyMealPlanReadScope(
+                engine, initial_admission_archive=archive
+            ) as scope,
+            pytest.raises(InitialAdmissionHistoryInvalid),
+        ):
+            scope.plans.get_detail(first.plan.household_id, first.plan.id)
+    finally:
+        engine.dispose()
+
+
+def test_initial_history_uses_pinned_profile_after_member_changes(tmp_path):
+    config, engine, first, archive = _store_admitted_graph(tmp_path)
+    pin = first.reference_methodology_pins[0]
+    try:
+        with sqlite3.connect(config.path) as db:
+            cursor = db.execute(
+                "UPDATE household_members SET weight_kg='90.000', updated_at=? WHERE id=?",
+                ("2099-01-01 00:00:00.000000", pin.member_id.hex),
+            )
+            assert cursor.rowcount == 1
+        with SqlAlchemyMealPlanReadScope(
+            engine, initial_admission_archive=archive
+        ) as scope:
+            restored = scope.plans.get_detail(first.plan.household_id, first.plan.id)
+            assert (
+                restored.reference_methodology_pins == first.reference_methodology_pins
+            )
+    finally:
+        engine.dispose()
+
+
+def test_0032_confirmed_plan_replays_before_reference_pins_exist(tmp_path, monkeypatch):
+    config = DatabaseConfig(tmp_path / "0032.sqlite")
+    end = (
+        migrations.MIGRATION_MODULES.index(
+            "app.migrations.versions.0032_meal_plan_serving"
+        )
+        + 1
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            migrations, "MIGRATION_MODULES", migrations.MIGRATION_MODULES[:end]
+        )
+        migrations.apply_migrations(config)
+    engine = create_sqlite_engine(config)
+    try:
+        home = _household()
+        member = _member(home.id)
+        _seed_household(engine, home, member)
+        selection_id = uuid4()
+        expected = _plan(home.id, member.id, selection_id)
+        # Seed the actual 0032 pattern shape, before opportunity energy shares.
+        with sqlite3.connect(config.path) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute(
+                "INSERT INTO member_meal_pattern_selections "
+                "(id, household_id, member_id, version_number, source_kind, has_user_overrides, accepted_at, created_at) "
+                "VALUES (?, ?, ?, 1, 'CUSTOM', 1, ?, ?)",
+                (
+                    selection_id.hex,
+                    home.id.hex,
+                    member.id.hex,
+                    home.created_at.isoformat(),
+                    home.created_at.isoformat(),
+                ),
+            )
+            db.executemany(
+                "INSERT INTO member_meal_pattern_opportunities (selection_id, weekday, position, role_code) "
+                "VALUES (?, ?, 1, 'DINNER')",
+                [(selection_id.hex, day) for day in range(1, 8)],
+            )
+        with SqlAlchemyMealPlanUnitOfWork(engine) as scope:
+            scope.plans.add_detail(expected)
+            scope.commit()
+        with SqlAlchemyMealPlanReadScope(engine) as scope:
+            assert scope.plans.get_detail(home.id, expected.plan.id) == expected
+        with sqlite3.connect(config.path) as db:
+            assert (
+                db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='meal_plan_member_reference_methodology_pins'"
+                ).fetchone()
+                is None
+            )
+    finally:
+        engine.dispose()
+
+
+def test_initial_history_rejects_later_meal_pattern_selection(tmp_path):
+    config, engine, first, archive = _store_admitted_graph(tmp_path)
+    try:
+        with sqlite3.connect(config.path) as db:
+            db.execute("DROP TRIGGER trg_member_meal_pattern_selections_no_update")
+            db.execute(
+                "UPDATE member_meal_pattern_selections SET accepted_at=?, created_at=? WHERE id=?",
+                (
+                    "2099-01-01 00:00:00.000000",
+                    "2099-01-01 00:00:00.000000",
+                    first.member_selections[0].selection_id.hex,
+                ),
             )
         with (
             SqlAlchemyMealPlanReadScope(

@@ -262,6 +262,19 @@ class SqlAlchemyMealPlanRepository:
                 )
         self._insert_detail(detail)
 
+    def _has_accepted_reference_selection(
+        self, plan: MealPlan, pin: MealPlanMemberReferenceMethodologyPin
+    ) -> bool:
+        selections = member_reference_methodology_selections_table
+        accepted_at = self._connection.scalar(
+            select(selections.c.accepted_at).where(
+                selections.c.id == pin.reference_methodology_selection_id,
+                selections.c.household_id == plan.household_id,
+                selections.c.member_id == pin.member_id,
+            )
+        )
+        return accepted_at is not None and accepted_at <= plan.created_at
+
     def _insert_detail(self, detail: MealPlanDetail) -> None:
         """Low-level shared insertion; diagnostic caller validates first."""
         composite_ids = {
@@ -316,23 +329,10 @@ class SqlAlchemyMealPlanRepository:
                 .mappings()
                 .one_or_none()
             )
-            reference_selection = (
-                self._connection.execute(
-                    select(member_reference_methodology_selections_table).where(
-                        member_reference_methodology_selections_table.c.id
-                        == pin.reference_methodology_selection_id
-                    )
-                )
-                .mappings()
-                .one_or_none()
-            )
             if (
                 member_row is None
                 or member_row["household_id"] != plan.household_id
-                or reference_selection is None
-                or reference_selection["household_id"] != plan.household_id
-                or reference_selection["member_id"] != pin.member_id
-                or reference_selection["accepted_at"] > plan.created_at
+                or not self._has_accepted_reference_selection(plan, pin)
             ):
                 raise MealPlanPersistenceConflictError(
                     "MealPlan reference-methodology pins must reference an "
@@ -793,7 +793,7 @@ class SqlAlchemyMealPlanRepository:
         latest = rows[-1]
         if latest.get("payload_json") is not None:
             try:
-                detail = self._read_complete_detail(latest, applied)
+                detail = self._read_complete_detail(latest, applied, initial=True)
                 receipt = read_initial_receipt(
                     detail, latest["payload_json"], latest["payload_sha256"]
                 )
@@ -829,7 +829,7 @@ class SqlAlchemyMealPlanRepository:
         return previous
 
     def _read_complete_detail(
-        self, row: Mapping[str, Any], applied: tuple[str, ...]
+        self, row: Mapping[str, Any], applied: tuple[str, ...], *, initial: bool = False
     ) -> MealPlanDetail:
         detail = self._detail_from_row(row, applied)
         if detail.compositions:
@@ -843,6 +843,19 @@ class SqlAlchemyMealPlanRepository:
                 for pin in detail.member_selections
             }
             validate_complete_plan(detail, accepted)
+            if initial and (
+                any(
+                    pattern.selection.accepted_at > detail.plan.created_at
+                    for pattern in accepted.values()
+                )
+                or not all(
+                    self._has_accepted_reference_selection(detail.plan, pin)
+                    for pin in detail.reference_methodology_pins
+                )
+            ):
+                raise MealPlanPersistenceError(
+                    "Initial MealPlan member selections must have been accepted by its creation."
+                )
         return detail
 
     @staticmethod
@@ -888,13 +901,14 @@ class SqlAlchemyMealPlanRepository:
             .where(meal_plan_member_selections_table.c.plan_id == plan_id)
             .order_by(meal_plan_member_selections_table.c.member_id)
         ).mappings()
-        reference_pins = self._connection.execute(
-            select(meal_plan_member_reference_methodology_pins_table)
-            .where(
-                meal_plan_member_reference_methodology_pins_table.c.plan_id == plan_id
-            )
-            .order_by(meal_plan_member_reference_methodology_pins_table.c.member_id)
-        ).mappings()
+        reference_pins = ()
+        if "0037_meal_plan_reference_methodology_pins" in applied:
+            pins_table = meal_plan_member_reference_methodology_pins_table
+            reference_pins = self._connection.execute(
+                select(pins_table)
+                .where(pins_table.c.plan_id == plan_id)
+                .order_by(pins_table.c.member_id)
+            ).mappings()
         events = list(
             self._connection.execute(
                 select(meal_plan_events_table)

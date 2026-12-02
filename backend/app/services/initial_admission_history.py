@@ -7,7 +7,7 @@ from datetime import date
 from typing import Protocol
 from uuid import UUID
 
-from app.domain.initial_admission_projection import assignment_rows
+from app.domain.initial_admission_projection import assignment_rows, semantic_projection
 from app.domain.initial_admission_receipt import (
     InitialAdmissionReceipt,
     assignment_scope_digest,
@@ -48,11 +48,29 @@ class HistoricalMaterial:
 
 
 @dataclass(frozen=True)
+class HistoricalPlanContext:
+    """Immutable verified input and graph for applying an archived decision.
+
+    Graph bytes include meal roles, courses, the structure rule, every portion
+    and the pinned member snapshot fingerprints. Input bytes include the
+    corresponding member targets and both effective exclusion sets. Neither
+    projection exposes the underlying personal profile or free text.
+    """
+
+    inputs_json: str
+    graph_json: str
+    input_digest: str
+    result_digest: str
+
+
+@dataclass(frozen=True)
 class HistoricalQualification:
     axis: str
     decision: HistoricalMaterial
     evidence: HistoricalMaterial
     applicable_assignments: frozenset[str]
+    input_digest: str
+    result_digest: str
 
 
 class InitialAdmissionArchive(Protocol):
@@ -71,8 +89,7 @@ class InitialAdmissionArchive(Protocol):
         week_start: date,
         kind: str,
         pin: HistoricalPin,
-        planner_version: str,
-        config_version: str,
+        context: HistoricalPlanContext,
     ) -> HistoricalMaterial | None: ...
 
     def restore_qualification(
@@ -82,12 +99,15 @@ class InitialAdmissionArchive(Protocol):
         policy: HistoricalPin,
         candidates: HistoricalPin,
         decision: HistoricalPin,
+        context: HistoricalPlanContext,
         assignments: tuple[dict, ...],
     ) -> HistoricalQualification | None:
         """Resolve the scope of the archived decision on candidate assignments.
 
         Derive axis, evidence and applicability from the source owner's actual
-        record, including the permitted use and population for that edition. A receipt's own claimed axis, evidence and binding set are
+        record against the supplied meal and member context, including source
+        rights and population. Bind the response to the evaluated input and
+        result digests. The receipt's claimed axis, evidence and bindings are
         intentionally absent from the request. Current approval is separate.
         """
         ...
@@ -105,6 +125,24 @@ def verify_historical_admission(
     payload = json.loads(receipt.payload_json)
     inputs = payload["inputs"]
     household, week = detail.plan.household_id, detail.plan.week_start
+    context = HistoricalPlanContext(
+        inputs_json=json.dumps(
+            inputs,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ),
+        graph_json=json.dumps(
+            semantic_projection(detail),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ),
+        input_digest=receipt.input_digest,
+        result_digest=receipt.result_digest,
+    )
     pins = {}
     for kind in ("policy", "candidates"):
         pin = HistoricalPin(**inputs[kind])
@@ -114,8 +152,7 @@ def verify_historical_admission(
                 week,
                 kind,
                 pin,
-                inputs["planner_version"],
-                inputs["config_version"],
+                context,
             )
         except OSError as exc:
             raise InitialAdmissionHistoryUnavailable(
@@ -135,7 +172,13 @@ def verify_historical_admission(
         decision = HistoricalPin(basis["id"], basis["revision"], basis["sha256"])
         try:
             grant = archive.restore_qualification(
-                household, week, pins["policy"], pins["candidates"], decision, rows
+                household,
+                week,
+                pins["policy"],
+                pins["candidates"],
+                decision,
+                context,
+                rows,
             )
         except OSError as exc:
             raise InitialAdmissionHistoryUnavailable(
@@ -148,6 +191,8 @@ def verify_historical_admission(
         if (
             not isinstance(grant, HistoricalQualification)
             or grant.axis != basis["axis"]
+            or grant.input_digest != context.input_digest
+            or grant.result_digest != context.result_digest
             or not isinstance(grant.decision, HistoricalMaterial)
             or not isinstance(grant.evidence, HistoricalMaterial)
             or not grant.decision.matches(decision)

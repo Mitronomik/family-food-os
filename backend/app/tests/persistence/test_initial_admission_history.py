@@ -17,6 +17,7 @@ from app.domain.initial_admission_receipt import (
     assignment_scope_digest,
     make_initial_receipt,
 )
+from app.domain.meal_compositions import MealCourseKind, rule_snapshot_digest
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
 from app.persistence.sqlalchemy_core.meal_plan_repositories import (
     SqlAlchemyMealPlanRepository,
@@ -36,6 +37,7 @@ from app.services.initial_admission_history import (
     HistoricalQualification,
     InitialAdmissionHistoryInvalid,
     InitialAdmissionHistoryUnavailable,
+    verify_historical_admission,
 )
 from app.tests.persistence.test_meal_plan_composition_persistence import (
     _compose,
@@ -70,21 +72,19 @@ class TechnicalArchive:
         row = self.data["documents"][name]
         return HistoricalMaterial(name, row["edition"], _bytes(row["content"]))
 
-    def restore_snapshot(
-        self, household, week, kind, pin, planner_version, config_version
-    ):
+    def restore_snapshot(self, household, week, kind, pin, context):
         if (
             str(household) != self.data["household"]
             or week.isoformat() != self.data["week"]
-            or planner_version != "technical-v1"
-            or config_version != self.data["config"]
+            or json.loads(context.inputs_json)["planner_version"] != "technical-v1"
+            or json.loads(context.inputs_json)["config_version"] != self.data["config"]
             or pin.id != kind
         ):
             return None
         return self.material(kind) if kind in self.data["documents"] else None
 
     def restore_qualification(
-        self, household, week, policy, candidates, decision, assignments
+        self, household, week, policy, candidates, decision, context, assignments
     ):
         if (
             str(household) != self.data["household"]
@@ -100,14 +100,33 @@ class TechnicalArchive:
         grant = self.material(decision.id)
         record = json.loads(grant.content)
         evidence = self.material(record["evidence"])
+        inputs = json.loads(context.inputs_json)
+        graph = json.loads(context.graph_json)
+        subjects = {m["member_id"]: m for m in inputs["members"]}
+        slots = {(s["day"], s["event_position"]): s for s in graph["events"]}
         allowed = {
             assignment_scope_digest(row)
             for row in assignments
             if row["source_kind"] in record["kinds"]
             and row["recipe_version_id"] in record["recipes"]
+            and slots[row["day"], row["event_position"]]["role"] == "LUNCH"
+            and (
+                record["axis"] != "STRUCTURE"
+                or slots[row["day"], row["event_position"]]["rule_snapshot_sha256"]
+                in record["structures"]
+            )
+            and not set(
+                subjects[row["member_id"]]["stored"]
+                + subjects[row["member_id"]]["additional"]
+            ).intersection(record["foods"])
         }
         return HistoricalQualification(
-            record["axis"], grant, evidence, frozenset(allowed)
+            record["axis"],
+            grant,
+            evidence,
+            frozenset(allowed),
+            context.input_digest,
+            context.result_digest,
         )
 
 
@@ -184,6 +203,10 @@ def _evidence(path, detail, edition):
             "edition": edition,
             "content": {
                 "axis": axis,
+                "structures": [
+                    rule_snapshot_digest(c.rule) for c in detail.compositions
+                ],
+                "foods": ["00000000-0000-4000-8000-000000000001"],
                 "evidence": "evidence",
                 "kinds": kinds,
                 "recipes": recipes,
@@ -351,10 +374,10 @@ def test_restore_historical_admission_in_another_process(tmp_path, monkeypatch):
     # Even authentic source bytes can apply to a narrower set of recipients.
     class NarrowScope(TechnicalArchive):
         def restore_qualification(
-            self, household, week, policy, candidates, decision, assignments
+            self, household, week, policy, candidates, decision, context, assignments
         ):
             grant = super().restore_qualification(
-                household, week, policy, candidates, decision, assignments
+                household, week, policy, candidates, decision, context, assignments
             )
             if grant is not None and grant.axis == "PORTION":
                 eligible = sorted(grant.applicable_assignments)
@@ -373,6 +396,46 @@ def test_restore_historical_admission_in_another_process(tmp_path, monkeypatch):
     )
     with pytest.raises(InitialAdmissionHistoryInvalid):
         _load(*args, source)
+
+
+@pytest.mark.parametrize("difference", ["stored", "additional", "course"])
+def test_historical_scope_depends_on_actual_structure_and_member_inputs(
+    tmp_path, difference
+):
+    _, engine, detail = _technical_graph(tmp_path)
+    engine.dispose()
+    path = tmp_path / "source.json"
+    initial = _evidence(path, detail, "1")
+    archive = TechnicalArchive(path)
+    verify_historical_admission(detail, initial, archive)
+    body = json.loads(initial.payload_json)
+    if difference == "course":
+        (comp,) = detail.compositions
+        requirements = tuple(
+            replace(r, kind=MealCourseKind.SIDE)
+            if r.kind is MealCourseKind.DESSERT
+            else r
+            for r in comp.rule.requirements
+        )
+        parts = tuple(
+            replace(c, course=MealCourseKind.SIDE)
+            if c.course is MealCourseKind.DESSERT
+            else c
+            for c in comp.components
+        )
+        changed = replace(
+            comp, rule=replace(comp.rule, requirements=requirements), components=parts
+        )
+        detail = replace(detail, compositions=(changed,))
+    else:
+        body["inputs"]["members"][0][difference] = [
+            "00000000-0000-4000-8000-000000000001"
+        ]
+    candidate = make_initial_receipt(
+        detail, inputs=body["inputs"], bases=body["bases"], bindings=body["bindings"]
+    )
+    with pytest.raises(InitialAdmissionHistoryInvalid):
+        verify_historical_admission(detail, candidate, archive)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,8 @@ class InitialAdmissionReceipt:
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*", re.ASCII)
 _SHA256 = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _AMOUNT = re.compile(r"(?:0|[1-9][0-9]*)\.[0-9]{6}", re.ASCII)
+# CompositeLunchSelectionService multiplies a six-place EER by a six-place energy share.
+_MEAL_ENERGY_AMOUNT = re.compile(r"(?:0|[1-9][0-9]*)\.[0-9]{12}", re.ASCII)
 _AXES = frozenset(
     {"COMPOSITION", "ROLE_COMPATIBILITY", "TECHNOLOGY", "PORTION", "NUTRITION"}
 )
@@ -126,11 +128,16 @@ def _targets(value, member, occupied_slots):
             _code(unit)
         _require(period in (None, "DAY", "MEAL", "WEEK"), "Invalid target period.")
         if amount is not None:
+            amount_format = (
+                _MEAL_ENERGY_AMOUNT
+                if meal_target and code == "ENERGY_KCAL" and unit == "kcal"
+                else _AMOUNT
+            )
             _require(
                 unit is not None
                 and period is not None
                 and type(amount) is str
-                and _AMOUNT.fullmatch(amount),
+                and amount_format.fullmatch(amount),
                 "Known targets need an exact amount, unit and period.",
             )
         day, position = row.get("day", ""), row.get("event_position", 0)
