@@ -53,6 +53,62 @@ def _prepared_source(version, prepared):
     return authority
 
 
+def _transformation_source(reader, transform_id, food_id, registry_version):
+    transformation = reader.transformation(transform_id)
+    applicability = reader.applicability(transform_id)
+    if (
+        transformation.id != transform_id
+        or applicability.transformation_id != transform_id
+        or applicability.food_ingredient_id != food_id
+    ):
+        raise CurrentAdmissionUnavailable(
+            "Основание обработки относится к другому шагу или продукту."
+        )
+    source = {
+        "transformation": snapshot_digest(transformation),
+        "applicability": snapshot_digest(applicability),
+    }
+    if transformation.yield_model_id is not None:
+        model = reader.yield_model(transformation.yield_model_id)
+        if model.id != transformation.yield_model_id:
+            raise CurrentAdmissionUnavailable(
+                "Модель выхода не соответствует закреплённой версии."
+            )
+        source["yield"] = snapshot_digest(model)
+    if transformation.retention_profile_id is not None:
+        retention = reader.retention_profile_for_registry(
+            transformation.retention_profile_id, registry_version
+        )
+        if (
+            retention.id != transformation.retention_profile_id
+            or applicability.retention_registry_version != registry_version
+        ):
+            raise CurrentAdmissionUnavailable(
+                "Профиль удержания не соответствует закреплённой версии."
+            )
+        source["retention"] = snapshot_digest(retention)
+    return source
+
+
+def _registry_source(profile, registry, units):
+    unit_map = dict(units)
+    if unit_map.keys() != {item.code for item in profile.per_base_serving}:
+        raise CurrentAdmissionUnavailable("Неполный набор определений нутриентов.")
+    definitions = {}
+    for code, unit in unit_map.items():
+        definition = registry.get(profile.registry_version, code)
+        if (definition.registry_version, definition.code, definition.unit) != (
+            profile.registry_version,
+            code,
+            unit,
+        ):
+            raise CurrentAdmissionUnavailable(
+                "Определение нутриента не соответствует расчёту."
+            )
+        definitions[code] = snapshot_digest(definition)
+    return definitions
+
+
 def _composition_source(profile, recipe, catalogue):
     required = {
         r.id: r.food_ingredient_id for r in recipe.ingredients if not r.optional
@@ -61,10 +117,11 @@ def _composition_source(profile, recipe, catalogue):
         raise CurrentAdmissionUnavailable(
             "Неполные привязки состава для расчёта нутриентов."
         )
-    graphs, vectors = {}, {}
+    graphs, vectors, transformations = {}, {}, {}
+    reader = catalogue.compositions
     bindings = []
     for binding in sorted(profile.bindings, key=lambda pin: pin.recipe_ingredient_id):
-        graph = load_dag(binding.composition_version_id, catalogue.compositions)
+        graph = load_dag(binding.composition_version_id, reader)
         if graph[-1].food_ingredient_id != required[binding.recipe_ingredient_id]:
             raise CurrentAdmissionUnavailable(
                 "Версия состава принадлежит другому ингредиенту."
@@ -81,7 +138,16 @@ def _composition_source(profile, recipe, catalogue):
             )
         )
         for node in graph:
+            if str(node.id) in graphs:
+                continue
             graphs[str(node.id)] = snapshot_digest(node)
+            for step in node.steps:
+                transformations[str(step.transformation_id)] = _transformation_source(
+                    reader,
+                    step.transformation_id,
+                    node.food_ingredient_id,
+                    profile.registry_version,
+                )
             if node.profile_id is not None and str(node.profile_id) not in vectors:
                 vector = catalogue.nutrient_vectors.get(node.profile_id)
                 vectors[str(node.profile_id)] = {
@@ -96,12 +162,17 @@ def _composition_source(profile, recipe, catalogue):
                         "basis_grams",
                         "estimated",
                     ),
-                    "values": [asdict(v) for v in vector.values],
+                    "registry_version": vector.registry_version,
+                    "values": [
+                        asdict(v)
+                        for v in sorted(vector.values, key=lambda v: v.definition.code)
+                    ],
                     "observations": json.loads(vector.observations_json),
                 }
     return {
         "bindings": bindings,
         "compositions": graphs,
+        "transformations": transformations,
         "vectors": vectors,
         "composition_method": profile.composition_calculation_version,
     }
@@ -188,7 +259,7 @@ def nutrition_fingerprint(
             "status",
         ),
         "authority": authority,
-        "units": dict(units),
+        "registry": _registry_source(profile, catalogue.nutrient_registry, units),
         "total": [[item.code, item.amount] for item in profile.required_total],
         "per_serving": [[item.code, item.amount] for item in profile.per_base_serving],
     }
@@ -200,5 +271,5 @@ def nutrition_fingerprint(
         default=_encode,
     ).encode()
     return hashlib.sha256(
-        b"FamilyFoodOS.initial-week.nutrition.v2\0" + encoded
+        b"FamilyFoodOS.initial-week.nutrition.v3\0" + encoded
     ).hexdigest()
