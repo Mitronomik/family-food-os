@@ -9,13 +9,14 @@ from app.domain.composite_lunch_selection import (
     LunchComponentFacts,
     QualifiedLunchStructure,
 )
+from app.domain.food_composition import CompositionUnavailableError
 from app.domain.initial_admission_projection import assignment_rows
 from app.domain.nutrient_vector import NutrientVectorUnavailableError
 from app.domain.recipe_nutrition_v2 import CanonicalNutrientAmount
 from app.services.composite_lunch_selection import _nutrient_units
+from app.services.initial_week_nutrition import nutrition_fingerprint
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
-    nutrition_fingerprint,
 )
 from app.services.meal_plan_composition_admission import _validate_recipe
 from app.services.meal_plan_contracts import (
@@ -85,7 +86,18 @@ def _read_facts(plans, catalogue, nutrition, version_id):
         units = dict(
             _nutrient_units(catalogue.nutrient_registry, profile.registry_version)
         )
-    except (RecipeNutritionV2UnavailableError, NutrientVectorUnavailableError) as exc:
+        nutrition_pin = nutrition_fingerprint(
+            profile,
+            recipe=detail,
+            catalogue=catalogue,
+            ingredient_facts=facts.ingredients,
+            units=units,
+        )
+    except (
+        CompositionUnavailableError,
+        RecipeNutritionV2UnavailableError,
+        NutrientVectorUnavailableError,
+    ) as exc:
         raise CurrentAdmissionUnavailable(
             "Недоступен закреплённый нутриентный профиль."
         ) from exc
@@ -102,7 +114,7 @@ def _read_facts(plans, catalogue, nutrition, version_id):
         version.source_document_sha256,
         known,
         complete,
-        nutrition_fingerprint(profile),
+        nutrition_pin,
         profile.per_base_serving,
         profile.per_serving_amount("ENERGY_KCAL"),
     )

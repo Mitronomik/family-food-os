@@ -3,10 +3,10 @@
 import hashlib
 import json
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.domain.composite_lunch_selection import (
     JointLunchPortions,
@@ -30,9 +30,11 @@ from app.services.initial_admission_history import (
     HistoricalPin,
     HistoricalQualification,
 )
+from app.services.initial_week_pool import slot_pool_projection
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
     CurrentDecision,
+    InitialWeekSlot,
     qualification_reference,
 )
 
@@ -80,7 +82,95 @@ def _rule(composed):
     )
 
 
-def issue_grants(directory, home, week, subjects, recipes, *, composed_offset=0):
+def _edition_options(slot, scope, recipes, role_reference):
+    record = scope["slots"].get(slot.day.isoformat())
+    if (
+        record is None
+        or slot.occurrence != 1
+        or slot.position != record["position"]
+        or slot.role.value != record["role"]
+        or set(map(str, slot.member_ids)) != record["members"].keys()
+    ):
+        return ()
+    composed = record["composed"]
+    facts = []
+    offers = {m: {} for m in slot.member_ids}
+    for code in record["courses"]:
+        source = recipes[code]
+        version = UUID(source["version"])
+        course = MealCourseKind(source["course"])
+        facts.append(
+            LunchComponentFacts(
+                version,
+                course,
+                source["source_pin"],
+                Decimal(source["kcal"]),
+                frozenset(UUID(i) for i in source["foods"]),
+                source["synthetic_composition_complete"],
+                frozenset(Decimal(n) for n in source["synthetic_batch_factors"]),
+                source["nutrition_pin"],
+                tuple(
+                    CanonicalNutrientAmount(k, None if v is None else Decimal(v))
+                    for k, v in source["nutrients"]
+                ),
+            )
+        )
+        for member in slot.member_ids:
+            factor = record["members"][str(member)].get(str(version))
+            if factor is not None:
+                offers[member][version] = (
+                    LunchPortionChoice(
+                        Decimal(factor), Decimal(source["synthetic_mass_g"])
+                    ),
+                )
+    rule = _rule(composed)
+    return (
+        QualifiedLunchStructure(
+            slot.plan_id,
+            slot.event_id,
+            rule,
+            role_reference,
+            tuple(facts),
+            {m: {} for m in slot.member_ids},
+            {m: {f.course: 1 for f in facts} for m in slot.member_ids},
+            not composed,
+            JointLunchPortions(
+                offers,
+                {
+                    m: LunchMassBounds(
+                        *(Decimal(g) for g in record["synthetic_member_mass_bounds_g"])
+                    )
+                    for m in slot.member_ids
+                },
+            ),
+        ),
+    )
+
+
+def _publish_slot_pools(scope, recipes, role_reference):
+    # Scoring later instantiates different graph IDs. The source's scope is
+    # calendar/role/attendee based and independent of caller exclusions.
+    projections = []
+    for day, record in sorted(scope["slots"].items()):
+        members = tuple(sorted(UUID(m) for m in record["members"]))
+        slot = InitialWeekSlot(
+            plan_id=uuid4(),
+            event_id=uuid4(),
+            day=date.fromisoformat(day),
+            position=record["position"],
+            occurrence=1,
+            role=MealRole(record["role"]),
+            member_ids=members,
+            targets_kcal={},
+            exclusions_by_member={},
+            member_scopes={},
+        )
+        options = _edition_options(slot, scope, recipes, role_reference)
+        projections.append(slot_pool_projection(slot, options))
+    return projections
+
+
+def issue_grants(directory, home, week, subjects, recipes, *, composed_offsets=(0,)):
     """The test-source publisher predeclares the allowed slot/member/portion matrix.
 
     Every quantity used as a physical authorization here is synthetic. The
@@ -92,7 +182,7 @@ def issue_grants(directory, home, week, subjects, recipes, *, composed_offset=0)
     members = tuple(subjects)
     slots = {}
     for offset in range(7):
-        composed = offset == composed_offset
+        composed = offset in composed_offsets
         portions = {m: {recipes[main]["version"]: "1.000000"} for m in members}
         if composed:
             portions[members[1]][recipes[second]["version"]] = "1.000000"
@@ -140,6 +230,12 @@ def issue_grants(directory, home, week, subjects, recipes, *, composed_offset=0)
             # The role ruling is reissued byte-for-byte; its revision changes.
             if axis != "ROLE_COMPATIBILITY":
                 docs[axis]["edition"] = edition
+        role = HistoricalMaterial(
+            "ROLE_COMPATIBILITY", edition, _bytes(docs["ROLE_COMPATIBILITY"])
+        )
+        docs["candidates"]["initial_slot_pools_v1"] = _publish_slot_pools(
+            scope, recipes, qualification_reference(_pin(role))
+        )
         (directory / f"edition-{edition}.json").write_bytes(_bytes(docs))
 
 
@@ -216,6 +312,42 @@ class TechnicalWeekSource:
         )
 
 
+def _portions_covered(event, slot, recipes):
+    """Apply the preissued member/recipe masses and pooled batch sizes to actual servings."""
+    by_version = {recipes[code]["version"]: recipes[code] for code in slot["courses"]}
+    sums = {}
+    meals = {member: Decimal(0) for member in slot["members"]}
+    assigned = set()
+    for part in event.get("components", [event]):
+        version = part.get("recipe_version_id")
+        if version not in by_version or version in sums:
+            return False
+        source = by_version[version]
+        total = Decimal(0)
+        for serving in part["servings"]:
+            member = serving["member_id"]
+            choice = slot["members"].get(member, {}).get(version)
+            if choice != serving["portion"] or (member, version) in assigned:
+                return False
+            assigned.add((member, version))
+            total += Decimal(choice)
+            # This mass was issued for this specific factor, not inferred
+            # from an assumed conversion from recipe inputs or batch yield.
+            meals[member] += Decimal(source["synthetic_mass_g"])
+        if total not in {Decimal(f) for f in source["synthetic_batch_factors"]}:
+            return False
+        sums[version] = total
+    expected = {
+        (member, version)
+        for member, offered in slot["members"].items()
+        for version in offered
+    }
+    minimum, maximum = map(Decimal, slot["synthetic_member_mass_bounds_g"])
+    return assigned == expected and all(
+        minimum <= mass <= maximum for mass in meals.values()
+    )
+
+
 class TechnicalEpoch:
     def __init__(self, documents, edition):
         self.documents = documents
@@ -235,70 +367,17 @@ class TechnicalEpoch:
         )
 
     def options_for_slot(self, slot):
-        record = self.scope["slots"].get(slot.day.isoformat())
-        if (
-            record is None
-            or slot.occurrence != 1
-            or slot.position != record["position"]
-            or slot.role.value != record["role"]
-            or set(map(str, slot.member_ids)) != record["members"].keys()
+        if any(
+            slot.member_scopes[m].profile_digest
+            != self.scope["subjects"][str(m)]["profile_digest"]
+            for m in slot.member_ids
         ):
             return ()
-        composed = record["composed"]
-        facts = []
-        offers = {m: {} for m in slot.member_ids}
-        for code in record["courses"]:
-            source = self.recipes[code]
-            version = UUID(source["version"])
-            course = MealCourseKind(source["course"])
-            facts.append(
-                LunchComponentFacts(
-                    version,
-                    course,
-                    source["source_pin"],
-                    Decimal(source["kcal"]),
-                    frozenset(UUID(i) for i in source["foods"]),
-                    source["synthetic_composition_complete"],
-                    frozenset(Decimal(n) for n in source["synthetic_batch_factors"]),
-                    source["nutrition_pin"],
-                    tuple(
-                        CanonicalNutrientAmount(k, None if v is None else Decimal(v))
-                        for k, v in source["nutrients"]
-                    ),
-                )
-            )
-            for member in slot.member_ids:
-                factor = record["members"][str(member)].get(str(version))
-                if factor is not None:
-                    offers[member][version] = (
-                        LunchPortionChoice(
-                            Decimal(factor), Decimal(source["synthetic_mass_g"])
-                        ),
-                    )
-        rule = _rule(composed)
-        return (
-            QualifiedLunchStructure(
-                slot.plan_id,
-                slot.event_id,
-                rule,
-                qualification_reference(_pin(self.material("ROLE_COMPATIBILITY"))),
-                tuple(facts),
-                {m: {} for m in slot.member_ids},
-                {m: {f.course: 1 for f in facts} for m in slot.member_ids},
-                not composed,
-                JointLunchPortions(
-                    offers,
-                    {
-                        m: LunchMassBounds(
-                            *(
-                                Decimal(g)
-                                for g in record["synthetic_member_mass_bounds_g"]
-                            )
-                        )
-                        for m in slot.member_ids
-                    },
-                ),
-            ),
+        return _edition_options(
+            slot,
+            self.scope,
+            self.recipes,
+            qualification_reference(_pin(self.material("ROLE_COMPATIBILITY"))),
         )
 
     def axes_for(self, row, inputs, graph):
@@ -316,8 +395,13 @@ class TechnicalEpoch:
         )
         subject = next((m for m in inputs["members"] if m["member_id"] == member), None)
         grant = self.scope["subjects"][member]
+        profiles = {
+            p["member_id"]: p["member_snapshot_sha256"]
+            for p in graph["methodology_pins"]
+        }
         if (
-            source is None
+            profiles.get(member) != grant["profile_digest"]
+            or source is None
             or subject is None
             or subject["selection_id"] != grant["selection"]
             or subject["methodology_id"] != grant["method"]
@@ -337,7 +421,11 @@ class TechnicalEpoch:
             ),
             None,
         )
-        if not event or event["role"] != slot["role"]:
+        if (
+            not event
+            or event["role"] != slot["role"]
+            or not _portions_covered(event, slot, self.recipes)
+        ):
             return ()
         meal_targets = [
             t

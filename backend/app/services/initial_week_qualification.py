@@ -5,7 +5,6 @@ caller's actual commit. No production provider or mutable permission flag is
 registered by this module.
 """
 
-import hashlib
 import json
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
@@ -112,39 +111,6 @@ def qualification_reference(pin: HistoricalPin) -> str:
     return json.dumps(
         [pin.id, pin.revision, pin.sha256], ensure_ascii=False, separators=(",", ":")
     )
-
-
-def nutrition_fingerprint(profile) -> str:
-    """Bind canonical quantities, unknowns, calculation versions and exact input pins."""
-    values = []
-    for item in profile.per_base_serving:
-        amount = item.amount
-        encoded_amount = None
-        if amount is not None:
-            encoded_amount = format(amount, "f")
-            if "." in encoded_amount:
-                encoded_amount = encoded_amount.rstrip("0").rstrip(".")
-            if amount.is_zero():
-                encoded_amount = "0"
-        values.append([item.code, encoded_amount])
-    content = {
-        "recipe": str(profile.recipe_version_id),
-        "registry": profile.registry_version,
-        "set": profile.nutrient_set_version,
-        "method": profile.recipe_calculation_version,
-        "composition": getattr(profile, "composition_calculation_version", None),
-        "bindings": sorted(
-            (str(pin.recipe_ingredient_id), str(pin.composition_version_id))
-            for pin in getattr(profile, "bindings", ())
-        ),
-        "values": values,
-    }
-    encoded = json.dumps(
-        content, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode()
-    return hashlib.sha256(
-        b"FamilyFoodOS.initial-week.nutrition.v1\0" + encoded
-    ).hexdigest()
 
 
 def current_receipt(

@@ -4,18 +4,29 @@ import json
 import multiprocessing
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import timedelta
+from decimal import Decimal
 from time import monotonic
+from uuid import UUID
 
 import pytest
 from app.db.config import DatabaseConfig
+from app.domain.meal_patterns import MealRole
+from app.domain.meal_plans import MealSourceKind
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
 from app.persistence.sqlalchemy_core.household_composition import (
     create_household_service,
 )
+from app.persistence.sqlalchemy_core.pantry_composition import create_pantry_service
+from app.persistence.sqlalchemy_core.shopping_composition import create_shopping_service
 from app.services.household_contracts import HouseholdPersistenceConflictError
 from app.services.initial_week_qualification import CurrentAdmissionUnavailable
-from app.services.meal_plan_contracts import MealPlanPersistenceConflictError
-from app.tests.initial_week_qualification import TechnicalWeekSource
+from app.services.meal_plan_contracts import (
+    MealPlanPersistenceConflictError,
+    MealPlanPersistenceError,
+)
+from app.services.meal_plans import MealEventDraft
+from app.tests.initial_week_qualification import CHICKEN, TechnicalWeekSource
 from app.tests.persistence.test_initial_week_generation import (
     WEEK,
     _assert_fresh_graph,
@@ -26,7 +37,10 @@ from app.tests.persistence.test_initial_week_generation import (
 from app.tests.persistence.test_initial_week_generation import (
     seed as seed,  # noqa: PLC0414 -- expose the shared pytest fixture
 )
+from app.tests.test_initial_admission_receipt_migration import _data_rows
 from sqlalchemy import event
+
+from scripts.audit_dc4_corpus_readiness_rerun import _meal_plan_service
 
 
 class _LeasedTestSource(TechnicalWeekSource):
@@ -304,5 +318,113 @@ def test_lost_reply_after_durable_commit_retries_the_same_complete_plan(tmp_path
             == observed
             == [(restored.plan.id.hex, receipt.payload_sha256)]
         )
+    finally:
+        retry.dispose()
+
+
+def test_sqlite_commit_failure_after_verified_savepoint_rolls_back_complete_week(
+    tmp_path, seed, monkeypatch
+):
+    db = tmp_path / "commit-failure.sqlite"
+    source = TechnicalWeekSource(seed.archive)
+    with _fresh_db(db, seed) as engine:
+        plans = _meal_plan_service(engine)
+        previous = WEEK - timedelta(days=7)
+        old_plan = plans.create_plan_revision(
+            household_id=seed.household,
+            week_start=previous,
+            member_selection_ids={
+                m: plans.get_current_member_pattern(seed.household, m).selection.id
+                for m in seed.members
+            },
+            events=tuple(
+                MealEventDraft(
+                    previous + timedelta(days=i),
+                    1,
+                    MealRole.LUNCH,
+                    MealSourceKind.COOK_RECIPE,
+                    {m: Decimal(1) for m in seed.members},
+                    UUID(seed.versions[CHICKEN]),
+                )
+                for i in range(7)
+            ),
+        )
+        create_pantry_service(engine).add_stock(
+            seed.household, food_ingredient_id=seed.beef, quantity=Decimal(50), unit="g"
+        )
+        old_list = create_shopping_service(engine).generate(
+            seed.household, old_plan.plan.id
+        )
+        assert old_list.items
+        before = _data_rows(db)
+        issued = {p: p.read_bytes() for p in seed.archive.glob("edition-*.json")}
+        assert issued
+
+        stages = []
+        original_restore = source.restore_qualification
+
+        def observe_historical_read(*args):
+            restored = original_restore(*args)
+            if stages == ["receipt inserted"] and restored is not None:
+                stages.append("stored decision restored")
+            return restored
+
+        monkeypatch.setattr(source, "restore_qualification", observe_historical_read)
+
+        def refuse_durable_commit(action, operation, second, database, trigger):
+            if (
+                action == sqlite3.SQLITE_TRANSACTION
+                and operation == "COMMIT"
+                and stages[-1] == "savepoint released"
+            ):
+                stages.append("outer commit refused")
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        @event.listens_for(engine, "after_cursor_execute")
+        def observe_write(conn, cursor, statement, params, context, many):
+            if statement.startswith("INSERT INTO meal_plan_initial_admission_receipts"):
+                stages.append("receipt inserted")
+            elif statement.startswith("RELEASE SAVEPOINT") and stages == [
+                "receipt inserted",
+                "stored decision restored",
+            ]:
+                # Arm the real SQLite connection only after the actual nested
+                # transaction succeeded; permit rollback and later cleanup.
+                stages.append("savepoint released")
+                conn.connection.driver_connection.set_authorizer(refuse_durable_commit)
+
+        try:
+            with pytest.raises(MealPlanPersistenceError) as failure:
+                _generate(engine, source, seed)
+            assert stages and stages[-1] == "outer commit refused", (
+                stages,
+                failure.value.__cause__,
+            )
+            assert failure.value.__cause__.orig.sqlite_errorcode == sqlite3.SQLITE_AUTH
+        finally:
+            event.remove(engine, "after_cursor_execute", observe_write)
+        assert stages == [
+            "receipt inserted",
+            "stored decision restored",
+            "savepoint released",
+            "outer commit refused",
+        ]
+
+    # A new read-only SQLite connection compares all application rows, including
+    # receipts, every child table, the previous plan/list, Pantry and input facts.
+    assert _plan_ids_and_receipts(db, seed) == []
+    assert _data_rows(db) == before
+    assert all(path.read_bytes() == contents for path, contents in issued.items())
+    retry = create_sqlite_engine(DatabaseConfig(path=db))
+    try:
+        restored = _generate(retry, TechnicalWeekSource(seed.archive), seed)
+        _assert_fresh_graph(restored, seed)
+        receipt = _receipt(
+            retry, TechnicalWeekSource(seed.archive), seed.household, restored.plan.id
+        )
+        assert _plan_ids_and_receipts(db, seed) == [
+            (restored.plan.id.hex, receipt.payload_sha256)
+        ]
     finally:
         retry.dispose()

@@ -14,7 +14,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.db.config import DatabaseConfig
-from app.domain.initial_admission_projection import assignment_rows
+from app.domain.initial_admission_projection import (
+    assignment_rows,
+    member_snapshot_digest,
+)
+from app.domain.initial_admission_receipt import assignment_scope_digest
 from app.domain.meal_patterns import MealRole
 from app.domain.nutrition_targets import calculate_member_reference_target
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
@@ -22,20 +26,25 @@ from app.persistence.sqlalchemy_core.food_ingredient_composition import (
     create_food_catalogue_service,
 )
 from app.persistence.sqlalchemy_core.meal_plan_uow import SqlAlchemyMealPlanReadScope
+from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
+    SqlAlchemyRecipeNutritionV2ReadScope,
+)
 from app.persistence.sqlalchemy_core.reference_methodology_composition import (
     create_reference_methodology_service,
 )
 from app.seed.dc4_a3_russian_step_corrections import (
     seed_dc4_a3_russian_step_corrections,
 )
+from app.services.composite_lunch_selection import _nutrient_units
+from app.services.initial_week_nutrition import nutrition_fingerprint
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
-    nutrition_fingerprint,
 )
 from app.services.meal_plan_contracts import (
     MealPlanIngredientResolutionError,
     MealPlanPersistenceConflictError,
 )
+from app.services.meal_plans import pin_member_reference
 from app.services.reference_methodology import BASELINE_NUTRITION_CONFIG_VERSION
 from app.tests.initial_week_qualification import (
     CHICKEN,
@@ -45,6 +54,7 @@ from app.tests.initial_week_qualification import (
     TechnicalWeekSource,
     issue_grants,
 )
+from sqlalchemy import event as sql_event
 
 from scripts.audit_dc4_corpus_readiness_rerun import (
     _accept_custom_pattern,
@@ -101,6 +111,9 @@ def seed(tmp_path_factory):
             share = pattern.opportunities_for_weekday(1)[0].energy_share
             subjects[str(m.id)] = {
                 "meal_kcal": str(target.reference_energy_kcal * share),
+                "profile_digest": member_snapshot_digest(
+                    pin_member_reference(uuid4(), m, method)
+                ),
                 "selection": str(pattern.selection.id),
                 "method": str(method.id),
             }
@@ -111,11 +124,23 @@ def seed(tmp_path_factory):
         ):
             detail = _pin(catalogue, code)
             version = detail.version
-            profile = nutrition.prepared_canonical_nutrition(version.id)
             with SqlAlchemyMealPlanReadScope(engine) as scope:
                 rows = scope.plans.get_diagnostic_recipe_facts({version.id})[
                     version.id
                 ].ingredients
+            with SqlAlchemyRecipeNutritionV2ReadScope(engine) as nutrition_scope:
+                profile = nutrition.prepared_canonical_nutrition_in_scope(
+                    nutrition_scope, version.id
+                )
+                nutrition_pin = nutrition_fingerprint(
+                    profile,
+                    recipe=detail,
+                    catalogue=nutrition_scope,
+                    ingredient_facts=rows,
+                    units=_nutrient_units(
+                        nutrition_scope.nutrient_registry, profile.registry_version
+                    ),
+                )
             assert rows and not any(r.optional for r in rows)
             foods = {
                 food
@@ -141,7 +166,7 @@ def seed(tmp_path_factory):
                     r.membership_complete for r in rows
                 ),
                 "kcal": str(profile.per_serving_amount("ENERGY_KCAL")),
-                "nutrition_pin": nutrition_fingerprint(profile),
+                "nutrition_pin": nutrition_pin,
                 "nutrients": [
                     [r.code, None if r.amount is None else str(r.amount)]
                     for r in profile.per_base_serving
@@ -453,10 +478,78 @@ def test_source_cannot_resolve_optional_recipe_row(
                 WEEK,
                 original.scope["subjects"],
                 candidates,
-                composed_offset=0 if first_composed else 1,
+                composed_offsets=(0,) if first_composed else (1,),
             )
         with pytest.raises(
             MealPlanIngredientResolutionError, match="Optional ingredient selection"
         ):
             _generate(engine, TechnicalWeekSource(archive), seed)
         _assert_empty_plan_and_shopping(path)
+
+
+def test_failure_between_two_fresh_compositions_rolls_back_then_replays(seed, tmp_path):
+    archive = tmp_path / "two-slot-source"
+    archive.mkdir()
+    with TechnicalWeekSource(seed.archive).hold_current(
+        seed.household, WEEK
+    ) as original:
+        subjects = {str(m): original.scope["subjects"][str(m)] for m in seed.members}
+        issue_grants(
+            archive,
+            seed.household,
+            WEEK,
+            subjects,
+            original.recipes,
+            composed_offsets=(0, 2),
+        )
+    source = TechnicalWeekSource(archive)
+    days = (WEEK.isoformat(), (WEEK + timedelta(days=2)).isoformat())
+
+    def interrupt_second_slot(conn, cursor, statement, params, ctx, many):
+        if not statement.startswith("INSERT INTO meal_plan_event_compositions "):
+            return
+        event_id = ctx.compiled_parameters[0]["event_id"]
+        day = conn.exec_driver_sql(
+            "SELECT local_date FROM meal_plan_events WHERE id=?",
+            (event_id.hex,),
+        ).scalar_one()
+        if day == days[1]:
+            # Same transaction: the first composition, its two components and
+            # all three member assignments have actually reached SQLite.
+            stored = conn.exec_driver_sql(
+                "SELECT e.local_date, count(DISTINCT c.id), count(s.member_id) "
+                "FROM meal_plan_event_compositions h JOIN meal_plan_events e ON e.id=h.event_id "
+                "JOIN meal_plan_event_components c ON c.event_id=h.event_id "
+                "JOIN meal_plan_component_servings s ON s.component_id=c.id GROUP BY e.id"
+            ).all()
+            assert stored == [(days[0], 2, 3)]
+            raise RuntimeError("test failure before second composition insert")
+
+    path = tmp_path / "two-slots.sqlite"
+    with _fresh_db(path, seed) as engine:
+        sql_event.listen(engine, "before_cursor_execute", interrupt_second_slot)
+        try:
+            with pytest.raises(
+                RuntimeError, match="test failure before second composition insert"
+            ):
+                _generate(engine, source, seed)
+        finally:
+            sql_event.remove(engine, "before_cursor_execute", interrupt_second_slot)
+        _assert_empty_plan_and_shopping(path)
+        saved = _generate(engine, source, seed)
+        assert saved.plan.revision_number == 1 and saved.plan.supersedes_plan_id is None
+        rows = assignment_rows(saved)
+        composed = [r for r in rows if r["source_kind"] == "COOK_COMPOSITION"]
+        assert {r["day"] for r in composed} == set(days)
+        assert len(saved.events) == 7 and len(saved.compositions) == 2
+        assert len(composed) == 6 and len(rows) == 16
+        receipt = _receipt(engine, source, seed.household, saved.plan.id)
+        payload = json.loads(receipt.payload_json)
+        (structure,) = [b for b in payload["bases"] if b["axis"] == "STRUCTURE"]
+        assert set(structure["scope"]) == {assignment_scope_digest(r) for r in composed}
+        assert len(payload["bindings"]) == len(rows)
+        assert _generate(engine, source, seed) == saved
+        with SqlAlchemyMealPlanReadScope(
+            engine, initial_admission_archive=source
+        ) as read:
+            assert read.plans.list_history(seed.household, WEEK) == [saved.plan]

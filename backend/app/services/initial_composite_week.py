@@ -15,6 +15,10 @@ from app.domain.composite_lunch_selection import (
 from app.domain.errors import DomainValidationError
 from app.domain.initial_admission_projection import member_snapshot_digest
 from app.domain.initial_admission_receipt import InitialAdmissionReceiptError
+from app.domain.initial_week_schedule import (
+    AcceptedScheduleError,
+    ordered_accepted_slots,
+)
 from app.domain.meal_plans import (
     HouseholdMealEvent,
     MealPlan,
@@ -29,11 +33,11 @@ from app.domain.meal_plans import (
 )
 from app.domain.nutrition_config import calculation_context
 from app.domain.nutrition_targets import calculate_member_reference_target
-from app.domain.planner import AcceptedScheduleError, ordered_accepted_slots
 from app.services.initial_admission_history import (
     HistoricalPin,
     verify_historical_admission,
 )
+from app.services.initial_week_pool import slot_pool_projection, verify_scored_pools
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
     InitialMemberScope,
@@ -194,6 +198,7 @@ class InitialCompositeWeekService:
         validate_initial_options(
             plans, catalogue, self._nutrition, options, cache=cache
         )
+        scored_pool = slot_pool_projection(slot, options)
         selected = select_initial_lunch(
             plan_id=slot.plan_id,
             event_id=slot.event_id,
@@ -207,7 +212,7 @@ class InitialCompositeWeekService:
             raise CurrentAdmissionUnavailable(
                 "Подбор первичного обеда закрыт: " + selected.status.value
             )
-        return selected
+        return selected, scored_pool
 
     def _build(self, scope, catalogue, epoch, household, week, additional):
         if not isinstance(epoch.policy, HistoricalPin) or not isinstance(
@@ -273,6 +278,7 @@ class InitialCompositeWeekService:
         positions = Counter()
         cache = {}
         selected_pins = {}
+        scored_slots = []
         for day, role, occurrence, attending in ordered:
             positions[day] += 1
             position = positions[day]
@@ -292,7 +298,10 @@ class InitialCompositeWeekService:
                 MappingProxyType({m: effective[m] for m in attending}),
                 MappingProxyType({m: member_scopes[m] for m in attending}),
             )
-            selected = self._select_slot(scope.plans, catalogue, epoch, slot, cache)
+            selected, scored_pool = self._select_slot(
+                scope.plans, catalogue, epoch, slot, cache
+            )
+            scored_slots.append(scored_pool)
             selected_pins[day.isoformat(), position] = selected.evidence_pins[0]
             kind = MealSourceKind.COOK_RECIPE
             if selected.proposal is not None:
@@ -366,7 +375,8 @@ class InitialCompositeWeekService:
             "candidates": candidates,
         }
         receipt = current_receipt(detail, inputs, epoch, selected_pins)
-        verify_historical_admission(detail, receipt, self._authority)
+        original = verify_historical_admission(detail, receipt, self._authority)
+        verify_scored_pools(original.content, scored_slots)
         return detail, receipt
 
     def generate(

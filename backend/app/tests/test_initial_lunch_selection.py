@@ -16,6 +16,10 @@ from app.domain.composite_lunch_selection import (
     select_composite_lunch,
     select_initial_lunch,
 )
+from app.domain.initial_week_schedule import (
+    AcceptedScheduleError,
+    ordered_accepted_slots,
+)
 from app.domain.meal_compositions import (
     CourseCardinality,
     DraftMealStructureRule,
@@ -23,11 +27,7 @@ from app.domain.meal_compositions import (
     RequiredCourseCoverage,
 )
 from app.domain.meal_patterns import MealRole
-from app.domain.planner import (
-    AcceptedScheduleError,
-    PlannerFailureCode,
-    ordered_accepted_slots,
-)
+from app.domain.planner import PlannerFailureCode
 from app.tests.test_meal_compositions import _case
 from app.tests.test_planner_ordering_v05 import WEEK_START, selection, uid
 
