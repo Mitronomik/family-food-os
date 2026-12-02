@@ -84,6 +84,7 @@ def test_database_at_0021_upgrades_only_to_household_foundation(tmp_path):
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     assert before <= table_names(database_path)
     with sqlite3.connect(database_path) as connection:

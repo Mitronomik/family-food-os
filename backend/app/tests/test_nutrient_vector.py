@@ -97,7 +97,7 @@ def test_registry_matches_all_approved_definitions(database, bundle):
             (REGISTRY_VERSION,),
         ).fetchone()[0]
         assert json.loads(stored) == bundle
-    assert migrations.expected_migration_ids()[-16:] == [
+    assert migrations.expected_migration_ids()[-17:] == [
         "0030_recipe_source_corpus",
         "0031_meal_pattern_catalogue",
         "0032_meal_plan_serving",
@@ -114,6 +114,7 @@ def test_registry_matches_all_approved_definitions(database, bundle):
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
 
 
@@ -435,6 +436,7 @@ def test_unknown_deployment_profile_aborts_upgrade_without_half_schema(
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
 
 
@@ -478,6 +480,7 @@ def test_mid_backfill_failure_rolls_back_and_resume_is_deterministic(
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     after = snapshot(config)
     assert_snapshot_preserved(before, after)

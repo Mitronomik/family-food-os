@@ -19,7 +19,7 @@ from app.db.migrations import (
 from app.seed.food_recipes import seed_food_recipes
 from app.seed.nutrition_measure_evidence import seed_nutrition_measure_evidence
 
-HEAD = "0046_evidence_registry_v1"
+HEAD = "0047_meal_plan_initial_admission_receipts"
 REBUILD = "synthetic_rebuild"
 
 

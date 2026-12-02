@@ -45,16 +45,18 @@ def _schema(config):
 
 def test_fresh_0044_remains_immutable_after_following_0045(tmp_path):
     config = DatabaseConfig(path=tmp_path / "fresh.sqlite")
-    assert expected_migration_ids()[-4:] == [
+    assert expected_migration_ids()[-5:] == [
         "0043_shopping_engine",
         MIGRATION_ID,
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
-    assert apply_migrations(config)[-3:] == [
+    assert apply_migrations(config)[-4:] == [
         MIGRATION_ID,
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     assert apply_migrations(config) == []
     with sqlite3.connect(config.path) as db:
@@ -209,6 +211,7 @@ def test_real_0043_upgrades_to_0044_without_rewriting_legacy_data(
         MIGRATION_ID,
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     with sqlite3.connect(config.path) as db:
         db.execute("PRAGMA foreign_keys=ON")
@@ -281,4 +284,5 @@ def test_0044_injected_failed_rebuild_restores_schema_and_marker(tmp_path, monke
         MIGRATION_ID,
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]

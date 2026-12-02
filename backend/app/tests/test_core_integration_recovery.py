@@ -56,7 +56,7 @@ def test_real_catalogue_core_recovery(monkeypatch, tmp_path):
     assert unresolved["database_unchanged"] is True
     assert report["shopping_v2"] == "NOT_RUN_SEPARATE_INTEGRATION_STEP"
     assert report["consumer_activation"] == "NO_GO"
-    assert report["migration_head"] == "0046_evidence_registry_v1"
+    assert report["migration_head"] == "0047_meal_plan_initial_admission_receipts"
     rows = [r for part in report["components"] for r in part["ingredients"]]
     assert any(r["code"] == EXCLUDED and r["member_a_intersection"] for r in rows)
     assert not any(r["member_b_intersection"] for r in rows)

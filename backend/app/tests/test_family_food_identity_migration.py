@@ -99,6 +99,7 @@ def test_database_at_0020_is_upgraded_to_family_food_identity(tmp_path):
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     assert read_identity_settings(database_path)["product.name"][0] == "FamilyFoodOS"
     assert (

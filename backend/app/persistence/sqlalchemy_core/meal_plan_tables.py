@@ -11,6 +11,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
     UniqueConstraint,
 )
 
@@ -398,4 +399,20 @@ Index(
     "idx_meal_plan_component_servings_member",
     meal_plan_component_servings_table.c.member_id,
     meal_plan_component_servings_table.c.component_id,
+)
+
+# Initial composite DRAFT only. The migration owns SQLite CHECKs and immutable triggers.
+meal_plan_initial_admission_receipts_table = Table(
+    "meal_plan_initial_admission_receipts",
+    meal_plan_metadata,
+    Column(
+        "plan_id",
+        entity_uuid_type(),
+        ForeignKey("meal_plans.id", ondelete="RESTRICT"),
+        primary_key=True,
+        nullable=False,
+    ),
+    Column("payload_json", Text, nullable=False),
+    Column("payload_sha256", String(64), nullable=False),
+    sqlite_with_rowid=False,
 )

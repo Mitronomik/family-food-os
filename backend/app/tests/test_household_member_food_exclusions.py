@@ -398,7 +398,11 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
     config = DatabaseConfig(path=tmp_path / "upgrade.sqlite")
     modules = list(MIGRATION_MODULES)
     try:
-        MIGRATION_MODULES[:] = modules[:-2]
+        MIGRATION_MODULES[:] = modules[
+            : modules.index(
+                "app.migrations.versions.0045_household_member_food_exclusions"
+            )
+        ]
         apply_migrations(config)
     finally:
         MIGRATION_MODULES[:] = modules
@@ -451,6 +455,7 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
     assert apply_migrations(config) == [
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     assert apply_migrations(config) == []
     with sqlite3.connect(config.path) as db:
@@ -463,6 +468,7 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
             *old_history,
             ("0045_household_member_food_exclusions",),
             ("0046_evidence_registry_v1",),
+            ("0047_meal_plan_initial_admission_receipts",),
         )
         assert (
             db.execute(
@@ -480,9 +486,10 @@ def test_upgrade_0044_to_0045_only_adds_preferences(tmp_path):
             db.execute("SELECT * FROM households").fetchall(),
             db.execute("SELECT * FROM household_members").fetchall(),
         ) == original_rows
-    assert expected_migration_ids()[-2:] == [
+    assert expected_migration_ids()[-3:] == [
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
 
 
@@ -493,7 +500,11 @@ def test_0045_migration_failure_rolls_back_index_and_schema_marker(
     config = DatabaseConfig(path=tmp_path / "migration-injection.sqlite")
     modules = list(MIGRATION_MODULES)
     try:
-        MIGRATION_MODULES[:] = modules[:-2]
+        MIGRATION_MODULES[:] = modules[
+            : modules.index(
+                "app.migrations.versions.0045_household_member_food_exclusions"
+            )
+        ]
         apply_migrations(config)
     finally:
         MIGRATION_MODULES[:] = modules
@@ -540,6 +551,7 @@ def test_0045_migration_failure_rolls_back_index_and_schema_marker(
     assert apply_migrations(config) == [
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
 
 

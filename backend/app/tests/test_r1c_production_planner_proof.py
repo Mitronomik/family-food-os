@@ -270,7 +270,10 @@ def test_r1c_catalogue_metrics_match_durable_receipt(database):
     assert main_rows["USSR82-208"]["current_blockers"]
 
     assert "0043_shopping_engine" in migrations.expected_migration_ids()
-    assert migrations.expected_migration_ids()[-1] == "0046_evidence_registry_v1"
+    assert (
+        migrations.expected_migration_ids()[-1]
+        == "0047_meal_plan_initial_admission_receipts"
+    )
 
 
 def test_r1c_persists_complete_week_and_replays_semantically(database):

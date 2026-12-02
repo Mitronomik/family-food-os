@@ -37,6 +37,7 @@ CandidateRejection = Literal[
     "candidate-missing-required-table",
     "migration-table-missing",
     "migration-table-shape-unexpected",
+    "migration-schema-mismatch",
     "migration-history-empty",
     "migration-history-unreadable",
     "duplicate-migration-id",

@@ -349,11 +349,12 @@ def test_migration_0042_is_registered_and_required_tables_exist(database):
     assert (
         "0042_recipe_prepared_output_nutrition" in migrations.expected_migration_ids()
     )
-    assert migrations.expected_migration_ids()[-4:] == [
+    assert migrations.expected_migration_ids()[-5:] == [
         "0043_shopping_engine",
         "0044_meal_plan_components",
         "0045_household_member_food_exclusions",
         "0046_evidence_registry_v1",
+        "0047_meal_plan_initial_admission_receipts",
     ]
     with sqlite3.connect(database.path) as db:
         tables = {

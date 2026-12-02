@@ -4,6 +4,10 @@ from importlib import import_module
 from app.db.config import DatabaseConfig
 from app.db.connection import session
 
+admission_receipts_migration = import_module(
+    "app.migrations.versions.0047_meal_plan_initial_admission_receipts"
+)
+
 MIGRATION_MODULES = [
     "app.migrations.versions.0001_infrastructure",
     "app.migrations.versions.0002_ingredients",
@@ -53,6 +57,7 @@ MIGRATION_MODULES = [
     "app.migrations.versions.0044_meal_plan_components",
     "app.migrations.versions.0045_household_member_food_exclusions",
     "app.migrations.versions.0046_evidence_registry_v1",
+    admission_receipts_migration.__name__,
 ]
 MIGRATION_TABLE = "schema_migrations"
 
@@ -181,6 +186,12 @@ def apply_migrations(config: DatabaseConfig | None = None) -> list[str]:
     with session(config) as connection:
         _ensure_migration_table(connection)
         existing = applied_migration_ids(connection)
+        if not admission_receipts_migration.schema_matches(
+            connection, applied=admission_receipts_migration.MIGRATION_ID in existing
+        ):
+            raise MigrationRunnerError(
+                "Migration 0047 does not match the stored schema."
+            )
         for module_name in MIGRATION_MODULES:
             migration = import_module(module_name)
             migration_id = migration.MIGRATION_ID

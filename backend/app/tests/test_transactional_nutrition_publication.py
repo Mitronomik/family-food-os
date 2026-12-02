@@ -874,11 +874,12 @@ def test_generic_v1_seed_and_decoder_remain_unchanged(tmp_path):
             value.provenance.source_nutrient_nbr is not None
             for value in vector.values
         )
-        assert migrations.expected_migration_ids()[-4:] == [
+        assert migrations.expected_migration_ids()[-5:] == [
             "0043_shopping_engine",
             "0044_meal_plan_components",
             "0045_household_member_food_exclusions",
             "0046_evidence_registry_v1",
+            "0047_meal_plan_initial_admission_receipts",
         ]
     finally:
         engine.dispose()
