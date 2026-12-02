@@ -33,6 +33,8 @@
 >
 > **Owner decision of 2026-12-02.** The [Composite Meal Planning amendment and contract](composite-meal-planning-contract-2026-12-02.md) inserts component selection, joint Servings, bounded nutrient recovery and a separate realistic diagnostic week after #328 and before PR10-A2/D3. This changes ordering only within this scope. The technical Gate 2 fixture and release gates are preserved. Effective on reviewed merge.
 
+> **Menu-first Data Recovery, 2026-12-02.** After the negative week in #333, start from published ordinary adult menus, qualify one bounded lunch under the [menu-first contract](menu-first-qualification-contract-2026-12-02.md), then demonstrate member portions, Shopping V2, further roles and a distinct seven-day week. Fresh composed persistence requires its own accepted boundary before implementation. Subject, D3 and release gates retain their accepted criteria.
+
 > **Later owner-approved product-first sequencing — 2026-11-30:** [Core Integration Recovery addendum](master-roadmap-addendum-2026-11-30-core-recovery.md) records accepted #319 and the bounded private Registry pilot → core integration recovery → weekly quality baseline before resuming PR10 → PR10-PDF → Gate2. It supersedes only ADR 0033's immediate-return sequencing clause; no gate or release predicate waived, no blanket runtime authorization. Effective on reviewed merge of this amendment.
 
 ## 1. Authority

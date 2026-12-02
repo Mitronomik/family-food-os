@@ -1,3 +1,9 @@
+# 2026-12-02 — Menu-first Data Recovery (#320)
+
+После #333 подтверждён main `1db98ac67b23cb4dd6f4738fd1ff0bc8c7f138c7`. Приёмка E открыта. Новый маршрут исследования зарегистрирован в [#320](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7336822684). [Контракт](../docs/family-food/menu-first-qualification-contract-2026-12-02.md).
+
+---
+
 # 2026-12-02 — Отдельная диагностическая неделя (#320)
 
 [Этап D, #332](https://github.com/Mitronomik/family-food-os/pull/332) слит в `5d3c6fd4ab722fe3dce2200de9a49c51495a72eb`. Два независимых контекста одобрили исправленный отчёт после CI, все 23 проверки прошли. Сверены идентификаторы источников и версии рецептов; новых нутриентных значений в каталог внесено 0. [Отчёт недели](../docs/family-food/composite-week-diagnostic-2026-12-02.md).
