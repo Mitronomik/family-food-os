@@ -1,3 +1,9 @@
+# 2026-12-02 — Проект миграции основания допуска (#320)
+
+База ef9e326dbcd7750c5f72776e0b2494a2268beb10, ветка codex/fresh-admission-receipt-contract. Только docs-only gate для одной неизменяемой записи MealPlan. Отдельно остаются реализация после авторизации и [предметные вопросы для обеда](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7340452484). [Контракт миграции](../docs/family-food/menu-first-admission-receipt-migration-2026-12-02.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7341180819).
+
+---
+
 # 2026-12-02 — Первичная запись составной недели (#320)
 
 База 40939db6a8578e4dd0e7f855c2756e9627cbb41b, ветка codex/menu-first-fresh-boundary. Первичный составной план требует отличимой и атомарной привязки запроса и редакции допуска. Для обычного преемника сохраняется прежний путь. [Вопросы квалификации и российские кандидаты](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7340452484). [Контракт](../docs/family-food/menu-first-fresh-boundary-2026-12-02.md).
