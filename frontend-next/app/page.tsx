@@ -1,7 +1,21 @@
 import Editor from "../features/exclusions/editor";
+import { isHouseholdId } from "../features/pantry/read.mjs";
+import { PantryView } from "../features/pantry/view";
+
 export const dynamic = "force-dynamic";
-export default async function Page({ searchParams }: { searchParams: Promise<{ household?: string }> }) {
-  const { household } = await searchParams;
-  const id = typeof household === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(household) ? household : "";
-  return <Editor key={id} householdId={id}/>;
+
+type PageProps = {
+  searchParams: Promise<{ household?: string | string[]; view?: string | string[] }>;
+};
+
+export async function generateMetadata({ searchParams }: PageProps) {
+  const { view } = await searchParams;
+  return { title: view === "pantry" ? "Дома · FamilyFoodOS" : "Семья · FamilyFoodOS" };
+}
+
+export default async function Page({ searchParams }: PageProps) {
+  const { household, view } = await searchParams;
+  const id = isHouseholdId(household) ? household.toLowerCase() : "";
+  if (view === "pantry") return <PantryView householdId={id} />;
+  return <Editor key={id} householdId={id} />;
 }
