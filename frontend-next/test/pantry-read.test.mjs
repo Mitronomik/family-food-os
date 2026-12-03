@@ -121,7 +121,7 @@ test("unavailable or mismatched catalogue entries never replace or hide valid lo
 
 test("foreign alternatives and embedded identifiers hide only the name until a successful retry", async () => {
   const names = [
-    "Молоко/Milk", "Молоко |Milk", "Milk| Молоко", "Молоко/ Whole milk",
+    "Укроп / DILL", "Смесь специй / MIX", "Молоко/Milk", "Молоко |Milk", "Milk| Молоко", "Молоко/ Whole milk",
     "Молоко 11111111-1111-4111-8111-111111111111", "Молоко (" + FOOD.toUpperCase() + ")",
   ];
   const foods = new Map([[FOOD, product]]);

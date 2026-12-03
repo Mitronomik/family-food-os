@@ -37,11 +37,14 @@ async function getJson(fetchImpl, path, signal) {
   return response.json();
 }
 
-function untranslatedAlternative(part) {
-  if (describeFood({canonical_name: part}).kind === "identified") return false;
-  // A slash also occurs in fractions, Roman grades (I/II) and vitamins (B6/B12).
-  const withoutNotation = part.replace(/\b(?:[IVXLCDM]+|[A-Z][0-9]*)\b/gu, "");
-  return /\p{L}/u.test(withoutNotation);
+function hasUntranslatedAlternative(label) {
+  // A slash between two grade or vitamin designations belongs to one label.
+  const text = label
+    .replace(/\b[IVXLCDM]+(?:\s*\/\s*[IVXLCDM]+)+\b/gu, " ")
+    .replace(/\b[A-Z][0-9]+(?:\s*\/\s*[A-Z][0-9]+)+\b/gu, " ");
+  return text.split(/[|/]/u).some(part =>
+    /\p{L}/u.test(part) && describeFood({ canonical_name: part }).kind !== "identified"
+  );
 }
 
 async function readName(fetchImpl, foodId, signal) {
@@ -51,7 +54,7 @@ async function readName(fetchImpl, foodId, signal) {
         typeof food.is_active !== "boolean" || typeof food.canonical_name !== "string") return null;
     const display = describeFood(food);
     if (display.kind !== "identified" || display.label.includes("_") || UUID_IN_NAME.test(display.label)) return null;
-    if (display.label.split(/[|/]/u).some(untranslatedAlternative)) return null;
+    if (hasUntranslatedAlternative(display.label)) return null;
     return display.label;
   } catch {
     return null;
