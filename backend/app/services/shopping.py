@@ -13,7 +13,7 @@ from enum import Enum
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from app.domain.meal_plans import MealSourceKind
+from app.domain.meal_plans import MealPlanDetail, MealSourceKind
 from app.domain.shopping_calculation import (
     ENGINE_VERSION as LEGACY_ENGINE_VERSION,
 )
@@ -33,6 +33,8 @@ from app.domain.shopping_lists import (
     ShoppingListItem,
     ShoppingUnresolvedObligation,
 )
+from app.services.initial_admission_history import InitialAdmissionHistoryUnavailable
+from app.services.meal_plan_contracts import MealPlanPersistenceError
 from app.services.shopping_contracts import (
     ShoppingNotFoundError,
     ShoppingPersistenceConflictError,
@@ -83,7 +85,26 @@ def _digest(value: object) -> str:
 LEGACY_SCHEMA = "SHOPPING_SOURCE_SNAPSHOT_V1"
 
 
-def _list_visibility(detail: ShoppingListDetail, plan) -> str:
+def _legacy_plan_or_none(
+    scope: ShoppingReadScope, household_id: UUID, plan_id: UUID
+) -> MealPlanDetail | None:
+    """Return None only for a household-scoped diagnostic plan hidden from V1."""
+    try:
+        plan = scope.plans.get_detail(household_id, plan_id)
+    except InitialAdmissionHistoryUnavailable:
+        # The repository validated the initial graph and receipt before asking
+        # for its historical sources. Public Shopping has no access to them.
+        return None
+    except MealPlanPersistenceError as exc:
+        raise ShoppingPersistenceError(
+            "Не удалось проверить сохранённый план питания."
+        ) from exc
+    if plan is None:
+        raise ShoppingNotFoundError("План питания не найден для этой семьи.")
+    return None if plan.compositions else plan
+
+
+def _list_visibility(detail: ShoppingListDetail, *, has_composition: bool) -> str:
     """Strict public read classification, before returning any stored quantity."""
     try:
         payload = json.loads(detail.shopping_list.provenance_json)
@@ -98,7 +119,6 @@ def _list_visibility(detail: ShoppingListDetail, plan) -> str:
             "Сохранённое происхождение списка покупок не подтверждено."
         ) from exc
     engine = detail.shopping_list.engine_version
-    has_composition = bool(plan.compositions)
     if (
         engine == LEGACY_ENGINE_VERSION
         and schema == LEGACY_SCHEMA
@@ -140,10 +160,10 @@ class ShoppingService:
         captured_at: datetime,
     ) -> tuple[ShoppingCalculation, dict]:
         household = scope.households.get_household(household_id)
-        plan = scope.plans.get_detail(household_id, plan_id)
-        if household is None or plan is None:
+        if household is None:
             raise ShoppingNotFoundError("План питания не найден для этой семьи.")
-        if plan.compositions:
+        plan = _legacy_plan_or_none(scope, household_id, plan_id)
+        if plan is None:
             raise ShoppingCalculationError(
                 "Неполная привязка: диагностическая композиция недоступна в публичном Shopping."
             )
@@ -235,6 +255,8 @@ class ShoppingService:
         captured: datetime,
         computed: ShoppingCalculation,
         provenance: dict,
+        *,
+        verify_existing: Callable[[ShoppingListDetail], None] | None = None,
     ) -> ShoppingListDetail:
         """Write one immutable Shopping result within the caller-owned UoW."""
         existing = scope.shopping.get_by_source(
@@ -248,6 +270,8 @@ class ShoppingService:
                 raise ShoppingPersistenceConflictError(
                     "Повторный Shopping snapshot отличается при тех же входных данных."
                 )
+            if verify_existing is not None:
+                verify_existing(existing)
             return existing
         previous = scope.shopping.get_latest_for_plan(household_id, plan_id)
         detail_id = self._id()
@@ -322,12 +346,10 @@ class ShoppingService:
             detail = scope.shopping.get_detail(household_id, list_id)
             if detail is None:
                 raise ShoppingNotFoundError("Список покупок не найден.")
-            plan = scope.plans.get_detail(
-                household_id, detail.shopping_list.meal_plan_id
+            plan = _legacy_plan_or_none(
+                scope, household_id, detail.shopping_list.meal_plan_id
             )
-            if plan is None:
-                raise ShoppingNotFoundError("Список покупок не найден.")
-            if _list_visibility(detail, plan) != "legacy":
+            if _list_visibility(detail, has_composition=plan is None) != "legacy":
                 raise ShoppingNotFoundError("Список покупок не найден.")
             return detail
 
@@ -335,25 +357,27 @@ class ShoppingService:
         self, household_id: UUID, plan_id: UUID
     ) -> list[ShoppingListDetail]:
         with self._read() as scope:
-            plan = scope.plans.get_detail(household_id, plan_id)
-            if plan is None:
-                raise ShoppingNotFoundError("План питания не найден.")
+            plan = _legacy_plan_or_none(scope, household_id, plan_id)
             history = scope.shopping.list_history(household_id, plan_id)
-            return [row for row in history if _list_visibility(row, plan) == "legacy"]
+            return [
+                row
+                for row in history
+                if _list_visibility(row, has_composition=plan is None) == "legacy"
+            ]
 
     def get_current(self, household_id: UUID, plan_id: UUID) -> ShoppingCurrent:
         captured = self._clock()
         with self._read() as scope:
-            plan = scope.plans.get_detail(household_id, plan_id)
+            plan = _legacy_plan_or_none(scope, household_id, plan_id)
             if plan is None:
-                raise ShoppingNotFoundError("План питания не найден.")
-            if plan.compositions:
                 raise ShoppingCalculationError(
                     "Диагностический Shopping не предоставляется публично."
                 )
             history = scope.shopping.list_history(household_id, plan_id)
             visible = [
-                row for row in history if _list_visibility(row, plan) == "legacy"
+                row
+                for row in history
+                if _list_visibility(row, has_composition=False) == "legacy"
             ]
             latest = visible[-1] if visible else None
             if latest is None:
@@ -373,7 +397,7 @@ class ShoppingService:
                 household_id, plan_id, calculated.source_fingerprint
             )
             if matching is not None:
-                if _list_visibility(matching, plan) != "legacy":
+                if _list_visibility(matching, has_composition=False) != "legacy":
                     raise ShoppingPersistenceError("Несовместимый текущий список.")
                 stored = matching.shopping_list
                 matches = (

@@ -44,6 +44,34 @@ from app.services.meal_plan_contracts import (
 )
 
 
+def read_scoped_member_exclusions(
+    members: SqlAlchemyHouseholdMemberRepository,
+    *,
+    household_id: UUID,
+    member_ids: frozenset[UUID],
+) -> dict[UUID, frozenset[UUID]]:
+    """Read the scoped snapshot on the connection that will revalidate it."""
+    try:
+        return {
+            member_id: members.list_excluded_food_ids(household_id, member_id)
+            for member_id in sorted(member_ids, key=lambda member: member.hex)
+        }
+    except HouseholdPersistenceConflictError as exc:
+        raise MealPlanPersistenceConflictError(
+            "Missing pinned Household member."
+        ) from exc
+    except (ValueError, TypeError) as exc:
+        raise MealPlanIngredientResolutionError(
+            "Cannot decode persisted member or food exclusion identity."
+        ) from exc
+    except DBAPIError as exc:
+        if isinstance(exc, OperationalError) and is_sqlite_concurrency_conflict(exc):
+            raise MealPlanPersistenceConflictError(
+                "Concurrent writer blocked the member exclusion snapshot."
+            ) from exc
+        raise MealPlanPersistenceError("MealPlan exclusion read failed.") from exc
+
+
 class SqlAlchemyMealPlanUnitOfWork:
     def __init__(
         self, engine: Engine, *, enable_internal_composition_writes: bool = False
@@ -101,28 +129,9 @@ class SqlAlchemyMealPlanUnitOfWork:
     def read_member_exclusions(
         self, *, household_id: UUID, member_ids: frozenset[UUID]
     ) -> dict[UUID, frozenset[UUID]]:
-        """Read the scoped snapshot on the connection that will revalidate it."""
-        try:
-            return {
-                member_id: self.members.list_excluded_food_ids(household_id, member_id)
-                for member_id in sorted(member_ids, key=lambda member: member.hex)
-            }
-        except HouseholdPersistenceConflictError as exc:
-            raise MealPlanPersistenceConflictError(
-                "Missing pinned Household member."
-            ) from exc
-        except (ValueError, TypeError) as exc:
-            raise MealPlanIngredientResolutionError(
-                "Cannot decode persisted member or food exclusion identity."
-            ) from exc
-        except DBAPIError as exc:
-            if isinstance(exc, OperationalError) and is_sqlite_concurrency_conflict(
-                exc
-            ):
-                raise MealPlanPersistenceConflictError(
-                    "Concurrent writer blocked the member exclusion snapshot."
-                ) from exc
-            raise MealPlanPersistenceError("MealPlan exclusion read failed.") from exc
+        return read_scoped_member_exclusions(
+            self.members, household_id=household_id, member_ids=member_ids
+        )
 
     def guard_member_exclusions(
         self,

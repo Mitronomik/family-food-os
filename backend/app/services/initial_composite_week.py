@@ -1,7 +1,9 @@
 """Generate one internal DRAFT from current Household schedules and qualified lunch options."""
 
+import json
 from collections import Counter
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal, localcontext
@@ -14,7 +16,10 @@ from app.domain.composite_lunch_selection import (
 )
 from app.domain.errors import DomainValidationError
 from app.domain.initial_admission_projection import member_snapshot_digest
-from app.domain.initial_admission_receipt import InitialAdmissionReceiptError
+from app.domain.initial_admission_receipt import (
+    InitialAdmissionReceiptError,
+    read_initial_receipt,
+)
 from app.domain.initial_week_schedule import (
     AcceptedScheduleError,
     ordered_accepted_slots,
@@ -35,6 +40,8 @@ from app.domain.nutrition_config import calculation_context
 from app.domain.nutrition_targets import calculate_member_reference_target
 from app.services.initial_admission_history import (
     HistoricalPin,
+    InitialAdmissionHistoryInvalid,
+    InitialAdmissionHistoryUnavailable,
     verify_historical_admission,
 )
 from app.services.initial_week_pool import slot_pool_projection, verify_scored_pools
@@ -378,6 +385,69 @@ class InitialCompositeWeekService:
         original = verify_historical_admission(detail, receipt, self._authority)
         verify_scored_pools(original.content, scored_slots)
         return detail, receipt
+
+    @contextmanager
+    def hold_current_shopping_admission(self, scope, plan: MealPlanDetail):
+        """Recheck a fresh plan in the Shopping reservation and hold its source through commit."""
+        catalogue = getattr(scope, "admission_catalogue", None)
+        if (
+            not callable(getattr(self._authority, "hold_current", None))
+            or catalogue is None
+        ):
+            raise CurrentAdmissionUnavailable(
+                "Текущий источник или транзакционный каталог для покупки недоступен."
+            )
+        household, week = plan.plan.household_id, plan.plan.week_start
+        with hold_current_admission(self._authority, household, week) as epoch:
+            stored = scope.plans.get_initial_admission_receipt(household, plan.plan.id)
+            if stored is None:
+                raise CurrentAdmissionUnavailable(
+                    "Отсутствует основание первичной недели."
+                )
+            # The repository authenticates the archive. Bind that receipt to the
+            # exact persisted graph which Shopping will use for demand.
+            try:
+                bound = read_initial_receipt(
+                    plan, stored.payload_json, stored.payload_sha256
+                )
+            except InitialAdmissionReceiptError as exc:
+                raise InitialAdmissionHistoryInvalid(
+                    "Основание не соответствует назначениям первичной недели."
+                ) from exc
+            if bound != stored:
+                raise InitialAdmissionHistoryInvalid(
+                    "Дайджесты основания первичной недели расходятся."
+                )
+            inputs = json.loads(stored.payload_json)["inputs"]
+            additional = {
+                UUID(row["member_id"]): frozenset(
+                    UUID(item) for item in row["additional"]
+                )
+                for row in inputs["members"]
+            }
+            try:
+                _, rebuilt = self._build(
+                    scope, catalogue, epoch, household, week, additional
+                )
+            except CurrentAdmissionUnavailable:
+                raise
+            except (
+                AcceptedScheduleError,
+                DomainValidationError,
+                InitialAdmissionReceiptError,
+                InitialAdmissionHistoryInvalid,
+                InitialAdmissionHistoryUnavailable,
+                MealPlanPersistenceConflictError,
+                ReferenceMethodologyUnsupportedError,
+            ) as exc:
+                raise CurrentAdmissionUnavailable(
+                    "Текущее основание назначений первичной недели не подтверждено."
+                ) from exc
+            if rebuilt != stored:
+                raise CurrentAdmissionUnavailable(
+                    "Изменились условия допуска или назначения первичной недели."
+                )
+            yield
 
     def generate(
         self, *, household_id: UUID, week_start: date, additional_exclusions=None
