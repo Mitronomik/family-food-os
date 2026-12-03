@@ -38,6 +38,7 @@ from app.domain.meal_plans import (
 )
 from app.domain.nutrition_config import calculation_context
 from app.domain.nutrition_targets import calculate_member_reference_target
+from app.services.culinary_lunch import SelectedRole, culinary_evidence_for_options
 from app.services.initial_admission_history import (
     HistoricalPin,
     InitialAdmissionHistoryInvalid,
@@ -206,6 +207,19 @@ class InitialCompositeWeekService:
             plans, catalogue, self._nutrition, options, cache=cache
         )
         scored_pool = slot_pool_projection(slot, options)
+        try:
+            culinary_evidence = culinary_evidence_for_options(epoch, slot, options)
+        except (
+            AttributeError,
+            KeyError,
+            TypeError,
+            ValueError,
+            RecursionError,
+            OSError,
+        ) as exc:
+            raise CurrentAdmissionUnavailable(
+                "Не подтверждены редакция кулинарного правила, участник или форма блюда."
+            ) from exc
         selected = select_initial_lunch(
             plan_id=slot.plan_id,
             event_id=slot.event_id,
@@ -219,7 +233,12 @@ class InitialCompositeWeekService:
             raise CurrentAdmissionUnavailable(
                 "Подбор первичного обеда закрыт: " + selected.status.value
             )
-        return selected, scored_pool
+        reference = selected.evidence_pins[0]
+        return (
+            selected,
+            scored_pool,
+            SelectedRole(reference, culinary_evidence.get(reference)),
+        )
 
     def _build(self, scope, catalogue, epoch, household, week, additional):
         if not isinstance(epoch.policy, HistoricalPin) or not isinstance(
@@ -305,11 +324,11 @@ class InitialCompositeWeekService:
                 MappingProxyType({m: effective[m] for m in attending}),
                 MappingProxyType({m: member_scopes[m] for m in attending}),
             )
-            selected, scored_pool = self._select_slot(
+            selected, scored_pool, selected_role = self._select_slot(
                 scope.plans, catalogue, epoch, slot, cache
             )
             scored_slots.append(scored_pool)
-            selected_pins[day.isoformat(), position] = selected.evidence_pins[0]
+            selected_pins[day.isoformat(), position] = selected_role
             kind = MealSourceKind.COOK_RECIPE
             if selected.proposal is not None:
                 kind = MealSourceKind.COOK_COMPOSITION

@@ -10,6 +10,41 @@ from app.domain.initial_admission_projection import assignment_rows, semantic_pr
 from app.domain.meal_plans import MealPlanDetail, MealPlanStatus
 
 
+@dataclass(frozen=True)
+class HistoricalPin:
+    id: str
+    revision: str
+    sha256: str
+
+    def reference(self) -> str:
+        return json.dumps(
+            [self.id, self.revision, self.sha256],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+
+@dataclass(frozen=True)
+class HistoricalMaterial:
+    id: str
+    revision: str
+    content: bytes
+
+    def pin(self) -> HistoricalPin:
+        return HistoricalPin(
+            self.id, self.revision, hashlib.sha256(self.content).hexdigest()
+        )
+
+    def matches(self, pin: HistoricalPin) -> bool:
+        return (
+            self.id == pin.id
+            and self.revision == pin.revision
+            and isinstance(self.content, bytes)
+            and bool(self.content)
+            and hashlib.sha256(self.content).hexdigest() == pin.sha256
+        )
+
+
 class InitialAdmissionReceiptError(ValueError):
     """The stored receipt is malformed, ambiguous or does not bind this plan."""
 

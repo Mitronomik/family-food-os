@@ -5,7 +5,6 @@ caller's actual commit. No production provider or mutable permission flag is
 registered by this module.
 """
 
-import json
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from copy import deepcopy
@@ -23,7 +22,9 @@ from app.domain.initial_admission_receipt import (
 )
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MealPlanDetail
+from app.services.culinary_lunch import PITTA_LUNCH
 from app.services.initial_admission_history import (
+    HistoricalMaterial,
     HistoricalPin,
     InitialAdmissionArchive,
 )
@@ -80,6 +81,22 @@ class InitialWeekEpoch(Protocol):
         ...
 
 
+class CulinaryLunchEpoch(InitialWeekEpoch, Protocol):
+    """Additional capabilities only for epochs offering the bounded CMP-02 structure."""
+
+    def current_culinary_evidence(
+        self, slot: InitialWeekSlot, option: QualifiedLunchStructure
+    ) -> HistoricalMaterial | None:
+        """Resolve the approved class edition and its utilization rights under the commit lease."""
+        ...
+
+    def current_culinary_attestation(
+        self, slot: InitialWeekSlot, pin: HistoricalPin
+    ) -> HistoricalMaterial | None:
+        """Read an independently issued, current role/form or population finding for this use."""
+        ...
+
+
 class InitialWeekAuthority(InitialAdmissionArchive, Protocol):
     def hold_current(
         self, household_id: UUID, week_start: date
@@ -108,9 +125,7 @@ def hold_current_admission(authority, household_id, week_start):
 
 def qualification_reference(pin: HistoricalPin) -> str:
     """The selector's opaque pin names an exact decision even if two editions have identical bytes."""
-    return json.dumps(
-        [pin.id, pin.revision, pin.sha256], ensure_ascii=False, separators=(",", ":")
-    )
+    return pin.reference()
 
 
 def current_receipt(
@@ -151,12 +166,18 @@ def current_receipt(
                     "Источник вернул неподтверждённое решение."
                 )
             pin = grant.decision
-            if grant.axis == "ROLE_COMPATIBILITY" and selected_pins[
-                assignment["day"], assignment["event_position"]
-            ] != qualification_reference(pin):
+            if pin.id == PITTA_LUNCH.code and grant.axis != "ROLE_COMPATIBILITY":
                 raise CurrentAdmissionUnavailable(
-                    "Основание совместимости отличается от выбранного варианта."
+                    "Кулинарное решение неприменимо к этой проверке."
                 )
+            if grant.axis == "ROLE_COMPATIBILITY":
+                selected = selected_pins[
+                    assignment["day"], assignment["event_position"]
+                ]
+                if not selected.matches(pin, grant.evidence):
+                    raise CurrentAdmissionUnavailable(
+                        "Основание совместимости отличается от выбранного варианта."
+                    )
             key = (pin.id, pin.revision)
             material = {
                 **asdict(pin),
