@@ -8,7 +8,7 @@ and archive must independently supply these same decision and evidence pins.
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from app.domain.initial_admission_projection import member_snapshot_digest
 from app.domain.initial_admission_receipt import (
@@ -136,56 +136,100 @@ def _version(bundle, version, course, source):
     return _fact_pin(row, version)
 
 
-def culinary_evidence_for_options(epoch, slot, options):
-    """Check all options the authority declares qualified before ranking them."""
+def _track_fact(known, pin):
+    key = pin.id, pin.revision
+    if known.setdefault(key, pin.sha256) != pin.sha256:
+        raise ValueError("Conflicting editions of an independent finding")
+
+
+def _available_components(option, allowed):
+    components = tuple(c for c in option.components if c.recipe_version_id in allowed)
+    if {c.course for c in components} != set(_READY_FORMS):
+        return None
+    if components == option.components:
+        return option
+
+    def restrict(offers):
+        return {
+            member: {v: value for v, value in choices.items() if v in allowed}
+            for member, choices in offers.items()
+        }
+
+    joint = option.joint_portions
+    return replace(
+        option,
+        components=components,
+        fixed_factors_by_member=restrict(option.fixed_factors_by_member),
+        joint_portions=replace(
+            joint, choices_by_member=restrict(joint.choices_by_member)
+        )
+        if joint
+        else None,
+    )
+
+
+def _is_current(slot, fact, attest, known):
+    _track_fact(known, fact)
+    material = attest(slot, fact)
+    return isinstance(material, HistoricalMaterial) and material.matches(fact)
+
+
+def qualify_culinary_options(epoch, slot, options):
+    """Assess the whole pinned pool and rank only options supported for this use."""
     verified = {}
+    eligible = []
+    known = {}
     for option in options:
         if not isinstance(option.rule, DraftMealStructureRule):
-            raise ValueError("Missing versioned lunch structure")
+            raise TypeError("Missing versioned lunch structure")
         if option.rule.code != PITTA_LUNCH.code:
+            eligible.append(option)
             continue
-        resolve = getattr(epoch, "current_culinary_evidence", None)
         if (
             option.rule != PITTA_LUNCH
             or option.standalone
             or slot.role is not MealRole.LUNCH
-            or not callable(resolve)
         ):
-            raise ValueError("Нет применимого основания структуры обеда.")
+            continue
+        resolve = getattr(epoch, "current_culinary_evidence", None)
+        attest = getattr(epoch, "current_culinary_attestation", None)
+        if not callable(resolve) or not callable(attest):
+            continue
         evidence = resolve(slot, option)
         if not isinstance(evidence, HistoricalMaterial) or not isinstance(
             evidence.content, bytes
         ):
-            raise ValueError("Missing current membership evidence")
+            continue
         pin = evidence.pin()
         _require_pin(asdict(pin))
-        decision = culinary_decision(evidence)
-        if decision.pin().reference() != option.qualification_pin:
-            raise ValueError("Owner decision or evidence edition differs")
+        if culinary_decision(evidence).pin().reference() != option.qualification_pin:
+            continue
         bundle = _bundle(evidence)
-        facts = {
-            _member(bundle, str(member), slot.member_scopes[member].profile_digest)
-            for member in slot.member_ids
-        }
-        for component in option.components:
-            facts.add(
-                _version(
-                    bundle,
-                    str(component.recipe_version_id),
-                    component.course,
-                    component.source_pin,
+
+        try:
+            recipients = [
+                _member(bundle, str(m), slot.member_scopes[m].profile_digest)
+                for m in slot.member_ids
+            ]
+        except (KeyError, ValueError):
+            continue
+        if not all(_is_current(slot, fact, attest, known) for fact in recipients):
+            continue
+        allowed = set()
+        for part in option.components:
+            try:
+                fact = _version(
+                    bundle, str(part.recipe_version_id), part.course, part.source_pin
                 )
-            )
-        # Current source resolves each fact under the same authorization/rights
-        # lease as the owner decision. Historical reads use the original bytes.
-        for fact in facts:
-            material = epoch.current_culinary_attestation(slot, fact)
-            if not isinstance(material, HistoricalMaterial) or not material.matches(
-                fact
-            ):
-                raise ValueError("Independent culinary attestation expired or changed")
-        verified[option.qualification_pin] = pin
-    return verified
+            except (KeyError, ValueError):
+                continue
+            if _is_current(slot, fact, attest, known):
+                allowed.add(part.recipe_version_id)
+        narrowed = _available_components(option, allowed)
+        if narrowed is not None:
+            eligible.append(narrowed)
+            verified[option.qualification_pin] = pin
+    return tuple(eligible), verified
 
 
 def verify_archived_lunches(detail, rows, role_grants, candidates):
@@ -219,6 +263,7 @@ def verify_archived_lunches(detail, rows, role_grants, candidates):
             if location in lunches and rulings.setdefault(location, grant) != grant:
                 raise ValueError("Conflicting decisions for the same lunch")
 
+    known = {}
     for location, comp in lunches.items():
         grant = rulings[location]
         if comp.rule != PITTA_LUNCH or grant.decision != culinary_decision(
@@ -230,17 +275,36 @@ def verify_archived_lunches(detail, rows, role_grants, candidates):
         pools = [s for s in slots if (s["day"], s["position"]) == location]
         if len(pools) != 1 or pools[0]["role"] != MealRole.LUNCH:
             raise ValueError("Ambiguous historical lunch pool")
-        options = [
-            o for o in pools[0]["options"] if o["qualification_pin"] == reference
-        ]
-        if len(options) != 1:
-            raise ValueError("Missing or ambiguous culinary option")
-        offered = {c["recipe_version_id"]: c for c in options[0]["components"]}
-        for part in comp.components:
-            version = str(part.recipe_version_id)
-            if offered[version]["course"] != part.course:
-                raise ValueError("Archived course differs from selected version")
-            _version(bundle, version, part.course, offered[version]["source_pin"])
+        pool = pools[0]
+        if pool["members"] != sorted({str(s.member_id) for s in comp.servings}):
+            raise ValueError("Archived recipients differ")
+        for field in ("options", "culinary_scored_options"):
+            if field in pool:
+                _verify_archived_option(comp, reference, pool[field], bundle, known)
+        if "options" not in pool:
+            raise ValueError("Missing original lunch pool")
         for serving in comp.servings:
             member = str(serving.member_id)
-            _member(bundle, member, profiles[member])
+            _track_fact(known, _member(bundle, member, profiles[member]))
+
+
+def _verify_archived_option(comp, reference, options, bundle, known):
+    matched = [o for o in options if o["qualification_pin"] == reference]
+    if len(matched) != 1:
+        raise ValueError("Missing or ambiguous culinary option")
+    option = matched[0]
+    if option["standalone"] is not False or json.dumps(
+        option["rule"], sort_keys=True
+    ) != json.dumps(asdict(PITTA_LUNCH), sort_keys=True):
+        raise ValueError("Archived structure differs")
+    offered = {c["recipe_version_id"]: c for c in option["components"]}
+    if len(offered) != len(option["components"]):
+        raise ValueError("Duplicate archived recipe version")
+    for part in comp.components:
+        version = str(part.recipe_version_id)
+        if offered[version]["course"] != part.course:
+            raise ValueError("Archived course differs from selected version")
+        _track_fact(
+            known,
+            _version(bundle, version, part.course, offered[version]["source_pin"]),
+        )

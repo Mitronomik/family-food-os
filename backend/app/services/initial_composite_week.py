@@ -38,7 +38,7 @@ from app.domain.meal_plans import (
 )
 from app.domain.nutrition_config import calculation_context
 from app.domain.nutrition_targets import calculate_member_reference_target
-from app.services.culinary_lunch import SelectedRole, culinary_evidence_for_options
+from app.services.culinary_lunch import SelectedRole, qualify_culinary_options
 from app.services.initial_admission_history import (
     HistoricalPin,
     InitialAdmissionHistoryInvalid,
@@ -208,7 +208,7 @@ class InitialCompositeWeekService:
         )
         scored_pool = slot_pool_projection(slot, options)
         try:
-            culinary_evidence = culinary_evidence_for_options(epoch, slot, options)
+            eligible, culinary_evidence = qualify_culinary_options(epoch, slot, options)
         except (
             AttributeError,
             KeyError,
@@ -220,15 +220,26 @@ class InitialCompositeWeekService:
             raise CurrentAdmissionUnavailable(
                 "Не подтверждены редакция кулинарного правила, участник или форма блюда."
             ) from exc
-        selected = select_initial_lunch(
-            plan_id=slot.plan_id,
-            event_id=slot.event_id,
-            role=slot.role,
-            member_ids=slot.member_ids,
-            targets_kcal=slot.targets_kcal,
-            options=options,
-            exclusions_by_member=slot.exclusions_by_member,
-        )
+
+        def rank(pool):
+            return select_initial_lunch(
+                plan_id=slot.plan_id,
+                event_id=slot.event_id,
+                role=slot.role,
+                member_ids=slot.member_ids,
+                targets_kcal=slot.targets_kcal,
+                options=pool,
+                exclusions_by_member=slot.exclusions_by_member,
+            )
+
+        selected = rank(eligible)
+        # Bind a fallback which changes the winning assignment to the source's
+        # independently archived candidate edition. An irrelevant withdrawn offer
+        # need not invalidate an identical, still-qualified Shopping result.
+        if eligible != options and selected != rank(options):
+            scored_pool["culinary_scored_options"] = slot_pool_projection(
+                slot, eligible
+            )["options"]
         if selected.status is not LunchSelectionStatus.PROPOSED:
             raise CurrentAdmissionUnavailable(
                 "Подбор первичного обеда закрыт: " + selected.status.value

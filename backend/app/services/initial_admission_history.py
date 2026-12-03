@@ -8,12 +8,8 @@ from uuid import UUID
 
 from app.domain.initial_admission_projection import assignment_rows, semantic_projection
 from app.domain.initial_admission_receipt import (
-    HistoricalMaterial as HistoricalMaterial,
-)
-from app.domain.initial_admission_receipt import (
-    HistoricalPin as HistoricalPin,
-)
-from app.domain.initial_admission_receipt import (
+    HistoricalMaterial,
+    HistoricalPin,
     InitialAdmissionReceipt,
     assignment_scope_digest,
 )

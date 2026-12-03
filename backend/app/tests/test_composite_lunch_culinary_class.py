@@ -145,7 +145,11 @@ def _evaluate(slot, option, bundle, *, edition="1", revoked=False):
             for subject, row in group.items():
                 if row.get("basis") == asdict(pin):
                     facts = {k: v for k, v in row.items() if k != "basis"}
-                    if revoked and facts.get("course") == "SIDE":
+                    if revoked and (
+                        subject == revoked
+                        or revoked is True
+                        and facts.get("course") == "SIDE"
+                    ):
                         return None
                     raw = json.dumps(
                         [PITTA_LUNCH.code, 1, subject, facts],
@@ -185,6 +189,21 @@ def test_two_salad_versions_share_one_class_with_independent_portions_and_exclus
         assert expected.matches(decision.pin(), evidence.pin())
         seen.append(expected)
     assert seen[0] == seen[1]
+    excluded = option.components[1]
+    alternate, *_ = _evaluate(
+        replace(
+            slot,
+            exclusions_by_member={
+                m: excluded.present_food_ids for m in slot.member_ids
+            },
+        ),
+        option,
+        bundle,
+        revoked=str(excluded.recipe_version_id),
+    )
+    assert {part.recipe_version_id for part in alternate.proposal.components} == {
+        option.components[i].recipe_version_id for i in (0, 2)
+    }
 
 
 @pytest.mark.parametrize(
@@ -204,6 +223,13 @@ def test_two_salad_versions_share_one_class_with_independent_portions_and_exclus
 )
 def test_asserted_class_does_not_authorize_unproved_assignments(case, defect):
     _, slot, option, bundle = case
+    # Make the questioned version the only permitted side for these participants.
+    slot = replace(
+        slot,
+        exclusions_by_member={
+            m: option.components[2].present_food_ids for m in slot.member_ids
+        },
+    )
     side = str(option.components[1].recipe_version_id)
     row = bundle["versions"][side]
     if defect == "form":
@@ -235,7 +261,10 @@ def test_asserted_class_does_not_authorize_unproved_assignments(case, defect):
         _evaluate(slot, option, bundle, revoked=defect == "withdrawn")
 
 
-def test_receipt_replay_and_original_archive_after_live_withdrawal(case):
+@pytest.mark.parametrize(
+    "damage", ["source", "rule", "coverage", "standalone", "members", "duplicate"]
+)
+def test_receipt_replay_and_original_archive_after_live_withdrawal(case, damage):
     detail, slot, option, bundle = case
     selected, pool, expected, decision, evidence = _evaluate(slot, option, bundle)
     composed = materialize_composition(
@@ -302,7 +331,19 @@ def test_receipt_replay_and_original_archive_after_live_withdrawal(case):
         (SimpleNamespace(decision=decision, evidence=evidence), basis["scope"])
     ]
     verify_archived_lunches(detail, rows, archived_grants, recorded)
-    pool["options"][0]["components"][0]["source_pin"] = "0" * 64
+    archived_option = pool["options"][0]
+    if damage == "source":
+        archived_option["components"][0]["source_pin"] = "0" * 64
+    elif damage == "rule":
+        archived_option["rule"]["version"] = 2
+    elif damage == "coverage":
+        archived_option["rule"]["coverage"] = "EVENT"
+    elif damage == "standalone":
+        archived_option["standalone"] = True
+    elif damage == "members":
+        pool["members"].pop()
+    else:
+        archived_option["components"].append(archived_option["components"][0])
     with pytest.raises(ValueError):
         verify_archived_lunches(
             detail,
@@ -312,3 +353,27 @@ def test_receipt_replay_and_original_archive_after_live_withdrawal(case):
                 recorded, content=json.dumps({"initial_slot_pools_v1": [pool]}).encode()
             ),
         )
+
+
+def test_conflicting_independent_facts_cannot_share_one_id_and_revision(case):
+    _, slot, option, bundle = case
+    first, second, *_ = bundle["versions"].values()
+    second["basis"]["id"] = first["basis"]["id"]
+    with pytest.raises(CurrentAdmissionUnavailable):
+        _evaluate(slot, option, bundle)
+
+
+def test_changed_winner_pins_the_filtered_offers_as_well_as_the_full_pool(case):
+    _, slot, option, bundle = case
+    original, _, *_ = _evaluate(slot, option, bundle)
+    winner = next(
+        c.recipe_version_id
+        for c in original.proposal.components
+        if c.course == MealCourseKind.SIDE
+    )
+    selected, projection, *_ = _evaluate(slot, option, bundle, revoked=str(winner))
+    assert winner not in {
+        part.recipe_version_id for part in selected.proposal.components
+    }
+    assert len(projection["options"][0]["components"]) == 3
+    assert len(projection["culinary_scored_options"][0]["components"]) == 2

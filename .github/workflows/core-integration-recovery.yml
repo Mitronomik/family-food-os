@@ -8,6 +8,12 @@ on:
       - 'backend/app/services/composite_lunch_selection.py'
       - 'backend/app/persistence/sqlalchemy_core/composite_lunch_read.py'
       - 'backend/app/tests/test_composite_lunch*.py'
+      - 'backend/app/services/culinary_lunch.py'
+      - 'backend/app/services/initial_composite_week.py'
+      - 'backend/app/services/initial_week_qualification.py'
+      - 'backend/app/services/initial_admission_history.py'
+      - 'backend/app/domain/initial_admission_receipt.py'
+      - 'backend/app/tests/persistence/test_initial_week_culinary.py'
       - 'backend/app/tests/test_composite_week_diagnostic.py'
       - 'backend/app/tests/test_real_shopping_v2.py'
       - 'backend/app/tests/test_real_shopping_v2_history.py'
@@ -67,6 +73,8 @@ jobs:
           name: composite-lunch-assessment
           path: ${{ runner.temp }}/composite-lunch/test_real_lunch_preserves_the_0/composite-lunch.json
           if-no-files-found: error
+      - name: Current and historical culinary lunch admission in SQLite
+        run: python -m pytest -q backend/app/tests/persistence/test_initial_week_culinary.py
       - name: Separate seven-day composite diagnostic
         run: |
           python -m pytest -q --tb=short --basetemp="${{ runner.temp }}/composite-week" backend/app/tests/test_composite_week_diagnostic.py
