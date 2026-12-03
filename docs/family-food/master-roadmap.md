@@ -29,7 +29,9 @@
 > execution scope and preservation of D2/D3. Historical PR10 text below remains
 > useful context but does not silently override that later accepted amendment.
 
-> **Owner-approved limited sequencing exception — 2026-11-26:** [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md) permitted one early internal target PWA shell + member exclusions slice, delivered by #311. No further early frontend work.
+> **Owner-approved limited sequencing exception — 2026-11-26:** [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md) permitted one early internal target PWA shell + member exclusions slice, delivered by #311.
+>
+> **Owner decision of 2026-12-03.** After the reviewed [early Pantry contract](early-pantry-read-contract-2026-12-03.md) merges, one additional PR13 slice may run before adult-lunch qualification and Gate 2. The existing local PWA may display recorded Pantry lots for a synthetic household in «Дома». Independent data qualification continues in parallel. All other consumer work follows the normal sequence.
 >
 > **Owner decision of 2026-12-02.** The [Composite Meal Planning amendment and contract](composite-meal-planning-contract-2026-12-02.md) inserts component selection, joint Servings, bounded nutrient recovery and a separate realistic diagnostic week after #328 and before PR10-A2/D3. This changes ordering only within this scope. The technical Gate 2 fixture and release gates are preserved. Effective on reviewed merge.
 
@@ -881,7 +883,7 @@ PR14.
 
 ### GATE 2 — MVP0 Backend
 
-The complete backend vertical slice remains mandatory before further consumer-PWA implementation beyond the single internal [ADR 0033 exception](../decisions/0033-early-consumer-exclusions-ui-development.md):
+The complete backend vertical slice remains mandatory before further consumer-PWA implementation beyond the two bounded internal slices in [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md):
 
 ```text
 Household
@@ -937,9 +939,9 @@ real-family testing. That distinct **mandatory release gate** is described in
 ### PR11 — Consumer PWA Shell
 
 **Goal:** establish the mobile-first installable consumer shell after the
-MVP0 backend gate is real, except for the bounded early shell/editor in
-[ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md).
-That exception does not complete PR11.
+MVP0 backend gate is real. Before Gate 2, the early shell/editor and the
+read-only Pantry view follow [ADR 0033](../decisions/0033-early-consumer-exclusions-ui-development.md).
+Full PR11 acceptance follows the backend gate.
 
 **Capabilities:** app routing/navigation, loading/error/empty/offline-aware
 states, API integration boundary, accessibility baseline and the primary
@@ -1368,7 +1370,7 @@ Parallel agents may work only inside the current authorized milestone/gate or
 on explicitly bounded research, QA, fixture/data preparation and supporting
 work that does not implement a future product milestone. Parallel capacity is
 not authorization to skip sequence: Planner implementation waits for PR8,
-Consumer PWA for Gate 2/PR11 (except the single ADR 0033 slice), Retail for its later program and AI remains
+Consumer PWA for Gate 2/PR11 (except the two bounded local slices in ADR 0033), Retail for its later program and AI remains
 optional and later.
 
 A documentation/governance PR such as PR2-DOCS may occur between milestones to
