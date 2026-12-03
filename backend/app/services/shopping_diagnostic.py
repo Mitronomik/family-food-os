@@ -36,6 +36,13 @@ from app.services.shopping_contracts import (
 )
 
 
+def _unique_provenance_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate V2 provenance field.")
+    return fields
+
+
 class DiagnosticCompositionShoppingService(ShoppingService):
     """Explicit internal-only capability. No public dependency ever constructs it."""
 
@@ -177,7 +184,10 @@ class DiagnosticCompositionShoppingService(ShoppingService):
     def _validate_saved(household_id, plan, detail, *, current=None) -> None:
         if plan is not None and plan.compositions:
             try:
-                source = json.loads(detail.shopping_list.provenance_json)
+                source = json.loads(
+                    detail.shopping_list.provenance_json,
+                    object_pairs_hook=_unique_provenance_fields,
+                )
             except (TypeError, ValueError) as exc:
                 raise ShoppingPersistenceError(
                     "Повреждён diagnostic provenance."

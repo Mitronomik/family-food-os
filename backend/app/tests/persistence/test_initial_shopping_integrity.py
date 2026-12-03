@@ -4,6 +4,7 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, time
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -23,7 +24,16 @@ from app.tests.persistence.test_initial_week_generation import (
 from app.tests.test_initial_admission_receipt_migration import _data_rows
 
 
-@pytest.mark.parametrize("damage", ["extra_item", "missing_item", "changed_provenance"])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "extra_item",
+        "missing_item",
+        "extra_root_claim",
+        "extra_calculation_claim",
+        "duplicate_key",
+    ],
+)
 def test_current_replay_checks_persisted_list_integrity(seed, tmp_path, damage):
     path = tmp_path / "replay.sqlite"
     home = seed.household
@@ -35,6 +45,14 @@ def test_current_replay_checks_persisted_list_integrity(seed, tmp_path, damage):
         )
         original = service.generate_diagnostic(home, plan.plan.id)
         list_id = original.shopping_list.id
+        archived = create_initial_week_shopping_service(
+            engine,
+            SimpleNamespace(
+                restore_snapshot=source.restore_snapshot,
+                restore_qualification=source.restore_qualification,
+            ),
+        )
+        assert archived.get_diagnostic_detail(home, list_id) == original
         clean = _data_rows(path)
         assert service.generate_diagnostic(home, plan.plan.id) == original
         assert _data_rows(path) == clean
@@ -72,16 +90,19 @@ def test_current_replay_checks_persisted_list_integrity(seed, tmp_path, damage):
                 # Neither header fingerprint covers an additional top-level claim.
                 db.execute("DROP TRIGGER trg_shopping_lists_update_immutable")
                 body = json.loads(original.shopping_list.provenance_json)
-                body["unverified_claim"] = True
+                if damage == "extra_root_claim":
+                    body["unverified_claim"] = True
+                elif damage == "extra_calculation_claim":
+                    body["calculation"]["unverified_claim"] = True
+                encoded = json.dumps(
+                    body, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                )
+                if damage == "duplicate_key":
+                    encoded = '{"schema":"unverified",' + encoded[1:]
                 changed = db.execute(
                     "UPDATE shopping_lists SET provenance_json = ? WHERE id = ?",
                     (
-                        json.dumps(
-                            body,
-                            ensure_ascii=False,
-                            sort_keys=True,
-                            separators=(",", ":"),
-                        ),
+                        encoded,
                         list_id.hex,
                     ),
                 )
@@ -90,9 +111,8 @@ def test_current_replay_checks_persisted_list_integrity(seed, tmp_path, damage):
         engine.dispose()
         damaged = _data_rows(path)
         assert damaged != clean
-        if damage != "changed_provenance":
-            with pytest.raises(ShoppingPersistenceError):
-                service.get_diagnostic_detail(home, list_id)
+        with pytest.raises(ShoppingPersistenceError):
+            archived.get_diagnostic_detail(home, list_id)
         with pytest.raises(ShoppingPersistenceError):
             service.generate_diagnostic(home, plan.plan.id)
         assert _data_rows(path) == damaged
