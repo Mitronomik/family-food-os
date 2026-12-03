@@ -6,6 +6,8 @@ Owner approved 2026-11-26 (Option B). Normative only after independent review
 and merge of this governance changeset. Baseline: `main@e7cd319d238a4a759ed6a594623079123f255fbf`,
 with PR #309 merged. This is a sequencing exception, not a gate pass.
 
+The amendment below records the additional bounded exception approved on 2026-12-03.
+
 ## Context
 
 The non-medical member exclusion product decision and persistence contract
@@ -78,6 +80,10 @@ after Gate 2 may remaining PR11/PR12 and subsequent consumer milestones
 resume under their normal authorizations. Early shell/editor evidence may be
 reused but does not by itself satisfy PR11 or PR12. The original milestone
 order otherwise remains unchanged.
+
+## Amendment of 2026-12-03 — local read-only Pantry
+
+The [owner decision](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7370450169) extends the original exception by one PR13 slice. After the reviewed [Pantry contract](../family-food/early-pantry-read-contract-2026-12-03.md) merges, the existing target PWA may display recorded Pantry lots for a selected synthetic household through the existing GET endpoints on loopback. This supersedes the restriction on further early consumer work only for that view. Independent data qualification continues in parallel. Full PR13, E, D3, Weekly PDF, Gates 2–4 and release acceptance retain their prerequisites.
 
 References: [Master Roadmap](../family-food/master-roadmap.md),
 [Migration Plan](../family-food/migration-plan.md),
