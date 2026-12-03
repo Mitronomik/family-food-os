@@ -443,6 +443,9 @@ def test_already_selected_fallback_survives_withdrawal_of_third_side(case):
     with pytest.raises(CurrentAdmissionUnavailable):
         verify_scored_pools(archive, [current])
     verify_scored_pools(archive, [current], same_saved_receipt=True)
+    narrower_archive = json.dumps({"initial_slot_pools_v1": [current]}).encode()
+    with pytest.raises(CurrentAdmissionUnavailable):
+        verify_scored_pools(narrower_archive, [initial], same_saved_receipt=True)
     current["options"][0]["components"][0]["source_pin"] = "0" * 64
     with pytest.raises(CurrentAdmissionUnavailable):
         verify_scored_pools(archive, [current], same_saved_receipt=True)
