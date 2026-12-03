@@ -8,6 +8,7 @@ from enum import Enum
 from uuid import UUID
 
 from app.domain.composite_lunch_selection import QualifiedLunchStructure
+from app.services.culinary_lunch import PITTA_LUNCH
 from app.services.initial_week_qualification import CurrentAdmissionUnavailable
 
 
@@ -85,13 +86,66 @@ def _unique_pairs(pairs):
     return result
 
 
-def verify_scored_pools(candidate_bytes, scored_slots):
+def _same_or_narrower_offer(old, current):
+    if old["rule"]["code"] != PITTA_LUNCH.code:
+        return json.dumps(old, sort_keys=True) == json.dumps(current, sort_keys=True)
+    remaining = {c["recipe_version_id"] for c in current["components"]}
+
+    def restrict(offers):
+        return {
+            member: {v: value for v, value in choices.items() if v in remaining}
+            for member, choices in offers.items()
+        }
+
+    projected = {
+        **old,
+        "components": [
+            c for c in old["components"] if c["recipe_version_id"] in remaining
+        ],
+        "fixed_factors_by_member": restrict(old["fixed_factors_by_member"]),
+    }
+    joint = old["joint_portions"]
+    if joint is not None:
+        projected["joint_portions"] = {
+            **joint,
+            "choices_by_member": restrict(joint["choices_by_member"]),
+        }
+    return json.dumps(projected, sort_keys=True) == json.dumps(current, sort_keys=True)
+
+
+def _check_saved_filters(old, current):
+    field = "culinary_scored_options"
+    if field not in old and field not in current:
+        return
+    if not any(o["rule"]["code"] == PITTA_LUNCH.code for o in old["options"]):
+        raise ValueError("Unexpected filter for a legacy pool")
+    before = iter(old.get(field, old["options"]))
+    for offer in current.get(field, current["options"]):
+        if not any(_same_or_narrower_offer(item, offer) for item in before):
+            raise ValueError("Rechecked offers broaden or reorder the saved domain")
+
+
+def verify_scored_pools(candidate_bytes, scored_slots, *, same_saved_receipt=False):
     """The source owner's immutable original must independently contain the complete finite pools."""
     try:
         original = json.loads(
             candidate_bytes.decode("utf-8"), object_pairs_hook=_unique_pairs
         )
         declared = original["initial_slot_pools_v1"]
+        # Both full offer lists must still match. Only after independently
+        # reconstructing the *same* saved receipt and its original qualifications
+        # may unrelated withdrawals narrow a fallback pool without invalidating use.
+        if same_saved_receipt:
+            for old, current in zip(declared, scored_slots, strict=True):
+                _check_saved_filters(old, current)
+            declared = [
+                {k: v for k, v in slot.items() if k != "culinary_scored_options"}
+                for slot in declared
+            ]
+            scored_slots = [
+                {k: v for k, v in slot.items() if k != "culinary_scored_options"}
+                for slot in scored_slots
+            ]
         # JSON encoding distinguishes true from 1, which Python container equality does not.
         expected = json.dumps(
             declared, sort_keys=True, separators=(",", ":"), allow_nan=False

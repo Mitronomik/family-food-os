@@ -1,6 +1,5 @@
 """Replay the source pins of one historical initial MealPlan admission."""
 
-import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date
@@ -9,10 +8,13 @@ from uuid import UUID
 
 from app.domain.initial_admission_projection import assignment_rows, semantic_projection
 from app.domain.initial_admission_receipt import (
+    HistoricalMaterial,
+    HistoricalPin,
     InitialAdmissionReceipt,
     assignment_scope_digest,
 )
 from app.domain.meal_plans import MealPlanDetail
+from app.services.culinary_lunch import PITTA_LUNCH, verify_archived_lunches
 from app.services.meal_plan_contracts import MealPlanPersistenceError
 
 
@@ -22,29 +24,6 @@ class InitialAdmissionHistoryUnavailable(MealPlanPersistenceError):
 
 class InitialAdmissionHistoryInvalid(MealPlanPersistenceError):
     """Available historical material contradicts this specific plan or receipt."""
-
-
-@dataclass(frozen=True)
-class HistoricalPin:
-    id: str
-    revision: str
-    sha256: str
-
-
-@dataclass(frozen=True)
-class HistoricalMaterial:
-    id: str
-    revision: str
-    content: bytes
-
-    def matches(self, pin: HistoricalPin) -> bool:
-        return (
-            self.id == pin.id
-            and self.revision == pin.revision
-            and isinstance(self.content, bytes)
-            and bool(self.content)
-            and hashlib.sha256(self.content).hexdigest() == pin.sha256
-        )
 
 
 @dataclass(frozen=True)
@@ -171,6 +150,7 @@ def verify_historical_admission(
 
     rows = assignment_rows(detail)
     assignments = {assignment_scope_digest(row) for row in rows}
+    role_grants = []
     for basis in payload["bases"]:
         decision = HistoricalPin(basis["id"], basis["revision"], basis["sha256"])
         try:
@@ -194,6 +174,7 @@ def verify_historical_admission(
         if (
             not isinstance(grant, HistoricalQualification)
             or grant.axis != basis["axis"]
+            or (decision.id == PITTA_LUNCH.code and grant.axis != "ROLE_COMPATIBILITY")
             or grant.input_digest != context.input_digest
             or grant.result_digest != context.result_digest
             or not isinstance(grant.decision, HistoricalMaterial)
@@ -207,4 +188,19 @@ def verify_historical_admission(
             raise InitialAdmissionHistoryInvalid(
                 "Архивное решение не подтверждает основание назначения."
             )
+        if grant.axis == "ROLE_COMPATIBILITY":
+            role_grants.append((grant, basis["scope"]))
+    try:
+        verify_archived_lunches(detail, rows, role_grants, snapshots["candidates"])
+    except (
+        AttributeError,
+        IndexError,
+        KeyError,
+        TypeError,
+        ValueError,
+        RecursionError,
+    ) as exc:
+        raise InitialAdmissionHistoryInvalid(
+            "Архив не подтверждает состав кулинарного класса для назначенного обеда."
+        ) from exc
     return snapshots["candidates"]

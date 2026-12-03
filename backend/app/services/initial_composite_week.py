@@ -38,6 +38,7 @@ from app.domain.meal_plans import (
 )
 from app.domain.nutrition_config import calculation_context
 from app.domain.nutrition_targets import calculate_member_reference_target
+from app.services.culinary_lunch import SelectedRole, qualify_culinary_options
 from app.services.initial_admission_history import (
     HistoricalPin,
     InitialAdmissionHistoryInvalid,
@@ -206,22 +207,69 @@ class InitialCompositeWeekService:
             plans, catalogue, self._nutrition, options, cache=cache
         )
         scored_pool = slot_pool_projection(slot, options)
-        selected = select_initial_lunch(
-            plan_id=slot.plan_id,
-            event_id=slot.event_id,
-            role=slot.role,
-            member_ids=slot.member_ids,
-            targets_kcal=slot.targets_kcal,
-            options=options,
-            exclusions_by_member=slot.exclusions_by_member,
+        try:
+            eligible, culinary_evidence = qualify_culinary_options(epoch, slot, options)
+        except (
+            AttributeError,
+            KeyError,
+            TypeError,
+            ValueError,
+            RecursionError,
+            OSError,
+        ) as exc:
+            raise CurrentAdmissionUnavailable(
+                "Не подтверждены редакция кулинарного правила, участник или форма блюда."
+            ) from exc
+
+        def rank(pool, open_evidence=()):
+            return select_initial_lunch(
+                plan_id=slot.plan_id,
+                event_id=slot.event_id,
+                role=slot.role,
+                member_ids=slot.member_ids,
+                targets_kcal=slot.targets_kcal,
+                options=pool,
+                open_evidence=open_evidence,
+                exclusions_by_member=slot.exclusions_by_member,
+            )
+
+        narrowed = eligible != options
+        selected = rank(
+            eligible, ("CULINARY_EVIDENCE_UNAVAILABLE",) if narrowed else ()
         )
+        # Bind a fallback which changes the winning assignment to the source's
+        # independently archived candidate edition. An irrelevant withdrawn offer
+        # need not invalidate an identical, still-qualified Shopping result.
+        if (
+            narrowed
+            and selected.status is LunchSelectionStatus.PROPOSED
+            and selected != rank(options)
+        ):
+            scored_pool["culinary_scored_options"] = slot_pool_projection(
+                slot, eligible
+            )["options"]
         if selected.status is not LunchSelectionStatus.PROPOSED:
             raise CurrentAdmissionUnavailable(
                 "Подбор первичного обеда закрыт: " + selected.status.value
             )
-        return selected, scored_pool
+        reference = selected.evidence_pins[0]
+        return (
+            selected,
+            scored_pool,
+            SelectedRole(reference, culinary_evidence.get(reference)),
+        )
 
-    def _build(self, scope, catalogue, epoch, household, week, additional):
+    def _build(
+        self,
+        scope,
+        catalogue,
+        epoch,
+        household,
+        week,
+        additional,
+        *,
+        saved_receipt=None,
+    ):
         if not isinstance(epoch.policy, HistoricalPin) or not isinstance(
             epoch.candidates, HistoricalPin
         ):
@@ -305,11 +353,11 @@ class InitialCompositeWeekService:
                 MappingProxyType({m: effective[m] for m in attending}),
                 MappingProxyType({m: member_scopes[m] for m in attending}),
             )
-            selected, scored_pool = self._select_slot(
+            selected, scored_pool, selected_role = self._select_slot(
                 scope.plans, catalogue, epoch, slot, cache
             )
             scored_slots.append(scored_pool)
-            selected_pins[day.isoformat(), position] = selected.evidence_pins[0]
+            selected_pins[day.isoformat(), position] = selected_role
             kind = MealSourceKind.COOK_RECIPE
             if selected.proposal is not None:
                 kind = MealSourceKind.COOK_COMPOSITION
@@ -383,7 +431,9 @@ class InitialCompositeWeekService:
         }
         receipt = current_receipt(detail, inputs, epoch, selected_pins)
         original = verify_historical_admission(detail, receipt, self._authority)
-        verify_scored_pools(original.content, scored_slots)
+        verify_scored_pools(
+            original.content, scored_slots, same_saved_receipt=receipt == saved_receipt
+        )
         return detail, receipt
 
     @contextmanager
@@ -427,7 +477,13 @@ class InitialCompositeWeekService:
             }
             try:
                 _, rebuilt = self._build(
-                    scope, catalogue, epoch, household, week, additional
+                    scope,
+                    catalogue,
+                    epoch,
+                    household,
+                    week,
+                    additional,
+                    saved_receipt=stored,
                 )
             except CurrentAdmissionUnavailable:
                 raise
@@ -490,14 +546,24 @@ class InitialCompositeWeekService:
             hold_current_admission(self._authority, household_id, week_start) as epoch,
         ):
             existing = scope.plans.get_current(household_id, week_start)
-            with self._catalogue() as catalogue:
-                detail, receipt = self._build(
-                    scope, catalogue, epoch, household_id, week_start, additional
-                )
-            if existing is not None:
-                old = scope.plans.get_initial_admission_receipt(
+            old = (
+                scope.plans.get_initial_admission_receipt(
                     household_id, existing.plan.id
                 )
+                if existing is not None
+                else None
+            )
+            with self._catalogue() as catalogue:
+                detail, receipt = self._build(
+                    scope,
+                    catalogue,
+                    epoch,
+                    household_id,
+                    week_start,
+                    additional,
+                    saved_receipt=old,
+                )
+            if existing is not None:
                 if old != receipt:
                     raise MealPlanPersistenceConflictError(
                         "Эта неделя уже занята другой операцией."
