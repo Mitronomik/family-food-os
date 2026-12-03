@@ -119,8 +119,30 @@ test("unavailable or mismatched catalogue entries never replace or hide valid lo
   }
 });
 
-test("Russian catalogue names retain Roman categories and vitamin designations", async () => {
-  for (const name of ["Курица II категории, сырая", "Витамин B12"]) {
+test("foreign alternatives and embedded identifiers hide only the name until a successful retry", async () => {
+  const names = [
+    "Молоко/Milk", "Молоко |Milk", "Milk| Молоко", "Молоко/ Whole milk",
+    "Молоко 11111111-1111-4111-8111-111111111111", "Молоко (" + FOOD.toUpperCase() + ")",
+  ];
+  const foods = new Map([[FOOD, product]]);
+  const {fetchImpl} = fixture(A, [lot], foods);
+  const original = await readPantry(A, fetchImpl);
+  const expected = {kind: "ready", items: [{...original.items[0], name: null}]};
+  const observed = [];
+  for (const canonical_name of names) {
+    foods.set(FOOD, {...product, canonical_name});
+    observed.push(await readPantry(A, fetchImpl));
+  }
+  assert.deepEqual(observed, names.map(() => expected));
+  foods.set(FOOD, product);
+  assert.deepEqual(await readPantry(A, fetchImpl), original);
+});
+
+test("Russian catalogue names retain Roman categories, vitamin designations and fractions", async () => {
+  for (const name of [
+    "Курица II категории, сырая", "Витамин B12", "Молоко 3/4", "Сыр 1 / 2",
+    "Витамины B6/B12", "Курица категорий I/II", "Молоко 3,2 г/100 мл", "Лук/порей",
+  ]) {
     const foods = new Map([[FOOD, {...product, canonical_name: name}]]);
     const result = await readPantry(A, fixture(A, [lot], foods).fetchImpl);
     assert.equal(result.items[0].name, name);

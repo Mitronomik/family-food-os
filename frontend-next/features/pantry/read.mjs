@@ -2,6 +2,7 @@ import { describeFood } from "../exclusions/model.mjs";
 
 const API = "http://127.0.0.1:8000/api";
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_IN_NAME = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 const QUANTITY = /^(0|[1-9][0-9]{0,11})\.[0-9]{3}$/;
 const UNITS = new Set(["g", "ml", "pcs"]);
 const LOCATIONS = new Set(["PANTRY", "FRIDGE", "FREEZER"]);
@@ -36,17 +37,21 @@ async function getJson(fetchImpl, path, signal) {
   return response.json();
 }
 
+function untranslatedAlternative(part) {
+  if (describeFood({canonical_name: part}).kind === "identified") return false;
+  // A slash also occurs in fractions, Roman grades (I/II) and vitamins (B6/B12).
+  const withoutNotation = part.replace(/\b(?:[IVXLCDM]+|[A-Z][0-9]*)\b/gu, "");
+  return /\p{L}/u.test(withoutNotation);
+}
+
 async function readName(fetchImpl, foodId, signal) {
   try {
     const food = await getJson(fetchImpl, "/food-ingredients/" + foodId, signal);
     if (!isUuidV4(food?.id) || food.id.toLowerCase() !== foodId ||
         typeof food.is_active !== "boolean" || typeof food.canonical_name !== "string") return null;
     const display = describeFood(food);
-    if (display.kind !== "identified" || display.label.includes("_")) return null;
-    // Check an explicitly supplied alternative name too, without treating
-    // notation inside a Russian label (e.g. «Витамин B12») as a translation.
-    const labels = display.label.split(/\s+[|/]\s+/u);
-    if (labels.some(canonical_name => describeFood({canonical_name}).kind !== "identified")) return null;
+    if (display.kind !== "identified" || display.label.includes("_") || UUID_IN_NAME.test(display.label)) return null;
+    if (display.label.split(/[|/]/u).some(untranslatedAlternative)) return null;
     return display.label;
   } catch {
     return null;
