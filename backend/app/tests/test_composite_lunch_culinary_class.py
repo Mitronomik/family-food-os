@@ -26,6 +26,7 @@ from app.services.culinary_lunch import (
     verify_archived_lunches,
 )
 from app.services.initial_composite_week import InitialCompositeWeekService
+from app.services.initial_week_pool import verify_scored_pools
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
     CurrentDecision,
@@ -147,6 +148,8 @@ def _evaluate(slot, option, bundle, *, edition="1", revoked=False):
                     facts = {k: v for k, v in row.items() if k != "basis"}
                     if revoked and (
                         subject == revoked
+                        or isinstance(revoked, frozenset)
+                        and subject in revoked
                         or revoked is True
                         and facts.get("course") == "SIDE"
                     ):
@@ -257,7 +260,8 @@ def test_asserted_class_does_not_authorize_unproved_assignments(case, defect):
         option = replace(option, rule=replace(option.rule, version=2))
     elif defect == "coverage":
         option = replace(option, rule=replace(option.rule, coverage="EVENT"))
-    with pytest.raises(CurrentAdmissionUnavailable):
+    reason = "INFEASIBLE" if defect == "missing_side" else "MISSING_EVIDENCE"
+    with pytest.raises(CurrentAdmissionUnavailable, match=reason):
         _evaluate(slot, option, bundle, revoked=defect == "withdrawn")
 
 
@@ -377,3 +381,68 @@ def test_changed_winner_pins_the_filtered_offers_as_well_as_the_full_pool(case):
     }
     assert len(projection["options"][0]["components"]) == 3
     assert len(projection["culinary_scored_options"][0]["components"]) == 2
+
+
+def test_already_selected_fallback_survives_withdrawal_of_third_side(case):
+    _, slot, option, bundle = case
+    template = option.components[-1]
+    third = replace(template, recipe_version_id=uuid4(), source_pin="9" * 64)
+    key = str(third.recipe_version_id)
+    row = {
+        "recipe_source": third.source_pin,
+        "course": "SIDE",
+        "form": "FRESH_LETTUCE_TOMATO_CUCUMBER_RED_PEPPER_SALAD",
+    }
+    raw = json.dumps(
+        [PITTA_LUNCH.code, 1, key, row], sort_keys=True, separators=(",", ":")
+    ).encode()
+    bundle["versions"][key] = {
+        **row,
+        "basis": asdict(HistoricalMaterial("test-fact-" + key, "1", raw).pin()),
+    }
+    joint = option.joint_portions
+    updated = {
+        m: {
+            v: (
+                choices[
+                    template.recipe_version_id if v == third.recipe_version_id else v
+                ][-1],
+            )
+            for v in (*choices, third.recipe_version_id)
+        }
+        for m, choices in joint.choices_by_member.items()
+    }
+    option = replace(
+        option,
+        components=(*option.components, third),
+        joint_portions=replace(joint, choices_by_member=updated),
+    )
+
+    def selected_side(selection):
+        return next(
+            str(c.recipe_version_id)
+            for c in selection.proposal.components
+            if c.course == MealCourseKind.SIDE
+        )
+
+    first, *_ = _evaluate(slot, option, bundle)
+    first_id = selected_side(first)
+    fallback, initial, *_ = _evaluate(slot, option, bundle, revoked=first_id)
+    spare = next(
+        str(c.recipe_version_id)
+        for c in option.components
+        if c.course == MealCourseKind.SIDE
+        and str(c.recipe_version_id) not in {first_id, selected_side(fallback)}
+    )
+    later, current, *_ = _evaluate(
+        slot, option, bundle, revoked=frozenset({first_id, spare})
+    )
+    assert fallback == later
+    archive = json.dumps({"initial_slot_pools_v1": [initial]}).encode()
+    verify_scored_pools(archive, [initial])
+    with pytest.raises(CurrentAdmissionUnavailable):
+        verify_scored_pools(archive, [current])
+    verify_scored_pools(archive, [current], same_saved_receipt=True)
+    current["options"][0]["components"][0]["source_pin"] = "0" * 64
+    with pytest.raises(CurrentAdmissionUnavailable):
+        verify_scored_pools(archive, [current], same_saved_receipt=True)

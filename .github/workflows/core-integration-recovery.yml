@@ -11,6 +11,7 @@ on:
       - 'backend/app/services/culinary_lunch.py'
       - 'backend/app/services/initial_composite_week.py'
       - 'backend/app/services/initial_week_qualification.py'
+      - 'backend/app/services/initial_week_pool.py'
       - 'backend/app/services/initial_admission_history.py'
       - 'backend/app/domain/initial_admission_receipt.py'
       - 'backend/app/tests/persistence/test_initial_week_culinary.py'

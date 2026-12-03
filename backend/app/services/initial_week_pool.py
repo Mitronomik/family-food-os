@@ -8,6 +8,7 @@ from enum import Enum
 from uuid import UUID
 
 from app.domain.composite_lunch_selection import QualifiedLunchStructure
+from app.services.culinary_lunch import PITTA_LUNCH
 from app.services.initial_week_qualification import CurrentAdmissionUnavailable
 
 
@@ -85,13 +86,31 @@ def _unique_pairs(pairs):
     return result
 
 
-def verify_scored_pools(candidate_bytes, scored_slots):
+def _original_offers(slot):
+    if "culinary_scored_options" in slot and any(
+        o["rule"]["code"] == PITTA_LUNCH.code for o in slot["options"]
+    ):
+        return {
+            key: value
+            for key, value in slot.items()
+            if key != "culinary_scored_options"
+        }
+    return slot
+
+
+def verify_scored_pools(candidate_bytes, scored_slots, *, same_saved_receipt=False):
     """The source owner's immutable original must independently contain the complete finite pools."""
     try:
         original = json.loads(
             candidate_bytes.decode("utf-8"), object_pairs_hook=_unique_pairs
         )
         declared = original["initial_slot_pools_v1"]
+        # Both full offer lists must still match. Only after independently
+        # reconstructing the *same* saved receipt and its original qualifications
+        # may unrelated withdrawals narrow a fallback pool without invalidating use.
+        if same_saved_receipt:
+            declared = [_original_offers(slot) for slot in declared]
+            scored_slots = [_original_offers(slot) for slot in scored_slots]
         # JSON encoding distinguishes true from 1, which Python container equality does not.
         expected = json.dumps(
             declared, sort_keys=True, separators=(",", ":"), allow_nan=False
