@@ -771,6 +771,18 @@ def validate_v2_provenance(payload: dict, calculation: ShoppingCalculation) -> N
             "calculation": {k: meta[k] for k in base_meta_keys},
             **{k: payload[k] for k in source_keys},
         }
+        result_fields = (
+            "component_contributions",
+            "event_demands",
+            "items",
+            "unresolved",
+            "warnings",
+            "allocations",
+        )
+        if set(payload) != set(sources).union(result_fields) or set(meta) != set(
+            base_meta_keys
+        ).union(expected_meta, {"config_fingerprint"}):
+            raise ValueError("Unexpected fields in V2 provenance")
         if _fingerprint(sources) != calculation.source_fingerprint:
             raise ValueError("V2 source fingerprint")
         if (
@@ -1188,12 +1200,7 @@ def validate_v2_provenance(payload: dict, calculation: ShoppingCalculation) -> N
             _fingerprint(
                 {
                     "source_fingerprint": calculation.source_fingerprint,
-                    "component_contributions": payload["component_contributions"],
-                    "event_demands": payload["event_demands"],
-                    "items": payload["items"],
-                    "unresolved": payload["unresolved"],
-                    "warnings": payload["warnings"],
-                    "allocations": payload["allocations"],
+                    **{key: payload[key] for key in result_fields},
                 }
             )
             != calculation.content_fingerprint

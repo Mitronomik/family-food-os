@@ -5,9 +5,10 @@ Existing v1a APIs remain legacy-only; provenance and quantities never leak.
 """
 
 import json
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.domain.meal_plans import MealPlanStatus, MealSourceKind
 from app.domain.shopping_calculation import (
@@ -26,17 +27,41 @@ from app.domain.shopping_composition_calculation import (
     validate_v2_provenance,
 )
 from app.domain.shopping_lists import ShoppingListDetail
-from app.services.shopping import ShoppingService
+from app.services.initial_composite_week import InitialCompositeWeekService
+from app.services.initial_week_qualification import CurrentAdmissionUnavailable
+from app.services.shopping import ShoppingService, _json
 from app.services.shopping_contracts import (
     ShoppingNotFoundError,
     ShoppingPersistenceError,
 )
 
 
+def _unique_provenance_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate V2 provenance field.")
+    return fields
+
+
 class DiagnosticCompositionShoppingService(ShoppingService):
     """Explicit internal-only capability. No public dependency ever constructs it."""
 
-    def _calculate_diagnostic(
+    def __init__(
+        self,
+        write_scope_factory,
+        read_scope_factory,
+        *,
+        clock=None,
+        id_factory=uuid4,
+        initial_week_service: InitialCompositeWeekService | None = None,
+    ):
+        super().__init__(
+            write_scope_factory, read_scope_factory, clock=clock, id_factory=id_factory
+        )
+        self._initial_week_service = initial_week_service
+
+    @contextmanager
+    def _hold_calculation(
         self, scope, household_id: UUID, plan_id: UUID, captured: datetime
     ):
         household = scope.households.get_household(household_id)
@@ -53,6 +78,28 @@ class DiagnosticCompositionShoppingService(ShoppingService):
             raise ShoppingCalculationError(
                 "Для внутреннего Shopping требуется текущая диагностическая ревизия."
             )
+        if plan.plan.revision_number == 1:
+            if self._initial_week_service is None:
+                raise CurrentAdmissionUnavailable(
+                    "Для покупки по первичной неделе требуется действующий допуск."
+                )
+            admission = self._initial_week_service.hold_current_shopping_admission(
+                scope, plan
+            )
+        else:
+            admission = nullcontext()
+        with admission:
+            yield plan, self._calculate_loaded(scope, household, plan, captured)
+
+    def _calculate_diagnostic(self, scope, household_id, plan_id, captured):
+        with self._hold_calculation(scope, household_id, plan_id, captured) as (
+            _,
+            result,
+        ):
+            return result
+
+    @staticmethod
+    def _calculate_loaded(scope, household, plan, captured):
         versions = {
             e.recipe_version_id
             for e in plan.events
@@ -87,7 +134,7 @@ class DiagnosticCompositionShoppingService(ShoppingService):
             recipes=recipes,
             foods=foods,
             pantry_items=tuple(
-                scope.pantry.list_items(household_id, include_empty=True)
+                scope.pantry.list_items(plan.plan.household_id, include_empty=True)
             ),
             household_timezone=household.timezone,
             captured_at=captured,
@@ -98,13 +145,25 @@ class DiagnosticCompositionShoppingService(ShoppingService):
     ) -> ShoppingListDetail:
         """Synthetic-only atomic source-backed list. No implicit public promotion."""
         captured = self._clock()
-        with self._write() as scope:
-            calculated, provenance = self._calculate_diagnostic(
-                scope, household_id, plan_id, captured
-            )
+        with (
+            self._write() as scope,
+            self._hold_calculation(scope, household_id, plan_id, captured) as (
+                plan,
+                result,
+            ),
+        ):
+            calculated, provenance = result
             validate_v2_provenance(provenance, calculated)
             return self._persist_calculated(
-                scope, household_id, plan_id, captured, calculated, provenance
+                scope,
+                household_id,
+                plan_id,
+                captured,
+                calculated,
+                provenance,
+                verify_existing=lambda detail: self._validate_saved(
+                    household_id, plan, detail, current=result
+                ),
             )
 
     def get_diagnostic_detail(
@@ -118,10 +177,17 @@ class DiagnosticCompositionShoppingService(ShoppingService):
             plan = scope.plans.get_detail(
                 household_id, detail.shopping_list.meal_plan_id
             )
-            if plan is None or not plan.compositions:
-                raise ShoppingNotFoundError("Диагностический список не найден.")
+            self._validate_saved(household_id, plan, detail)
+            return detail
+
+    @staticmethod
+    def _validate_saved(household_id, plan, detail, *, current=None) -> None:
+        if plan is not None and plan.compositions:
             try:
-                source = json.loads(detail.shopping_list.provenance_json)
+                source = json.loads(
+                    detail.shopping_list.provenance_json,
+                    object_pairs_hook=_unique_provenance_fields,
+                )
             except (TypeError, ValueError) as exc:
                 raise ShoppingPersistenceError(
                     "Повреждён diagnostic provenance."
@@ -241,8 +307,17 @@ class DiagnosticCompositionShoppingService(ShoppingService):
                     content_fingerprint=header.content_fingerprint,
                 )
                 validate_v2_provenance(source, reconstructed)
-            except (ValueError, KeyError, TypeError) as exc:
+                if current is not None:
+                    calculated, provenance = current
+                    if reconstructed != calculated or header.provenance_json != _json(
+                        provenance
+                    ):
+                        raise ValueError(
+                            "Stored V2 list differs from the current calculation."
+                        )
+            except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 raise ShoppingPersistenceError(
                     "Диагностический V2 provenance не воспроизводится."
                 ) from exc
-            return detail
+            return
+        raise ShoppingNotFoundError("Диагностический список не найден.")
