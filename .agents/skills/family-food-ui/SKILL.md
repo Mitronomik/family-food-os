@@ -46,7 +46,7 @@ legacy product documents to reconstruct the FamilyFoodOS product.
 - Do not implement future consumer screens, navigation, onboarding, or food
   workflows before their migration gate authorizes them. [ADR 0033](../../../docs/decisions/0033-early-consumer-exclusions-ui-development.md)
   permits the local member exclusions editor and the [read-only Pantry view](../../../docs/family-food/early-pantry-read-contract-2026-12-03.md)
-  in the target PWA for synthetic households. After the Pantry slice, resume the active data work.
+  in the target PWA for synthetic households. Independent data qualification continues in parallel.
 - Do not infer a visual identity, color palette, component library, or detailed
   information architecture that has not been approved.
 
