@@ -29,7 +29,7 @@ from app.domain.shopping_composition_calculation import (
 from app.domain.shopping_lists import ShoppingListDetail
 from app.services.initial_composite_week import InitialCompositeWeekService
 from app.services.initial_week_qualification import CurrentAdmissionUnavailable
-from app.services.shopping import ShoppingService
+from app.services.shopping import ShoppingService, _json
 from app.services.shopping_contracts import (
     ShoppingNotFoundError,
     ShoppingPersistenceError,
@@ -82,10 +82,13 @@ class DiagnosticCompositionShoppingService(ShoppingService):
         else:
             admission = nullcontext()
         with admission:
-            yield self._calculate_loaded(scope, household, plan, captured)
+            yield plan, self._calculate_loaded(scope, household, plan, captured)
 
     def _calculate_diagnostic(self, scope, household_id, plan_id, captured):
-        with self._hold_calculation(scope, household_id, plan_id, captured) as result:
+        with self._hold_calculation(scope, household_id, plan_id, captured) as (
+            _,
+            result,
+        ):
             return result
 
     @staticmethod
@@ -137,12 +140,23 @@ class DiagnosticCompositionShoppingService(ShoppingService):
         captured = self._clock()
         with (
             self._write() as scope,
-            self._hold_calculation(scope, household_id, plan_id, captured) as result,
+            self._hold_calculation(scope, household_id, plan_id, captured) as (
+                plan,
+                result,
+            ),
         ):
             calculated, provenance = result
             validate_v2_provenance(provenance, calculated)
             return self._persist_calculated(
-                scope, household_id, plan_id, captured, calculated, provenance
+                scope,
+                household_id,
+                plan_id,
+                captured,
+                calculated,
+                provenance,
+                verify_existing=lambda detail: self._validate_saved(
+                    household_id, plan, detail, current=result
+                ),
             )
 
     def get_diagnostic_detail(
@@ -156,8 +170,12 @@ class DiagnosticCompositionShoppingService(ShoppingService):
             plan = scope.plans.get_detail(
                 household_id, detail.shopping_list.meal_plan_id
             )
-            if plan is None or not plan.compositions:
-                raise ShoppingNotFoundError("Диагностический список не найден.")
+            self._validate_saved(household_id, plan, detail)
+            return detail
+
+    @staticmethod
+    def _validate_saved(household_id, plan, detail, *, current=None) -> None:
+        if plan is not None and plan.compositions:
             try:
                 source = json.loads(detail.shopping_list.provenance_json)
             except (TypeError, ValueError) as exc:
@@ -279,8 +297,17 @@ class DiagnosticCompositionShoppingService(ShoppingService):
                     content_fingerprint=header.content_fingerprint,
                 )
                 validate_v2_provenance(source, reconstructed)
-            except (ValueError, KeyError, TypeError) as exc:
+                if current is not None:
+                    calculated, provenance = current
+                    if reconstructed != calculated or header.provenance_json != _json(
+                        provenance
+                    ):
+                        raise ValueError(
+                            "Stored V2 list differs from the current calculation."
+                        )
+            except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 raise ShoppingPersistenceError(
                     "Диагностический V2 provenance не воспроизводится."
                 ) from exc
-            return detail
+            return
+        raise ShoppingNotFoundError("Диагностический список не найден.")
