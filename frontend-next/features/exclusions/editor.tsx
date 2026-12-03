@@ -1,4 +1,5 @@
 "use client";
+import { FamilyHeader } from "../../app/family-header";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Food, type Household } from "./api";
 import { MAX, add, remove, equal, sorted, reconcile, message, mustRefresh, describeFood } from "./model.mjs";
@@ -223,7 +224,7 @@ export default function Editor({householdId}:{householdId:string}) {
   const canSave = Boolean(editable && draft && !hasUnavailable
     && !overLimit && !equal(draft.base, draft.selected));
   return <main className="shell">
-    <header className="top"><span className="brand">FF</span><span>FamilyFoodOS</span><span className="internal">Внутренняя версия</span></header>
+    <FamilyHeader householdId={householdId} section="exclusions" busy={busy} />
     <div className="intro"><p className="eyebrow">Настройки питания</p><h1>Семья</h1><p>Настройте продукты отдельно для каждого участника.</p></div>
     {!householdId?<section className="panel"><h2>Семья не выбрана</h2><p>Откройте ссылку на тестовую семью, предоставленную разработчиком.</p></section>:null}
     {householdId && !family && !familyError ? <p role="status">Загружаем семью…</p> : null}

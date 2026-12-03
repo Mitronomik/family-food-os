@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  // The suite shares one real API, SQLite database and upstream request log.
+  workers: 1,
   forbidOnly: Boolean(process.env.CI),
   reporter: [
     ["list"],
