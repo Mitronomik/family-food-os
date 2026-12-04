@@ -609,3 +609,125 @@ def test_weighed_trimmed_fruit_is_an_edible_raw_witness(scientific_case, portion
         {"portion_description": "incl. pits"},
     ):
         assert measured_state(card, food, [{**portion, **missing}], []) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("description", "vendor_state", "state"),
+    [
+        ("Plums, raw", "raw", "RAW"),
+        ("Plums, raw, experimental fraction", "raw", None),
+        ("Plums, dry matter basis, raw", "raw", None),
+        ("Plums, raw, dry matter basis", "raw", None),
+        ("Plums, with skin, raw, without peel", "raw", None),
+        ("Beans, cooked, boiled, drained", "prepared", "DRAINED"),
+        ("Beans, cooked, drained, boiled", "prepared", None),
+        ("Beans, drained, cooked, drained", "prepared", None),
+        ("Beans, cooked, boiled, drained, experimental fraction", "prepared", None),
+        ("Beans, canned, drained solids", "canned", "DRAINED"),
+        ("Beans, roasted, with salt", "cooked", "COOKED"),
+        ("Beans, boiled, raw", "cooked", None),
+        ("Beans, cooked, gross weight including liquid", "cooked", None),
+        ("Beans, cooked, boiled, as sold", "prepared", None),
+        ("Beans, as sold", "ready", "INPUT"),
+        ("Beans, as sold, rehydrated", "ready", None),
+        ("Beans, as sold, dry matter basis", "ready", None),
+        ("Beans, experimental fraction, ready-to-serve", "ready", None),
+    ],
+)
+def test_primary_denominator_applies_before_both_equal_weight_witnesses(
+    scientific_case, description, vendor_state, state
+):
+    card, release, *_ = scientific_case
+    food = {**release.foods[str(card["fdc_id"])], "description": description}
+    card["state_code"] = vendor_state
+    portion = {
+        "fdc_id": food["fdc_id"],
+        "id": "21",
+        "amount": "1",
+        "gram_weight": "100",
+        "modifier": "cup",
+        "portion_description": "",
+        "footnote": "",
+    }
+    sample = {**food, "fdc_id": "25", "data_type": "sample_food"}
+    assert measured_state(card, food, [portion], [])[0] == state
+    assert measured_state(card, food, [], [sample])[0] == state
+
+
+def test_cultivar_is_neutral_only_for_its_kind_and_consistent_primary_samples(
+    scientific_case,
+):
+    card, release, *_ = scientific_case
+    food = {
+        **release.foods[str(card["fdc_id"])],
+        "description": "Pears, raw, bartlett",
+        "food_category_id": "9",
+    }
+    portion = {
+        "fdc_id": food["fdc_id"],
+        "id": "21",
+        "amount": "1",
+        "gram_weight": "100",
+        "modifier": "slices",
+        "portion_description": "",
+        "footnote": "",
+    }
+    samples = [
+        {
+            **food,
+            "fdc_id": "22",
+            "data_type": "sample_food",
+            "description": "Pears, Bartlett, Region 1",
+        },
+        {
+            **food,
+            "fdc_id": "23",
+            "data_type": "sample_food",
+            "description": "Pears, Bartlett, Region 2",
+        },
+    ]
+    state, evidence = measured_state(card, food, [portion], samples)
+    assert state == "RAW" and "all linked samples confirm plant traits" in evidence
+    for bad in (
+        [],
+        [samples[0], {**samples[1], "qualified_input": True}],
+        [samples[0], {**samples[1], "description": "Pears, Bosc"}],
+        [{**samples[0], "incomplete_input_set": True}],
+    ):
+        assert measured_state(card, food, [portion], bad) == (None, None)
+    assert measured_state(
+        card,
+        {**food, "description": "Pears, raw, unidentified variety"},
+        [portion],
+        samples,
+    ) == (None, None)
+    assert measured_state(
+        card, {**food, "food_category_id": "11"}, [portion], samples
+    ) == (None, None)
+
+
+def test_packing_water_requires_a_proven_terminal_drain(scientific_case):
+    card, release, *_ = scientific_case
+    card["state_code"] = "canned"
+    base = {**release.foods[str(card["fdc_id"])], "food_category_id": "15"}
+    portion = {
+        "id": "35",
+        "fdc_id": base["fdc_id"],
+        "amount": "1",
+        "gram_weight": "100",
+        "modifier": "cup",
+        "portion_description": "",
+        "footnote": "",
+    }
+
+    def state(name):
+        return measured_state(card, {**base, "description": name}, [portion], [])[0]
+
+    assert state("Fish, tuna, light, canned in water, drained solids") == "DRAINED"
+    assert state("Fish, tuna, light, drained solids, canned in water") is None
+    assert (
+        state(
+            "Fish, tuna, light, canned in water, drained solids, packing liquid returned"
+        )
+        is None
+    )

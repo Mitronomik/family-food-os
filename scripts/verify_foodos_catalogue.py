@@ -3,12 +3,18 @@
 import argparse
 import json
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from uuid import UUID
 
 from app.db.config import DatabaseConfig
+from app.domain.food_composition import CompositionKind
+from app.domain.nutrient_method_adapters import REGISTRY_V2
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
+from app.persistence.sqlalchemy_core.nutrition_publication import (
+    SqlAlchemyNutritionPublicationUnitOfWork,
+)
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     create_recipe_nutrition_v2_service,
 )
@@ -28,11 +34,90 @@ def _tables(connection):
 
 
 def _stable_receipts(report):
-    keys = ("ingredient_id", "profile_id", "composition_version_id", "nutrient_values")
+    keys = (
+        "canonical_code",
+        "ingredient_id",
+        "profile_id",
+        "composition_version_id",
+        "nutrient_values",
+    )
     receipts = {r["fdc_id"]: tuple(r[k] for k in keys) for r in report["receipts"]}
     if len(receipts) != len(report["receipts"]):
         raise ValueError("Идентификатор FDC повторяется в квитанциях.")
     return receipts
+
+
+def _check_persisted_receipts(old, engine, report):
+    new_values = Counter()
+    created = new_foods = 0
+    with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
+        for record in report["receipts"]:
+            food_id, profile_id, version_id = (
+                UUID(record[key])
+                for key in ("ingredient_id", "profile_id", "composition_version_id")
+            )
+            previous_profile = old.execute(
+                "SELECT id FROM food_nutrition_profiles WHERE id=?", (profile_id.hex,)
+            ).fetchone()
+            previous_version = old.execute(
+                "SELECT id FROM food_composition_versions WHERE id=?", (version_id.hex,)
+            ).fetchone()
+            fresh = record["outcome"] == "CREATED"
+            if (
+                record["outcome"] not in {"CREATED", "REPLAY"}
+                or (previous_profile is None) != fresh
+                or (previous_version is None) != fresh
+            ):
+                raise ValueError(
+                    "Исходная БД расходится с состоянием квитанции до записи."
+                )
+            ingredient = scope.ingredients.get(food_id)
+            profile = scope.nutrition_profiles.get_nutrition_profile_by_id(profile_id)
+            if (
+                ingredient is None
+                or ingredient.canonical_code != record["canonical_code"]
+                or profile is None
+                or profile.food_ingredient_id != food_id
+                or profile.is_current
+                or profile.source_name != "USDA_FDC"
+                or profile.source_id != str(record["fdc_id"])
+            ):
+                raise ValueError(
+                    "Квитанция не соответствует продукту или профилю целевой БД."
+                )
+            version = scope.compositions.get(version_id)
+            vector = scope.nutrient_vectors.get(profile_id)
+            if (
+                version.kind != CompositionKind.ATOMIC
+                or version.profile_id != profile_id
+                or version.food_ingredient_id != food_id
+                or version.provenance.source != profile.source_name
+                or version.provenance.source_version != profile.source_version
+                or vector.registry_version != REGISTRY_V2
+                or len(vector.values) != record["nutrient_values"]
+            ):
+                raise ValueError(
+                    "Квитанция не соответствует композиции или значениям запечатанного вектора."
+                )
+            if fresh:
+                created += 1
+                new_values.update(v.definition.code for v in vector.values)
+                new_foods += (
+                    old.execute(
+                        "SELECT id FROM food_ingredients WHERE id=?", (food_id.hex,)
+                    ).fetchone()
+                    is None
+                )
+    if (
+        created != report["counts"].get("new_profiles", 0)
+        or len(report["receipts"]) - created
+        != report["counts"].get("replayed_profiles", 0)
+        or len(report["receipts"]) - new_foods
+        != report["counts"].get("reused_ingredients", 0)
+        or new_foods != report["counts"].get("new_ingredients", 0)
+        or new_values != report["new_values_by_nutrient"]
+    ):
+        raise ValueError("Изменения в целевом каталоге расходятся с агрегатами отчёта.")
 
 
 def check_history(before, after, applied, replayed):
@@ -82,6 +167,10 @@ def check_history(before, after, applied, replayed):
         create_sqlite_engine(DatabaseConfig(path=path)) for path in (before, after)
     ]
     try:
+        with closing(_read_only(before)) as old:
+            _check_persisted_receipts(old, engines[1], applied)
+        with closing(_read_only(after)) as new:
+            _check_persisted_receipts(new, engines[1], replayed)
         old_service, new_service = [
             create_recipe_nutrition_v2_service(e) for e in engines
         ]

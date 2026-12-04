@@ -1,6 +1,7 @@
 """Public scientific fixtures through the batch operator and the existing composition services."""
 
 import json
+import shutil
 from dataclasses import replace
 from decimal import Decimal
 from io import StringIO
@@ -25,6 +26,7 @@ from scripts.foodos_batch_bundle import HeldProfile, build_batch_bundle
 from scripts.foodos_publication_bundle import REGISTRY_V2, build_bundle
 from scripts.foodos_publication_source import resolve_profile_source
 from scripts.publish_foodos_catalogue import process_catalogue
+from scripts.verify_foodos_catalogue import check_history
 
 
 @pytest.fixture
@@ -118,7 +120,12 @@ def test_partial_profile_requires_independent_source_evidence(record):
     assert "FAT_TOTAL" not in {v.nutrient_code for v in result.vector.values}
 
 
-def test_committed_unit_readback_then_replay_and_mass_guard(record, catalogue):  # noqa: F811
+def test_committed_unit_readback_then_replay_and_mass_guard(
+    record,
+    catalogue,  # noqa: F811
+    seed,  # noqa: F811
+    tmp_path,
+):
     science, spec = record
     writer = create_sqlite_engine(catalogue)
     reader = create_sqlite_engine(catalogue)
@@ -133,6 +140,14 @@ def test_committed_unit_readback_then_replay_and_mass_guard(record, catalogue): 
         second = process_catalogue(data, identities, writer=writer, reader=reader)
         old, new = first["receipts"][0], second["receipts"][0]
         assert old == {**new, "outcome": "CREATED"} and new["outcome"] == "REPLAY"
+
+        assert (
+            check_history(seed, catalogue.path, first, second)["replayed_receipts"] == 1
+        )
+        untouched = tmp_path / "untouched.sqlite"
+        shutil.copyfile(seed, untouched)
+        with pytest.raises(ValueError, match="профилю целевой БД"):
+            check_history(seed, untouched, first, second)
 
         with SqlAlchemyCompositionUnitOfWork(writer) as scope:
             leaf = scope.compositions.get(UUID(old["composition_version_id"]))

@@ -197,6 +197,9 @@ class PrimaryRelease:
                     self.samples[fdc].append({**sample, "qualified_input": qualified})
                 else:
                     unresolved.add(fdc)
+            for fdc in unresolved:
+                for sample in self.samples[fdc]:
+                    sample["incomplete_input_set"] = True
             self.protocols = _sample_protocols(
                 archive,
                 self.prefix,
@@ -254,15 +257,13 @@ _GROSS = re.compile(
 )
 
 
-# A source sample matching a food name containing an unresolved qualifier still
-# has an unresolved mass basis. Preserve identity/variety before the explicit
-# operation; compare every subsequent qualifier that describes the measured form.
-_SOURCE_STATES = {
-    "RAW": {"raw"},
-    "DRAINED": {"cooked", "boiled", "drained", "drained solids", "drained and rinsed"},
-    "COOKED": {"cooked", "boiled", "baked", "roasted", "grilled", "steamed"},
-    "INPUT": {"as sold", "ready-to-eat", "ready-to-serve"},
-}
+# Decode the primary food's comma-delimited form before accepting any mass
+# witness. Only a declared food identity may precede the qualifiers; unknown
+# qualifiers must not inherit a denominator from a matching label or cup.
+_COOK = {"boiled", "baked", "roasted", "grilled", "steamed"}
+_DRAIN = {"drained", "drained solids", "drained and rinsed"}
+_INPUT_STATES = {"as sold", "ready-to-eat", "ready-to-serve"}
+_OPERATIONS = {"raw", "cooked", "canned"} | _COOK | _DRAIN | _INPUT_STATES
 _EDIBLE_QUALIFIERS = {
     "edible portion",
     "flesh only",
@@ -275,16 +276,135 @@ _EDIBLE_QUALIFIERS = {
     "without skin",
     "with salt",
     "without salt",
+    "meat only",
+    "meat and skin",
+    "boneless",
+    "skinless",
 }
+_NO_SKIN = {
+    "peeled",
+    "without peel",
+    "without skin",
+    "flesh only",
+    "meat only",
+    "skinless",
+}
+_WITH_SKIN = {"unpeeled", "with peel", "with skin", "flesh and skin", "meat and skin"}
+_PLANT_QUALIFIERS = {
+    "mature",
+    "immature",
+    "fresh",
+    "red",
+    "green",
+    "white",
+    "yellow",
+    "purple",
+}
+# Food-specific identifiers supported by the actual "food" and "sample_food"
+# records of the pinned primary. None establishes a mass or state on its own.
+_PLANT_TRAITS = {
+    ("9", "pears"): {"bartlett"},
+    ("9", "apples"): {"gala"},
+    ("9", "mandarin"): {"seedless"},
+    ("11", "peppers"): {"bell", "jalapeno", "seeded"},
+    ("11", "arugula"): {"baby"},
+    ("11", "lettuce"): {"romaine"},
+    ("11", "potatoes"): {"gold"},
+    ("11", "sweet potatoes"): {"orange flesh"},
+}
+_VENDOR_STATES = {
+    "RAW": {"raw", "unspecified"},
+    "DRAINED": {"canned", "cooked", "prepared", "unspecified"},
+    "COOKED": {"cooked", "prepared", "unspecified"},
+    "INPUT": {"ready", "prepared", "unspecified"},
+}
+# These words describe a preparation or denominator rather than a plain food name.
+_FORM_IN_NAME = re.compile(
+    r"\b(?:basis|fraction|matter|gross|experimental|uncooked|raw|drained|cooked|boiled|baked|roasted|grilled|steamed|unprepared|ready|dry|frozen|dehydrated|reconstituted|liquid|before|after|including|with|without|or)\b"
+)
 
 
-def _sample_form(name, state):
-    terms = [term.strip() for term in name.split(",")]
-    forms = _SOURCE_STATES[state]
-    start = next((i for i, t in enumerate(terms) if t in forms), None)
-    if start is None or start == 0:
+def _confirmed_plant_traits(base, qualifiers, food, samples):
+    if (
+        not qualifiers <= _PLANT_TRAITS.get((food.get("food_category_id"), base), set())
+        or not samples
+    ):
         return False
-    return all(t in forms or t in _EDIBLE_QUALIFIERS for t in terms[start:])
+    for sample in samples:
+        terms = [t.strip() for t in sample["description"].casefold().split(",")]
+        if (
+            sample.get("data_type") != "sample_food"
+            or sample.get("qualified_input")
+            or sample.get("incomplete_input_set")
+            or not _ID.fullmatch(sample["fdc_id"])
+            or sample["fdc_id"] == food["fdc_id"]
+            or terms[0] != base
+            or not qualifiers <= set(terms[1:])
+        ):
+            return False
+    return True
+
+
+def _operation_state(operations):
+    if operations == ["raw"]:
+        return "RAW"
+    if (
+        len(operations) == 1 or (len(operations) == 2 and operations[0] == "canned")
+    ) and operations[-1] in _INPUT_STATES:
+        return "INPUT"
+    if not operations:
+        return None
+    drained = operations[-1] in _DRAIN
+    cooking = operations[:-1] if drained else operations
+    if drained and cooking[:1] == ["canned"]:
+        cooking = cooking[1:]
+    if drained and not cooking:
+        return "DRAINED"
+    # Allow one cooking method, optionally introduced by the generic 'cooked'.
+    if (
+        cooking == ["cooked"]
+        or (len(cooking) == 1 and cooking[0] in _COOK)
+        or (len(cooking) == 2 and cooking[0] == "cooked" and cooking[1] in _COOK)
+    ):
+        return "DRAINED" if drained else "COOKED"
+    return None
+
+
+def _primary_mass_state(card, food, samples):
+    name = food["description"].strip().casefold()
+    base, *terms = (term.strip() for term in name.split(","))
+    if not base or _GROSS.search(name) or _FORM_IN_NAME.search(base):
+        return None
+    # Terms on either side of the state verb qualify the same measured food.
+    # A packing medium describes a previous step. It can be disregarded for
+    # the denominator only when the declared final operation removes it.
+    if terms and terms[-1] in _DRAIN:
+        terms = [
+            "canned" if term in {"canned in water", "canned in oil"} else term
+            for term in terms
+        ]
+    allowed = _EDIBLE_QUALIFIERS | _OPERATIONS
+    if (
+        base == "fish"
+        and food.get("food_category_id") == "15"
+        and terms[:1] == ["tuna"]
+    ):
+        allowed |= {"tuna", "light", "white"}
+    if food.get("food_category_id") in {"9", "11"}:
+        allowed |= _PLANT_QUALIFIERS
+    unknown = set(terms) - allowed
+    if unknown and not _confirmed_plant_traits(base, unknown, food, samples):
+        return None
+    qualifiers = set(terms)
+    if {"mature", "immature"} <= qualifiers:
+        return None
+    if (qualifiers & _NO_SKIN and qualifiers & _WITH_SKIN) or {
+        "with salt",
+        "without salt",
+    } <= qualifiers:
+        return None
+    state = _operation_state([term for term in terms if term in _OPERATIONS])
+    return state if state and card["state_code"] in _VENDOR_STATES[state] else None
 
 
 _FRUIT_EDIBLE_PORTIONS = {
@@ -331,42 +451,20 @@ def _edible_portion(row, state, food):
 
 def measured_state(card, food, portions, samples):
     """The source descriptor identifies the sample. Independent weights or sample links establish its basis."""
-    name = food["description"].casefold()
-    parts = {piece.strip() for piece in name.split(",")}
-    vendor = card["state_code"]
-    if _GROSS.search(name) or re.search(
-        r"\b(raw or cooked|cooked or raw|undrained|with liquid|unprepared or prepared)\b",
-        name,
-    ):
+    state = _primary_mass_state(card, food, samples)
+    if not state:
         return None, None
-    raw = "raw" in parts
-    cooked = bool(re.search(r"\b(cooked|boiled|baked|roasted|grilled|steamed)\b", name))
-    drained = bool(re.search(r"\bdrained(?: solids)?\b", name))
-    if raw and not (cooked or drained) and vendor in {"raw", "unspecified"}:
-        state = "RAW"
-    elif (
-        drained
-        and not raw
-        and (not cooked or re.search(r"\b(?:boiled|cooked)\b.*\bdrained\b", name))
-        and vendor in {"canned", "cooked", "prepared", "unspecified"}
-    ):
-        state = "DRAINED"
-    elif (
-        cooked
-        and not (raw or drained)
-        and vendor in {"cooked", "prepared", "unspecified"}
-    ):
-        state = "COOKED"
-    elif (
-        not (raw or cooked or drained)
-        and vendor in {"ready", "prepared", "unspecified"}
-        and parts & {"ready-to-eat", "ready-to-serve", "as sold"}
-    ):
-        # The source explicitly identifies the untransformed consumer input.
-        state = "INPUT"
-    else:
-        return None, None
+    name = food["description"].strip().casefold()
     fdc = food["fdc_id"]
+    terms = [t.strip() for t in name.split(",")]
+    trait = set(terms[1:]) & _PLANT_TRAITS.get(
+        (food.get("food_category_id"), terms[0]), set()
+    )
+    trait_proof = (
+        f"; input_food.csv/{fdc}->sample_food (all linked samples confirm plant traits)"
+        if trait
+        else ""
+    )
     for row in samples:
         if (
             row.get("data_type") == "sample_food"
@@ -374,11 +472,10 @@ def measured_state(card, food, portions, samples):
             and _ID.fullmatch(row["fdc_id"])
             and row["fdc_id"] != fdc
             and row["description"].strip().casefold() == name
-            and _sample_form(name, state)
         ):
             return (
                 state,
-                f"USDA-EDIBLE-MASS-v1: food.csv/{fdc}; input_food.csv/{fdc}->sample_food/{row['fdc_id']} (same measured form)",
+                f"USDA-EDIBLE-MASS-v1: food.csv/{fdc}; input_food.csv/{fdc}->sample_food/{row['fdc_id']} (same measured form){trait_proof}",
             )
     for row in portions:
         if (
@@ -393,6 +490,6 @@ def measured_state(card, food, portions, samples):
         ):
             return (
                 state,
-                f"USDA-EDIBLE-MASS-v1: food.csv/{fdc}; food_portion.csv/{row['id']} (gram_weight of the reported form)",
+                f"USDA-EDIBLE-MASS-v1: food.csv/{fdc}; food_portion.csv/{row['id']} (gram_weight of the reported form){trait_proof}",
             )
     return None, None
