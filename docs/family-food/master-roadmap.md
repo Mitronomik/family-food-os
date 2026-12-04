@@ -39,6 +39,8 @@
 
 > **Later owner-approved product-first sequencing — 2026-11-30:** [Core Integration Recovery addendum](master-roadmap-addendum-2026-11-30-core-recovery.md) records accepted #319 and the bounded private Registry pilot → core integration recovery → weekly quality baseline before resuming PR10 → PR10-PDF → Gate2. It supersedes only ADR 0033's immediate-return sequencing clause; no gate or release predicate waived, no blanket runtime authorization. Effective on reviewed merge of this amendment.
 
+> **FoodOS Catalogue Expansion, 2026-12-04.** After #355, [batch catalogue publication and canonical identity creation](foodos-batch-catalogue-contract-2026-12-04.md) take priority over additional update tooling. Process the full supplier catalogue, publish eligible profiles and nutrients, qualify applicable transformations, then demonstrate one composed meal and Shopping V2 before the diagnostic week. Existing data, subject and release gates continue to apply.
+
 ## 1. Authority
 
 This document is the repository-local source of truth for FamilyFoodOS product
