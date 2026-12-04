@@ -1,0 +1,138 @@
+{
+  "schema": "FAMILYFOOD_USDA_PROFILE_SOURCE_V1",
+  "publisher": "USDA FoodData Central",
+  "release": "2026-10-29",
+  "archive_url": "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_foundation_food_csv_2026-10-29.zip",
+  "archive_sha256": "c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a",
+  "source_url": "https://fdc.nal.usda.gov/food-details/2346406/nutrients",
+  "terms_url": "https://fdc.nal.usda.gov/faq/",
+  "basis": "per 100 g edible portion",
+  "food": {
+    "fdc_id": "2346406",
+    "data_type": "foundation_food",
+    "description": "Cucumber, with peel, raw",
+    "food_category_id": "11",
+    "publication_date": "2022-10-28"
+  },
+  "members": {
+    "food.csv": {
+      "member": "FoodData_Central_foundation_food_csv_2026-10-29/food.csv",
+      "sha256": "4555052c224ed98094327d66b01a45e3ce14943666aceaf66b551040a4049158"
+    },
+    "nutrient.csv": {
+      "member": "FoodData_Central_foundation_food_csv_2026-10-29/nutrient.csv",
+      "sha256": "226ba937d1a73e8c87bd7fdcdd577524699bef4025c9232ee474b7d3083498ff"
+    },
+    "food_nutrient.csv": {
+      "member": "FoodData_Central_foundation_food_csv_2026-10-29/food_nutrient.csv",
+      "sha256": "e6ce322e471e765763661e7d471e28e539b7083fd2b4113f396005143960f7fb"
+    }
+  },
+  "nutrient": [
+    {
+      "id": "1003",
+      "name": "Protein",
+      "unit_name": "G",
+      "nutrient_nbr": "203",
+      "rank": "600.0"
+    },
+    {
+      "id": "1004",
+      "name": "Total lipid (fat)",
+      "unit_name": "G",
+      "nutrient_nbr": "204",
+      "rank": "800.0"
+    },
+    {
+      "id": "1005",
+      "name": "Carbohydrate, by difference",
+      "unit_name": "G",
+      "nutrient_nbr": "205",
+      "rank": "1110.0"
+    },
+    {
+      "id": "1092",
+      "name": "Potassium, K",
+      "unit_name": "MG",
+      "nutrient_nbr": "306",
+      "rank": "5700.0"
+    },
+    {
+      "id": "2048",
+      "name": "Energy (Atwater Specific Factors)",
+      "unit_name": "KCAL",
+      "nutrient_nbr": "958",
+      "rank": "290.0"
+    }
+  ],
+  "food_nutrient": [
+    {
+      "id": "28912851",
+      "fdc_id": "2346406",
+      "nutrient_id": "1003",
+      "amount": "0.625",
+      "data_points": "",
+      "derivation_id": "49",
+      "min": "0.5",
+      "max": "0.75",
+      "median": "0.625",
+      "footnote": "",
+      "min_year_acquired": ""
+    },
+    {
+      "id": "28912110",
+      "fdc_id": "2346406",
+      "nutrient_id": "1004",
+      "amount": "0.1775",
+      "data_points": "8",
+      "derivation_id": "1",
+      "min": "0.0",
+      "max": "0.27",
+      "median": "0.195",
+      "footnote": "",
+      "min_year_acquired": "2022"
+    },
+    {
+      "id": "28912852",
+      "fdc_id": "2346406",
+      "nutrient_id": "1005",
+      "amount": "2.9525",
+      "data_points": "",
+      "derivation_id": "49",
+      "min": "",
+      "max": "",
+      "median": "",
+      "footnote": "",
+      "min_year_acquired": ""
+    },
+    {
+      "id": "28912105",
+      "fdc_id": "2346406",
+      "nutrient_id": "1092",
+      "amount": "169.6",
+      "data_points": "8",
+      "derivation_id": "1",
+      "min": "136.0",
+      "max": "211.0",
+      "median": "169.8",
+      "footnote": "",
+      "min_year_acquired": "2022"
+    },
+    {
+      "id": "28912854",
+      "fdc_id": "2346406",
+      "nutrient_id": "2048",
+      "amount": "13.934925",
+      "data_points": "",
+      "derivation_id": "49",
+      "min": "",
+      "max": "",
+      "median": "",
+      "footnote": "",
+      "min_year_acquired": ""
+    }
+  ],
+  "mapping_file": "data/curation/pr6-nutrient-vector-a/source-mappings.json",
+  "mapping_sha256": "4e90afd12d8f98aab6b667014329dd0e66473408320f432bdcfe826ce2f49e63",
+  "mapping_release": "2026-04-30"
+}
