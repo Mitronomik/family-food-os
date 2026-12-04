@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: usda-release-monitor
@@ -21,5 +22,39 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Identify the preceding monitor run on main
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/usda-release-monitor.yml/runs?per_page=100" --jq '.workflow_runs' |
+            python3 -m scripts.usda_monitor_checkpoint >> "$GITHUB_OUTPUT"
+      - name: Restore the checkpoint from that exact run and attempt
+        if: steps.previous.outputs.key != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.previous.outputs.run }}
+          name: usda-public-checkpoint-${{ steps.previous.outputs.key }}
+          path: ${{ runner.temp }}/usda-previous
       - name: Check official listings and stage changed data
-        run: python3 -m scripts.monitor_usda_releases --cache "$RUNNER_TEMP/usda" >> "$GITHUB_STEP_SUMMARY"
+        id: monitor
+        env:
+          PRIOR_KEY: ${{ steps.previous.outputs.key }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$PRIOR_KEY" ]]; then
+            args+=(--prior "$RUNNER_TEMP/usda-previous/checkpoint.json" --prior-key "$PRIOR_KEY")
+          fi
+          python3 -m scripts.monitor_usda_releases --cache "$RUNNER_TEMP/usda" "${args[@]}" \
+            --checkpoint "$RUNNER_TEMP/usda-next/checkpoint.json" --run-key "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain the last verified edition of each dataset
+        if: always() && (steps.monitor.outcome == 'success' || steps.monitor.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: usda-public-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/usda-next/checkpoint.json
+          if-no-files-found: error
+          retention-days: 90

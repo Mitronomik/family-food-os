@@ -12,8 +12,13 @@ from backend.app.tests.test_usda_release_updates import (
     FDC_ID,
     FIRST_DATE,
     POTASSIUM,
+    SECOND_DATE,
+    Publisher,
     archive,
+    release,
+    stored_archive,
 )
+from scripts import update_usda_releases as updates
 from scripts.usda_release_observations import release_facts
 
 
@@ -24,6 +29,35 @@ def tables():
             name.split("/")[-1]: list(csv.reader(io.StringIO(z.read(name).decode())))
             for name in z.namelist()
         }
+
+
+def test_corrupt_auxiliary_member_does_not_replace_current(tmp_path, monkeypatch):
+    publisher = Publisher()
+    monkeypatch.setattr(updates, "read_release", publisher.read)
+    original = archive(FIRST_DATE)
+    publisher.serve(original, '"first"')
+    accepted = updates.update_dataset(tmp_path, release(FIRST_DATE))
+    pointer = tmp_path / "foundation/current.json"
+    previous_pointer = pointer.read_bytes()
+
+    next_archive = io.BytesIO(archive(SECOND_DATE, potassium="170.25"))
+    filename = f"FoodData_Central_foundation_food_csv_{SECOND_DATE}/measure_unit.csv"
+    payload = b"id,name\n1,unique auxiliary label\n"
+    with ZipFile(next_archive, "a") as z:
+        z.writestr(filename, payload)
+    # This additional member is stored verbatim. Change only its bytes and keep
+    # both the local header and central directory (including their CRCs) intact.
+    damaged = next_archive.getvalue()
+    assert damaged.count(payload) == 1
+    damaged = damaged.replace(payload, payload.replace(b"unique", b"broken"))
+    with ZipFile(io.BytesIO(damaged)) as z:
+        assert z.testzip() == filename
+    publisher.serve(damaged, '"second"')
+    with pytest.raises(ValueError, match="CRC"):
+        updates.update_dataset(tmp_path, release(SECOND_DATE))
+
+    assert pointer.read_bytes() == previous_pointer
+    assert stored_archive(tmp_path, accepted).read_bytes() == original
 
 
 def inspect(tmp_path, tables, dataset="foundation"):

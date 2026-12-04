@@ -242,6 +242,13 @@ def test_corrected_archive_requires_new_publisher_notice_and_preserves_history(
     with pytest.raises(ValueError):
         updates.update_dataset(tmp_path, ordinary)
     assert current(tmp_path) == previous
+    publisher_note = release(
+        SECOND_DATE,
+        notice="The CSV download was unchanged; an issue with the JSON download was corrected on 11/29/2027.",
+    )
+    with pytest.raises(ValueError, match="исправлении CSV"):
+        updates.update_dataset(tmp_path, publisher_note)
+    assert current(tmp_path) == previous
     corrected = release(
         SECOND_DATE, notice="An issue with the CSV download was corrected on 11/19/2027"
     )
@@ -390,3 +397,22 @@ def test_concurrent_replays_install_one_scientific_snapshot(tmp_path, publisher)
         current(tmp_path)["snapshot_sha256"]
     }
     assert len(list((tmp_path / "foundation/snapshots").iterdir())) == 1
+
+
+def test_withdrawn_observation_is_missing_in_next_edition_and_replays_in_old_one(
+    tmp_path, publisher
+):
+    prior, latest = release(), release(SECOND_DATE)
+    publisher.serve(archive(prior.edition, add_observations=True), '"prior"')
+    before = updates.update_dataset(tmp_path, prior)
+    publisher.serve(archive(latest.edition), '"latest"')
+    after = updates.update_dataset(tmp_path, latest)
+    assert after["changes"]["observations"]["removed"] == [FAT]
+    latest_facts = snapshot(tmp_path, after)["facts"]
+    assert FAT not in latest_facts["observations"]
+    assert (
+        latest_facts["exceptions"][f"missing:{FDC_ID}:1004"]["reason"]
+        == "MISSING_COMPONENT"
+    )
+    old = updates.replay_snapshot(tmp_path, "foundation", before["snapshot_sha256"])
+    assert old["facts"]["observations"][FAT]["amount"] == "0.1775"

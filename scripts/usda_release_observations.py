@@ -225,6 +225,8 @@ def _check_zip(z, prefix, required):
         seen.add(name)
     if not required <= seen:
         raise ValueError("В архиве USDA отсутствует обязательная таблица.")
+    if z.testzip() is not None:
+        raise ValueError("Проверка CRC одного из файлов выпуска USDA не прошла.")
 
 
 def _rows(z, prefix, name):

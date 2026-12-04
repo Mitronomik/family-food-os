@@ -174,10 +174,10 @@ def _strong_etag(value):
     return None
 
 
-def _get(url, limit, etag=None):
+def _get(url, limit, etags=(), *, known_size=None):
     headers = {"Accept-Encoding": "identity"}
-    if etag is not None:
-        headers["If-None-Match"] = etag
+    if etags:
+        headers["If-None-Match"] = ", ".join(etags)
     opener = build_opener(_USDAOnlyRedirect())
     try:
         try:
@@ -187,11 +187,11 @@ def _get(url, limit, etag=None):
                 if exc.code != 304:
                     raise ValueError(f"USDA вернул HTTP {exc.code}.") from exc
                 returned = exc.headers.get("ETag")
-                if not etag or (returned is not None and returned != etag):
+                if not etags or (returned is not None and returned not in etags):
                     raise ValueError(
                         "USDA не подтвердил ранее проверенный ETag."
                     ) from exc
-                return None, etag
+                return None, returned or etags[0]
         with response:
             if response.status != 200:
                 raise ValueError("Неполный ответ USDA.")
@@ -205,6 +205,9 @@ def _get(url, limit, etag=None):
                 != "identity"
             ):
                 raise ValueError("Неподдерживаемое кодирование ответа USDA.")
+            returned = _strong_etag(response.headers.get("ETag"))
+            if known_size is not None and returned in etags and size == str(known_size):
+                return None, returned
             content = response.read(limit + 1)
             if (
                 not content
@@ -212,7 +215,7 @@ def _get(url, limit, etag=None):
                 or (size is not None and len(content) != int(size))
             ):
                 raise ValueError("Неверная длина ответа USDA.")
-            return content, _strong_etag(response.headers.get("ETag"))
+            return content, returned
     except (OSError, URLError, HTTPException) as exc:
         raise ValueError("Не удалось получить ответ USDA.") from exc
 
@@ -231,4 +234,5 @@ def read_release(
     ):
         raise ValueError("Идентичность запрашиваемого выпуска USDA не совпала.")
     # Weak or malformed validators cannot authorize reuse of previously hashed bytes.
-    return _get(release.url, MAX_ARCHIVE_BYTES, _strong_etag(etag))
+    validator = _strong_etag(etag)
+    return _get(release.url, MAX_ARCHIVE_BYTES, (validator,) if validator else ())

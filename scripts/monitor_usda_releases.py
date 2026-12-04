@@ -1,65 +1,85 @@
 """Inspect the two official listings and stage changed USDA data on the runner."""
 
 import argparse
+import hashlib
 import json
 import sys
 from http.client import HTTPException
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import Request, build_opener
 
-from scripts.update_usda_releases import _anchor, update_dataset
+from scripts.update_usda_releases import _check_revision, _correction, _update_dataset
+from scripts.usda_monitor_checkpoint import Checkpoint, anchors, restore, save
 from scripts.usda_release_discovery import (
     FILES,
+    MAX_ARCHIVE_BYTES,
     ReleaseDiscoveryError,
-    _USDAOnlyRedirect,
+    _get,
     latest_releases,
+    read_release,
 )
 
-# HTTP validators observed for the previously hash-verified public archives.
-# Key by digest so an anchor update cannot silently inherit another archive's validator.
-_VALIDATORS = {
-    "c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a": (
-        ('"6aff073c-403cd3"',),
-        4209875,
-    ),
-    "b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0": (
-        ('"65398aeb-5cb0e0"', '"65398c05-5cb0e0"'),
-        6074592,
-    ),
-}
 
-
-def _matches_anchor(release, digest):
-    if digest not in _VALIDATORS:
-        return False
-    etags, size = _VALIDATORS[digest]
-    # The origin has served identical SR bytes from replicas with different strong ETags.
-    request = Request(
-        release.url,
-        headers={"If-None-Match": ", ".join(etags), "Accept-Encoding": "identity"},
-    )
-    try:
-        response = build_opener(_USDAOnlyRedirect()).open(request, timeout=20)
-    except HTTPError as exc:
-        with exc:
-            if exc.code == 304:
-                tag = exc.headers.get("ETag")
-                return tag is None or tag in etags
-            raise ValueError(f"USDA вернул HTTP {exc.code}.") from exc
-    with response:
-        if response.status != 200:
-            raise ValueError(f"Неполный ответ USDA (HTTP {response.status}).")
-        # Close without reading the body. Staging owns the complete GET and SHA check on a mismatch.
-        return (
-            response.headers.get("ETag") in etags
-            and response.headers.get("Content-Length") == str(size)
-            and response.headers.get("Content-Encoding", "identity").lower()
-            == "identity"
+def _check_dataset(cache, release, previous):
+    observed = None
+    if release.edition < previous.release.edition:
+        raise ValueError("В списке USDA более ранняя редакция, чем сохранённая.")
+    if (
+        release.url == previous.release.url
+        and release.correction in (None, previous.release.correction)
+        and previous.etags
+    ):
+        observed = _get(
+            release.url, MAX_ARCHIVE_BYTES, previous.etags, known_size=previous.size
         )
+        if observed[0] is None:
+            return {
+                "status": "MATCHING_HTTP_METADATA",
+                "edition": release.edition,
+                "accepted_archive_sha256": previous.sha256,
+                "listing_changed": release != previous.release,
+            }, previous
+    if observed is None:
+        observed = read_release(release)
+    payload, etag = observed
+    digest = hashlib.sha256(payload).hexdigest()
+    _check_revision(
+        release,
+        digest,
+        previous.release,
+        previous.sha256,
+        _correction(previous.release.correction),
+    )
+    # A lagging replica can omit the notice or show a new notice before it serves
+    # new bytes. Keep the decision bound to the previously verified representation.
+    same_bytes = (
+        release.edition == previous.release.edition and digest == previous.sha256
+    )
+    effective = previous.release if same_bytes else release
+    next_record = Checkpoint(effective, digest, (etag,) if etag else (), len(payload))
+
+    def fetch_candidate(record, *, etag):
+        return observed
+
+    staged = _update_dataset(cache, effective, fetch=fetch_candidate)
+    counts = {
+        layer: {change: len(keys) for change, keys in changes.items()}
+        for layer, changes in staged["changes"].items()
+    }
+    return {
+        "status": "STAGED",
+        "edition": release.edition,
+        "stage_status": staged["status"],
+        "archive_sha256": staged["archive_sha256"],
+        "snapshot_sha256": staged["snapshot_sha256"],
+        "counts": counts,
+    }, next_record
 
 
-def monitor(cache: Path) -> dict[str, dict]:
+def monitor(
+    cache: Path, records: dict[str, Checkpoint] | None = None
+) -> dict[str, dict]:
+    if records is None:
+        records = anchors()
     try:
         releases = latest_releases()
     except ReleaseDiscoveryError as exc:
@@ -74,38 +94,10 @@ def monitor(cache: Path) -> dict[str, dict]:
                 "detail": "Отсутствует однозначная текущая строка USDA.",
             }
             continue
-        release = releases[kind]
         try:
-            accepted, digest = _anchor(kind)
-            same_resource = (release.edition, release.url) == (
-                accepted.edition,
-                accepted.url,
+            reports[kind], records[kind] = _check_dataset(
+                cache, releases[kind], records[kind]
             )
-            if (
-                same_resource
-                and release.correction in (None, accepted.correction)
-                and _matches_anchor(accepted, digest)
-            ):
-                reports[kind] = {
-                    "status": "MATCHING_HTTP_METADATA",
-                    "edition": release.edition,
-                    "accepted_archive_sha256": digest,
-                    "listing_changed": release != accepted,
-                }
-                continue
-            staged = update_dataset(cache, release)
-            counts = {
-                layer: {change: len(keys) for change, keys in changes.items()}
-                for layer, changes in staged["changes"].items()
-            }
-            reports[kind] = {
-                "status": "STAGED",
-                "edition": release.edition,
-                "stage_status": staged["status"],
-                "archive_sha256": staged["archive_sha256"],
-                "snapshot_sha256": staged["snapshot_sha256"],
-                "counts": counts,
-            }
         except (OSError, ValueError, HTTPException) as exc:
             reports[kind] = {"status": "FAILED", "detail": str(exc)}
     return reports
@@ -116,7 +108,19 @@ def main():
         description="Проверить публикации USDA и обработать изменившиеся выпуски."
     )
     parser.add_argument("--cache", type=Path, required=True)
-    reports = monitor(parser.parse_args().cache)
+    parser.add_argument("--prior", type=Path)
+    parser.add_argument("--prior-key")
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--run-key")
+    args = parser.parse_args()
+    if bool(args.prior) != bool(args.prior_key) or bool(args.checkpoint) != bool(
+        args.run_key
+    ):
+        parser.error("Нужны файл checkpoint и соответствующий идентификатор запуска.")
+    records = restore(args.prior, args.prior_key) if args.prior else anchors()
+    reports = monitor(args.cache, records)
+    if args.checkpoint:
+        save(args.checkpoint, args.run_key, records)
     # stdout is used as the job summary. Keep publisher-controlled errors in the log.
     print("### USDA Foundation Foods и SR Legacy\n")
     for kind, report in reports.items():

@@ -120,10 +120,10 @@ def _changes(before: dict, after: dict) -> dict:
 
 def _correction(notice: str | None) -> str | None:
     # Only an explicit, dated correction to this CSV can authorize new bytes under the same name.
-    match = re.search(
-        r"\bCSV\b[^.]{0,180}?\bcorrected\s+on\s+(\d{1,2}/\d{1,2}/\d{4})\b",
-        notice or "",
-        re.IGNORECASE,
+    match = re.fullmatch(
+        r"An issue with the CSV download was corrected on ([0-9]{1,2}/[0-9]{1,2}/[0-9]{4})\.?",
+        (notice or "").strip(),
+        re.IGNORECASE | re.ASCII,
     )
     if not match:
         return None
@@ -193,6 +193,12 @@ def _save_snapshot(directory, work, archive, release, digest, policy):
 def update_dataset(
     cache: Path, release: Release, *, baseline: Path | None = None
 ) -> dict:
+    return _update_dataset(cache, release, baseline=baseline, fetch=read_release)
+
+
+def _update_dataset(
+    cache: Path, release: Release, *, baseline: Path | None = None, fetch
+) -> dict:
     if release.kind not in FILES:
         raise ValueError("Неизвестный тип научного выпуска USDA.")
     directory = cache / release.kind
@@ -253,7 +259,7 @@ def update_dataset(
                 directory, work, archive, previous, old_digest, policy
             )
 
-        payload, etag = read_release(release, etag=old_etag)
+        payload, etag = fetch(release, etag=old_etag)
         if payload is None:
             if old_snap is None or not old_etag or previous.url != release.url:
                 raise ValueError("Ответ 304 без проверенной локальной копии.")
