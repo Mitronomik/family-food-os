@@ -17,7 +17,7 @@ from scripts.foodos_batch_science_sources import (
     measured_state,
 )
 from scripts.foodos_v7_catalog import food_records
-from scripts.foodos_v7_observations import _RELEASES, observation_records
+from scripts.foodos_v7_observations import _RELEASES, _decimal, observation_records
 from scripts.usda_release_observations import (
     _ID,
     _NEUTRAL_NOTES,
@@ -252,19 +252,72 @@ def _cohort(seed, fields, policy):
     return len(_MINERALS & by_id.keys())
 
 
-def _numeric_rows(rows):
-    # #351 counts numeric source observations; invalid numeric literals and
-    # orphan quality records are separate diagnostics, not more numeric rows.
-    return sum(
-        row.get("numeric_count", int(row["amount_per_100g"] is not None))
-        for row in rows
-    )
+def _account(base, vendor_rows, source_rows, reasons, details):
+    """Count and optionally explain the same per-source decisions, one card at a time."""
+    numeric = Counter()
+    if details:
+        decisions = []
+        primary = _index(source_rows, "id")
+        published = {
+            (field["source_row_id"], field["source_nutrient_id"]): field
+            for field in base["fields"].values()
+        }
+    for row in vendor_rows:
+        count = row.get("numeric_count", int(row["amount_per_100g"] is not None))
+        if not count:
+            continue
+        component = row["source_nutrient_id"]
+        reason = base["source_issue"] or reasons[str(component)]
+        confirmed = reason == "SOURCE_COMPONENT_CONFIRMED"
+        outcomes = [(reason, 1 if confirmed else count)]
+        if confirmed and count > 1:
+            outcomes.append(("IDENTICAL_SOURCE_REPEAT", count - 1))
+        for status, multiplicity in outcomes:
+            numeric[status] += multiplicity
+            if details:
+                variants = row.get("conflicting_variants") or [
+                    (component, row["amount_per_100g"], multiplicity)
+                ]
+                for source_component, amount, copies in variants:
+                    fact = primary.get(row["source_row_id"])
+                    if fact and (
+                        fact["nutrient_id"] != str(source_component)
+                        or fact["fdc_id"] != str(base["card"]["fdc_id"])
+                    ):
+                        fact = None
+                    accepted = published.get(
+                        (row["source_row_id"], source_component), {}
+                    )
+                    decisions.append(
+                        {
+                            "release_id": base["card"].get("release_id"),
+                            "release_sha256": base["release_sha256"],
+                            "fdc_id": base["card"]["fdc_id"],
+                            "source_row_id": row["source_row_id"],
+                            "source_nutrient_id": source_component,
+                            "vendor_amount": amount,
+                            "primary_lexeme": fact["amount"] if fact else None,
+                            "derivation_id": (fact["derivation_id"] or None)
+                            if fact
+                            else None,
+                            "method_code": accepted.get("method_code"),
+                            "method_evidence": accepted.get("method_evidence"),
+                            "qualifiers": {k: fact[k] for k in _QUALIFIERS}
+                            if fact
+                            else None,
+                            "reason": status,
+                            "multiplicity": copies,
+                        }
+                    )
+    base["numeric_observations"] = sum(numeric.values())
+    base["numeric_outcomes"] = numeric
+    if details:
+        base["observation_decisions"] = decisions
+    return base
 
 
 def _hold_card(base, reason):
     base["source_issue"] = reason
-    if base["numeric_observations"]:
-        base["numeric_outcomes"][reason] = base["numeric_observations"]
     return base
 
 
@@ -283,6 +336,16 @@ _COMPONENT_NOTES = {
     "Fatty acids, total trans and total saturated and total monounsaturated and total polyunsaturated median values corrected on 4/18/2024": _FATTY_ACID_CLASSES,
     "Vitamin K (phylloquinone) and Fatty acids, total saturated and total monounsaturated and total polyunsaturated median values corrected on 4/18/2024": _FATTY_ACID_CLASSES
     | {"1185"},
+    "Vitamin K (phylloquinone) median value corrected on 4/18/2024": {"1185"},
+    "Fatty acids, total saturated and total monounsaturated and total polyunsaturated median values corrected on 4/18/2024": {
+        "1258",
+        "1292",
+        "1293",
+    },
+    "Vitamin K (phylloquinone) and Fatty acids, total monounsaturated median values corrected on 4/18/2024": {
+        "1185",
+        "1292",
+    },
     "Selenium median value corrected on 4/18/2024": {"1103"},
     "This food was previously listed with a measurement of zero for all Beta-glucan values": {
         "1068",
@@ -305,24 +368,40 @@ _COMPONENT_NOTES = {
 }
 
 
+_NEUTRAL_SAMPLE_NOTES = {
+    note.strip().rstrip(".") for note in _NEUTRAL_NOTES
+} - _COMPONENT_NOTES.keys()
+
+
 def _affected_components(note):
-    if note in _NEUTRAL_NOTES:
-        return set()
-    parts = note.rstrip(".").split(". ")
+    normalized = note.strip().rstrip(".")
+    parts = normalized.split(". ")
     if all(part in _COMPONENT_NOTES for part in parts):
         return set().union(*(_COMPONENT_NOTES[part] for part in parts))
+    # The historical note allowlist also contains named corrections.
+    # Only use the neutral fallback after resolving specific nutrient scope.
+    if normalized in _NEUTRAL_SAMPLE_NOTES:
+        return set()
     return None
 
 
-def _project(card, release, policy, source_rows, vendor_rows, issue_ids=()):
+def _project(
+    card, release, policy, source_rows, vendor_rows, issue_ids=(), *, details=False
+):
+    reasons = {}
+    base = _classify(
+        card, release, policy, source_rows, vendor_rows, issue_ids, reasons
+    )
+    return _account(base, vendor_rows, source_rows, reasons, details)
+
+
+def _classify(card, release, policy, source_rows, vendor_rows, issue_ids, reasons):
     fdc = str(card["fdc_id"])
     food = release.foods.get(fdc) or {}
     subtype = release.subtypes.get(fdc) or {}
     portions = release.portions.get(fdc, [])
     base = {
         "card": card,
-        "numeric_observations": _numeric_rows(vendor_rows),
-        "numeric_outcomes": Counter(),
         "food": food,
         "portions": portions,
         "fields": {},
@@ -379,23 +458,15 @@ def _project(card, release, policy, source_rows, vendor_rows, issue_ids=()):
         return _hold_card(base, "UNSUPPORTED_EXISTING_ENERGY_ID")
     fields, errors = base["fields"], base["field_exceptions"]
     ambiguous = set()
-    numeric = base["numeric_outcomes"]
-    accepted_count = {}
+    accepted_component = {}
     for component in sorted(components):
-        count = _numeric_rows(vendor[component])
         if any(
             row.get("reason") == "DUPLICATE_SOURCE_ROW" for row in vendor[component]
         ):
-            errors["DUPLICATE_SOURCE_ROW"] += 1
-            if count:
-                numeric["DUPLICATE_SOURCE_ROW"] += count
-            continue
-        if component in _ENERGY and component != energy:
-            errors["ALTERNATIVE_ENERGY_NOT_SELECTED"] += 1
-            if count:
-                numeric["ALTERNATIVE_ENERGY_NOT_SELECTED"] += count
-            continue
-        if component in affected:
+            field, reason = None, "DUPLICATE_SOURCE_ROW"
+        elif component in _ENERGY and component != energy:
+            field, reason = None, "ALTERNATIVE_ENERGY_NOT_SELECTED"
+        elif component in affected:
             field, reason = None, "COMPONENT_SOURCE_NOTE"
         else:
             field, reason = _resolve_field(
@@ -403,26 +474,21 @@ def _project(card, release, policy, source_rows, vendor_rows, issue_ids=()):
             )
         if reason:
             errors[reason] += 1
-            if count:
-                numeric[reason] += count
+            reasons[component] = reason
             continue
         code = policy.mappings[release.kind, component]["canonical_code"]
         if code in fields or code in ambiguous:
             ambiguous.add(code)
             fields.pop(code, None)
+            reasons[component] = "CANONICAL_COMPONENT_AMBIGUOUS"
+            reasons[accepted_component[code]] = "CANONICAL_COMPONENT_AMBIGUOUS"
             errors["CANONICAL_COMPONENT_AMBIGUOUS"] += 1
-            numeric["CANONICAL_COMPONENT_AMBIGUOUS"] += count + accepted_count.pop(
-                code, 0
-            )
         else:
             if note:
                 field["source_food_note"] = note
             fields[code] = field
-            accepted_count[code] = 1
-            if count > 1:
-                numeric["IDENTICAL_SOURCE_REPEAT"] += count - 1
-    if accepted_count:
-        numeric["SOURCE_COMPONENT_CONFIRMED"] = sum(accepted_count.values())
+            accepted_component[code] = component
+            reasons[component] = "SOURCE_COMPONENT_CONFIRMED"
     required = dict(_REQUIRED)
     # A missing selected energy pin cannot be inferred from an available alternative.
     if not (components & set(_ENERGY)):
@@ -442,7 +508,7 @@ def _project(card, release, policy, source_rows, vendor_rows, issue_ids=()):
     return base
 
 
-def _staged_rows(connection):
+def _staged_rows(connection, details=False):
     for row in observation_records(connection):
         if "basis_grams" not in row or type(row["fdc_id"]) is not int:
             continue
@@ -451,16 +517,28 @@ def _staged_rows(connection):
         elif row["reason"] == "DUPLICATE_SOURCE_ROW":
             # The staging record deliberately hides conflicting amounts. Count
             # their numeric source rows without selecting a duplicate's value.
-            row["numeric_count"] = connection.execute(
-                "SELECT COUNT(*) FROM fdc_nutrient_values WHERE fdc_id=? AND source_row_id IS ? "
-                "AND typeof(amount_per_100g) IN ('integer','real') AND amount_per_100g >= 0",
+            variants = connection.execute(
+                "SELECT source_nutrient_id, amount_per_100g, COUNT(*) FROM fdc_nutrient_values "
+                "WHERE fdc_id=? AND source_row_id IS ? AND typeof(amount_per_100g) IN ('integer','real') AND amount_per_100g >= 0 "
+                "GROUP BY source_nutrient_id, amount_per_100g ORDER BY source_nutrient_id, amount_per_100g",
                 (row["fdc_id"], row["source_row_id"]),
-            ).fetchone()[0]
+            )
+            variants = [
+                (
+                    component if type(component) in (str, int) else None,
+                    _decimal(amount),
+                    copies,
+                )
+                for component, amount, copies in variants
+            ]
+            row["numeric_count"] = sum(copies for _, _, copies in variants)
+            if details:
+                row["conflicting_variants"] = variants
         yield row
 
 
 def scan_science(
-    connection: Connection, foundation: Path, sr_legacy: Path
+    connection: Connection, foundation: Path, sr_legacy: Path, *, details: bool = False
 ) -> Iterator[dict]:
     """Project release-scoped nutrition from the caller's verified FoodOS snapshot, without writing."""
     cards = {r["fdc_id"]: r for r in food_records(connection) if r["kind"] == "food"}
@@ -480,15 +558,13 @@ def scan_science(
             )
             for key, spec in _RELEASES.items()
         }
-        staged = GroupCursor(_staged_rows(connection))
+        staged = GroupCursor(_staged_rows(connection, details))
         for fdc, card in sorted(cards.items()):
             vendor = staged.take(fdc)
             release = releases.get(card["release_id"])
             if release is None:
-                yield {
+                base = {
                     "card": card,
-                    "numeric_observations": _numeric_rows(vendor),
-                    "numeric_outcomes": {"UNVERIFIED_RELEASE": _numeric_rows(vendor)},
                     "food": {},
                     "portions": [],
                     "fields": {},
@@ -504,6 +580,7 @@ def scan_science(
                     "mass_evidence": None,
                     "ndb": None,
                 }
+                yield _account(base, vendor, (), {}, details)
                 continue
             yield _project(
                 card,
@@ -512,4 +589,5 @@ def scan_science(
                 release.groups.take(fdc),
                 vendor,
                 unresolved_issues[fdc],
+                details=details,
             )

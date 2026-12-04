@@ -181,7 +181,20 @@ class PrimaryRelease:
                     continue
                 sample = foods.get(row["fdc_of_input_food"])
                 if sample and sample["data_type"] == "sample_food":
-                    self.samples[fdc].append(sample)
+                    qualified = any(
+                        row[key]
+                        for key in (
+                            "amount",
+                            "ingredient_code",
+                            "ingredient_description",
+                            "unit",
+                            "portion_code",
+                            "portion_description",
+                            "gram_weight",
+                            "retention_code",
+                        )
+                    )
+                    self.samples[fdc].append({**sample, "qualified_input": qualified})
                 else:
                     unresolved.add(fdc)
             self.protocols = _sample_protocols(
@@ -223,12 +236,105 @@ class GroupCursor:
         return []
 
 
+# Accept the complete wording of a gram witness. A volume or mass measure may
+# include a shape modifier that changes neither food state nor edible fraction.
+_MEASURE = r"(?:(?:[0-9]+(?:[./][0-9]+)?) )?(?:cups?|fl oz|oz|lb|tbsp|tablespoons?|tsp|teaspoons?|servings?|slices?|pieces?)"
+_SHAPE = r"(?:chopped(?: or diced)?|diced|sliced|slices|shredded|grated|cubed)"
+_NEUTRAL_PORTION = re.compile(rf"(?:{_MEASURE}(?:(?:,? ){_SHAPE})?|{_SHAPE}|edible)")
+_STATE_PORTIONS = {
+    "RAW": {"raw"},
+    "DRAINED": {"drained", "drained solids"},
+    "COOKED": {"cooked"},
+    "INPUT": {"as sold", "ready-to-eat", "ready-to-serve"},
+}
+# A source card can describe gross stock or a yield. A matching sample label
+# still measures that gross stock; an edible-only denominator cannot follow.
+_GROSS = re.compile(
+    r"\b(?:with (?:the )?(?:pits?|stones?|bones?|shells?|refuse)|(?:pits?|bones?|shells?) included|in (?:the )?shell|bone-in|as purchased|incl(?:uding)? packing liquid|includ(?:es|ing) (?:pits?|bones?|shells?)|unknown basis|unresolved basis|before cooking|dry, uncooked|yield from|with liquid|undrained)\b"
+)
+
+
+# A source sample matching a food name containing an unresolved qualifier still
+# has an unresolved mass basis. Preserve identity/variety before the explicit
+# operation; compare every subsequent qualifier that describes the measured form.
+_SOURCE_STATES = {
+    "RAW": {"raw"},
+    "DRAINED": {"cooked", "boiled", "drained", "drained solids", "drained and rinsed"},
+    "COOKED": {"cooked", "boiled", "baked", "roasted", "grilled", "steamed"},
+    "INPUT": {"as sold", "ready-to-eat", "ready-to-serve"},
+}
+_EDIBLE_QUALIFIERS = {
+    "edible portion",
+    "flesh only",
+    "flesh and skin",
+    "peeled",
+    "unpeeled",
+    "with peel",
+    "without peel",
+    "with skin",
+    "without skin",
+    "with salt",
+    "without salt",
+}
+
+
+def _sample_form(name, state):
+    terms = [term.strip() for term in name.split(",")]
+    forms = _SOURCE_STATES[state]
+    start = next((i for i, t in enumerate(terms) if t in forms), None)
+    if start is None or start == 0:
+        return False
+    return all(t in forms or t in _EDIBLE_QUALIFIERS for t in terms[start:])
+
+
+_FRUIT_EDIBLE_PORTIONS = {
+    "fruit without peel",
+    "fruit without skin",
+    "fruit without skin and seeds",
+    "fruit without peel and seeds",
+}
+
+
+def _weighed_fruit_flesh(row, state, food):
+    # The USDA category covers fruits *and juices*. Require an unprocessed whole
+    # fruit descriptor and actual points for this explicitly trimmed fruit portion.
+    if (
+        state != "RAW"
+        or food.get("food_category_id") != "9"
+        or not _ID.fullmatch(row.get("data_points") or "")
+    ):
+        return False
+    parts = [part.strip().casefold() for part in food["description"].split(",")]
+    return (
+        len(parts) == 2
+        and parts[1] == "raw"
+        and not re.search(
+            r"\b(?:juice|extract|concentrate|pulp|puree|purée|peels?|skins?|seeds?|pits?|syrup|mix(?:ed|ture)?|cocktail|with|without)\b",
+            parts[0],
+        )
+    )
+
+
+def _edible_portion(row, state, food):
+    labels = [
+        str(row[k]).strip().casefold()
+        for k in ("modifier", "portion_description")
+        if row[k]
+    ]
+    return bool(labels) and all(
+        _NEUTRAL_PORTION.fullmatch(label)
+        or label in _STATE_PORTIONS[state]
+        or (label in _FRUIT_EDIBLE_PORTIONS and _weighed_fruit_flesh(row, state, food))
+        for label in labels
+    )
+
+
 def measured_state(card, food, portions, samples):
     """The source descriptor identifies the sample. Independent weights or sample links establish its basis."""
     name = food["description"].casefold()
     parts = {piece.strip() for piece in name.split(",")}
     vendor = card["state_code"]
-    if re.search(
+    if _GROSS.search(name) or re.search(
         r"\b(raw or cooked|cooked or raw|undrained|with liquid|unprepared or prepared)\b",
         name,
     ):
@@ -262,13 +368,19 @@ def measured_state(card, food, portions, samples):
         return None, None
     fdc = food["fdc_id"]
     for row in samples:
-        if row["description"].strip().casefold() == name:
+        if (
+            row.get("data_type") == "sample_food"
+            and not row.get("qualified_input", False)
+            and _ID.fullmatch(row["fdc_id"])
+            and row["fdc_id"] != fdc
+            and row["description"].strip().casefold() == name
+            and _sample_form(name, state)
+        ):
             return (
                 state,
                 f"USDA-EDIBLE-MASS-v1: food.csv/{fdc}; input_food.csv/{fdc}->sample_food/{row['fdc_id']} (same measured form)",
             )
     for row in portions:
-        portion_form = " ".join((row["modifier"], row["portion_description"]))
         if (
             row["fdc_id"] == fdc
             and _ID.fullmatch(row["id"])
@@ -277,20 +389,7 @@ def measured_state(card, food, portions, samples):
                 _NUM.fullmatch(row[k]) and Decimal(row[k]) > 0
                 for k in ("amount", "gram_weight")
             )
-            and (row["modifier"].strip() or row["portion_description"].strip())
-            and not re.search(
-                r"\b(?:refuse|inedible|before cooking|unpeeled weight|as purchased|yield from|yields?)\b",
-                portion_form,
-                re.IGNORECASE,
-            )
-            and not (
-                state == "RAW"
-                and re.search(
-                    r"\b(?:cooked|drained|boiled|dried|frozen)\b",
-                    portion_form,
-                    re.IGNORECASE,
-                )
-            )
+            and _edible_portion(row, state, food)
         ):
             return (
                 state,

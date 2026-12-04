@@ -2,9 +2,12 @@
 
 import argparse
 import json
+import shutil
+import sys
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryFile
 
 from app.db.config import DatabaseConfig
 from app.domain.decimal_utils import ROUNDING_MODE
@@ -95,7 +98,7 @@ def _check_receipt(reader, bundle, receipt):
 
 
 def process_catalogue(
-    science_rows, identities, *, writer=None, reader=None, details=False
+    science_rows, identities, *, writer=None, reader=None, observation_trace=None
 ):
     """Classify every card. Publish first-cohort members before the wider eligible set."""
     if (writer is None) != (reader is None):
@@ -173,7 +176,25 @@ def process_catalogue(
             counts["cohort_minerals"] += cohort
         ingredient, semantic_key, reason = identities.resolve(science)
         audit = {}
-        if details:
+        if observation_trace is not None:
+            rows = science["observation_decisions"]
+            outcomes = Counter()
+            for item in rows:
+                outcomes[item["reason"]] += item["multiplicity"]
+            if (
+                outcomes != science["numeric_outcomes"]
+                or outcomes.total() != science["numeric_observations"]
+            ):
+                raise RuntimeError(
+                    "Построчные решения расходятся с итогами по числовым наблюдениям карточки."
+                )
+            if classifications:
+                observation_trace.write(",")
+            json.dump(str(science["card"]["fdc_id"]), observation_trace)
+            observation_trace.write(":")
+            json.dump(
+                rows, observation_trace, ensure_ascii=False, separators=(",", ":")
+            )
             classifications[str(science["card"]["fdc_id"])] = audit
             audit.update(
                 {
@@ -214,6 +235,8 @@ def process_catalogue(
         publish(bundle, False)
     return {
         "mode": "APPLY" if writer is not None else "PREVIEW",
+        "science_policy": "FOODOS_V7_BATCH_SCIENCE_1",
+        "foodos_zip_sha256": FOODOS_V7.zip_sha256,
         "counts": counts,
         "accepted_science_by_nutrient": accepted_codes,
         "new_values_by_nutrient": published_codes,
@@ -224,7 +247,11 @@ def process_catalogue(
         "profile_exceptions": held_profiles,
         "cohort_outcomes": cohort_outcomes,
         "receipts": receipts,
-        **({"classifications": classifications} if details else {}),
+        **(
+            {"classifications": classifications}
+            if observation_trace is not None
+            else {}
+        ),
     }
 
 
@@ -236,7 +263,7 @@ def run(
     sr_legacy=None,
     search=None,
     apply=False,
-    details=False,
+    observation_trace=None,
 ):
     if search is None and (foundation is None or sr_legacy is None):
         raise ValueError(
@@ -279,13 +306,15 @@ def run(
                         for row in rows
                     ]
                 }
-            rows = scan_science(connection, foundation, sr_legacy)
+            rows = scan_science(
+                connection, foundation, sr_legacy, details=observation_trace is not None
+            )
             return process_catalogue(
                 rows,
                 identities,
                 writer=writer,
                 reader=reader if apply else None,
-                details=details,
+                observation_trace=observation_trace,
             )
     finally:
         if writer is not None:
@@ -318,8 +347,21 @@ def main():
         action="store_true",
         help="Записать допущенные профили. По умолчанию только просмотр.",
     )
+    args = vars(parser.parse_args())
+    details = args.pop("details")
     try:
-        report = run(**vars(parser.parse_args()))
+        if details and args["search"] is None:
+            # The full source trace is private and can exceed memory. Spool one
+            # card at a time, then emit the complete JSON after a successful run.
+            with TemporaryFile(mode="w+t", encoding="utf-8") as trace:
+                report = run(**args, observation_trace=trace)
+                prefix = json.dumps(report, ensure_ascii=False, sort_keys=True)
+                sys.stdout.write(prefix[:-1] + ',"observation_decisions_by_fdc":{')
+                trace.seek(0)
+                shutil.copyfileobj(trace, sys.stdout)
+                sys.stdout.write("}}\n")
+            return
+        report = run(**args)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"Операция не выполнена. {exc}\n")
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))

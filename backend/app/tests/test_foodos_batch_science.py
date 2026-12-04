@@ -394,3 +394,218 @@ def test_named_source_correction_is_local_and_unknown_food_note_holds(scientific
         _project(card, release, policy, raw.values(), vendor.values())["source_issue"]
         == "EDIBLE_BASIS_OR_SOURCE_NOTE_UNRESOLVED"
     )
+
+
+@pytest.mark.parametrize(
+    ("description", "vendor_state", "bad_portion"),
+    [
+        ("Beans, cooked, boiled, drained", "prepared", "cup including packing liquid"),
+        ("Beans, cooked, boiled", "prepared", "1 cup dry, uncooked"),
+        ("Plums, raw", "raw", "whole fruit with pit"),
+        ("Plums, raw", "raw", "cup, unidentified sampling basis"),
+    ],
+)
+def test_mass_witness_qualifiers_must_all_match(
+    scientific_case, description, vendor_state, bad_portion
+):
+    card, release, *_ = scientific_case
+    food = {**release.foods[str(card["fdc_id"])], "description": description}
+    card["state_code"] = vendor_state
+    portion = {
+        "fdc_id": food["fdc_id"],
+        "id": "3",
+        "amount": "1",
+        "gram_weight": "100",
+        "modifier": "cup",
+        "portion_description": bad_portion,
+        "footnote": "",
+    }
+    sample = {**food, "fdc_id": "42", "data_type": "sample_food"}
+    different = {**sample, "description": f"{description}, {bad_portion}"}
+    assert measured_state(card, food, [portion], [different]) == (None, None)
+    assert measured_state(
+        card, food, [portion], [{**sample, "qualified_input": True}]
+    ) == (None, None)
+    state, evidence = measured_state(card, food, [portion], [sample])
+    assert state and "sample_food/42" in evidence
+    alternative = {**portion, "id": "30", "portion_description": ""}
+    state, evidence = measured_state(card, food, [portion, alternative], [different])
+    assert state and "food_portion.csv/30" in evidence
+
+
+def test_sample_matching_an_unknown_form_qualifier_is_still_held(scientific_case):
+    card, release, *_ = scientific_case
+    food = {
+        **release.foods[str(card["fdc_id"])],
+        "description": "Plums, raw, experimental fraction",
+    }
+    sample = {**food, "data_type": "sample_food", "fdc_id": "42"}
+    assert measured_state(card, food, [], [sample]) == (None, None)
+    food["description"] = sample["description"] = "Plums, raw, with peel"
+    assert measured_state(card, food, [], [sample])[0] == "RAW"
+
+
+@pytest.mark.parametrize("punctuation", ["", "."])
+def test_scoped_selenium_note_holds_only_selenium(scientific_case, punctuation):
+    card, release, policy, raw, vendor = scientific_case
+    mapping = policy.mappings["Foundation", "1103"]
+    release.definitions["1103"] = {
+        "nutrient_nbr": mapping["source_nutrient_nbr"],
+        "name": mapping["source_nutrient_name"],
+        "unit_name": mapping["source_unit"],
+    }
+    raw["1103"] = {**raw["1092"], "nutrient_id": "1103", "id": "22"}
+    vendor["1103"] = {
+        **vendor["1092"],
+        "source_nutrient_id": 1103,
+        "source_row_id": "22",
+        "nutrient_code": mapping["source_nutrient_nbr"],
+        "nutrient_name": mapping["source_nutrient_name"],
+        "unit": mapping["source_unit"],
+    }
+    release.subtypes[str(card["fdc_id"])]["footnote"] = (
+        "Selenium median value corrected on 4/18/2024" + punctuation
+    )
+    r = _project(card, release, policy, raw.values(), vendor.values(), details=True)
+    assert "SELENIUM" not in r["fields"] and "POTASSIUM" in r["fields"]
+    assert [
+        d["reason"]
+        for d in r["observation_decisions"]
+        if d["source_nutrient_id"] == 1103
+    ] == ["COMPONENT_SOURCE_NOTE"]
+
+
+def test_decision_details_reconcile_source_keys_primary_facts_and_repeats(
+    scientific_case,
+):
+    from collections import Counter
+
+    card, release, policy, raw, vendor = scientific_case
+    card["release_id"] = "foundation-synthetic"
+    vendor["1092"]["numeric_count"] = 3
+    del raw["1004"]
+    r = _project(card, release, policy, raw.values(), vendor.values(), details=True)
+    summary = Counter()
+    for d in r["observation_decisions"]:
+        assert (d["release_id"], d["release_sha256"], d["fdc_id"]) == (
+            card["release_id"],
+            release.digest,
+            card["fdc_id"],
+        )
+        summary[d["reason"]] += d["multiplicity"]
+    assert summary == r["numeric_outcomes"]
+    selected = [
+        d for d in r["observation_decisions"] if d["source_nutrient_id"] == 1092
+    ]
+    assert [(d["reason"], d["multiplicity"]) for d in selected] == [
+        ("SOURCE_COMPONENT_CONFIRMED", 1),
+        ("IDENTICAL_SOURCE_REPEAT", 2),
+    ]
+    assert {d["vendor_amount"] for d in selected} == {"1.23"}
+    assert (
+        selected[0]["primary_lexeme"] == "1.2300"
+        and selected[0]["qualifiers"]["min"] == "1"
+    )
+    missing = next(
+        d for d in r["observation_decisions"] if d["source_nutrient_id"] == 1004
+    )
+    assert (
+        missing["primary_lexeme"]
+        is missing["derivation_id"]
+        is missing["qualifiers"]
+        is None
+    )
+    assert "observation_decisions" not in _project(
+        card, release, policy, raw.values(), vendor.values()
+    )
+    card["description_en"] = "Another food"
+    rejected = _project(
+        card, release, policy, raw.values(), vendor.values(), details=True
+    )
+    assert all(
+        d["reason"] == "PRIMARY_FOOD_IDENTITY_CONFLICT"
+        for d in rejected["observation_decisions"]
+    )
+    assert (
+        sum(d["multiplicity"] for d in rejected["observation_decisions"])
+        == rejected["numeric_observations"]
+    )
+
+
+def test_conflicting_vendor_values_keep_distinct_original_amounts(
+    monkeypatch, scientific_case
+):
+    import sqlite3
+
+    from scripts import foodos_batch_science as science
+
+    card, release, policy, raw, vendor = scientific_case
+    card["release_id"] = "foundation-synthetic"
+    fdc = card["fdc_id"]
+    failed = {
+        **vendor["1092"],
+        "reason": "DUPLICATE_SOURCE_ROW",
+        "source_nutrient_id": None,
+        "amount_per_100g": None,
+    }
+    monkeypatch.setattr(science, "observation_records", lambda _: iter((failed,)))
+    with sqlite3.connect(":memory:") as db:
+        db.execute(
+            "CREATE TABLE fdc_nutrient_values(fdc_id,source_row_id,source_nutrient_id,amount_per_100g REAL)"
+        )
+        db.executemany(
+            "INSERT INTO fdc_nutrient_values VALUES(?,?,?,?)",
+            [
+                (fdc, failed["source_row_id"], 1092, 1.23),
+                (fdc, failed["source_row_id"], 1092, 1.24),
+                (fdc, failed["source_row_id"], 1092, 1.24),
+            ],
+        )
+        staged = list(science._staged_rows(db, details=True))
+    result = _project(card, release, policy, raw.values(), staged, details=True)
+    records = result["observation_decisions"]
+    assert [
+        (r["source_nutrient_id"], r["vendor_amount"], r["multiplicity"])
+        for r in records
+    ] == [(1092, "1.23", 1), (1092, "1.24", 2)]
+    assert {r["reason"] for r in records} == {"DUPLICATE_SOURCE_ROW"}
+    assert {r["primary_lexeme"] for r in records} == {"1.2300"}
+    assert result["numeric_outcomes"] == {"DUPLICATE_SOURCE_ROW": 3}
+
+
+@pytest.mark.parametrize(
+    "portion_label", ["fruit without peel", "fruit without skin and seeds"]
+)
+def test_weighed_trimmed_fruit_is_an_edible_raw_witness(scientific_case, portion_label):
+    card, release, *_ = scientific_case
+    food = {**release.foods[str(card["fdc_id"])], "food_category_id": "9"}
+    portion = {
+        "id": "30",
+        "fdc_id": food["fdc_id"],
+        "amount": "1",
+        "gram_weight": "42",
+        "data_points": "12",
+        "modifier": portion_label,
+        "portion_description": "",
+        "footnote": "",
+    }
+    state, evidence = measured_state(card, food, [portion], [])
+    assert state == "RAW" and "food_portion.csv/30" in evidence
+    for other in ("whole fruit with pit", portion_label + ", packing liquid"):
+        assert measured_state(card, food, [{**portion, "modifier": other}], []) == (
+            None,
+            None,
+        )
+    for altered in (
+        {"food_category_id": "11"},
+        {"description": "Plum juice, raw"},
+        {"description": "Plums, with skin, raw"},
+    ):
+        assert measured_state(card, {**food, **altered}, [portion], []) == (None, None)
+    for missing in (
+        {"data_points": "0"},
+        {"data_points": ""},
+        {"gram_weight": "0"},
+        {"portion_description": "incl. pits"},
+    ):
+        assert measured_state(card, food, [{**portion, **missing}], []) == (None, None)

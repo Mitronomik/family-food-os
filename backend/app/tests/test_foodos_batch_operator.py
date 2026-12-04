@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from decimal import Decimal
+from io import StringIO
 from uuid import UUID, uuid4
 
 import pytest
@@ -167,3 +168,45 @@ def test_committed_unit_readback_then_replay_and_mass_guard(record, catalogue): 
     finally:
         reader.dispose()
         writer.dispose()
+
+
+def test_detailed_decisions_reconcile_to_each_source_row(record):
+    science, spec = record
+    reason = "METHOD_OUTSIDE_SCOPE"
+    decisions = [
+        {
+            "source_row_id": str(i),
+            "source_nutrient_id": i,
+            "reason": "ACCEPTED",
+            "multiplicity": 1,
+        }
+        for i in range(5)
+    ]
+    decisions.append(
+        {
+            "source_row_id": "unresolved",
+            "source_nutrient_id": 1008,
+            "reason": reason,
+            "multiplicity": 2,
+        }
+    )
+    row = {
+        **science,
+        "numeric_observations": 7,
+        "numeric_outcomes": {"ACCEPTED": 5, reason: 2},
+        "observation_decisions": decisions,
+    }
+    trace = StringIO()
+    result = process_catalogue((row,), FixtureIdentity(spec), observation_trace=trace)
+    evidence = json.loads("{" + trace.getvalue() + "}")
+    assert evidence[str(science["card"]["fdc_id"])] == decisions
+    assert (
+        result["classifications"][str(science["card"]["fdc_id"])]["profile"]
+        == "CANDIDATE"
+    )
+    with pytest.raises(RuntimeError, match="Построчные решения"):
+        process_catalogue(
+            ({**row, "numeric_outcomes": {"ACCEPTED": 7}},),
+            FixtureIdentity(spec),
+            observation_trace=StringIO(),
+        )
