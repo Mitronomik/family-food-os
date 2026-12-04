@@ -47,59 +47,99 @@ def anchors():
     return result
 
 
-def restore(path: Path, producer: str) -> dict[str, Checkpoint]:
-    if path.stat().st_size > 8192:
-        raise ValueError("Недопустимый размер checkpoint USDA.")
-    obj = json.loads(path.read_bytes())
+def _encode(value) -> bytes:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+
+
+def validate_listing(kind, release):
     if (
-        obj["format"] != 1
-        or obj["producer"] != producer
-        or set(obj["datasets"]) != FILES.keys()
+        kind not in FILES
+        or release.kind != kind
+        or _edition(release.url, kind) != release.edition
+        or not isinstance(release.label, str)
+        or not release.label.isprintable()
+        or len(release.label) > 256
+        or (
+            release.correction is not None
+            and (
+                not isinstance(release.correction, str)
+                or not release.correction.isprintable()
+                or len(release.correction) > 512
+            )
+        )
+    ):
+        raise ValueError("Недопустимые метаданные выпуска USDA.")
+    # A recognized but invalid calendar date must not become a future revision watermark.
+    _correction(release.correction)
+
+
+def validate_record(kind, record):
+    validate_listing(kind, record.release)
+    if (
+        not isinstance(record.sha256, str)
+        or not re.fullmatch(r"[a-f0-9]{64}", record.sha256)
+        or not isinstance(record.etags, tuple)
+        or len(record.etags) > 2
+        or any(_strong_etag(tag) is None for tag in record.etags)
+        or record.size is not None
+        and (type(record.size) is not int or not 1 <= record.size <= MAX_ARCHIVE_BYTES)
+    ):
+        raise ValueError("Недопустимая запись в checkpoint USDA.")
+    # Each dataset owns at most 4000 encoded bytes; 192 bytes remain for both keys and the run envelope.
+    if len(_encode(asdict(record))) > 4000:
+        raise ValueError("Превышен размер записи набора в checkpoint USDA.")
+    anchor, digest = _anchor(kind)
+    _check_revision(
+        record.release, record.sha256, anchor, digest, _correction(anchor.correction)
+    )
+
+
+def _validate_envelope(producer, records):
+    if (
+        not isinstance(producer, str)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,9}", producer)
+        or not isinstance(records, dict)
+        or set(records) != FILES.keys()
     ):
         raise ValueError("Checkpoint USDA принадлежит другому запуску или неполон.")
+
+
+def restore(path: Path, producer: str) -> dict[str, Checkpoint]:
+    with path.open("rb") as stream:
+        content = stream.read(8193)
+    if len(content) > 8192:
+        raise ValueError("Недопустимый размер checkpoint USDA.")
+    obj = json.loads(content)
+    if obj["format"] != 1 or obj["producer"] != producer:
+        raise ValueError("Checkpoint USDA принадлежит другому запуску.")
+    _validate_envelope(producer, obj["datasets"])
     result = {}
     for kind, raw in obj["datasets"].items():
-        release = Release(**raw["release"])
         tags = raw["etags"]
-        size = raw["size"]
-        if (
-            release.kind != kind
-            or _edition(release.url, kind) != release.edition
-            or not isinstance(release.label, str)
-            or len(release.label) > 256
-            or (
-                release.correction is not None
-                and (
-                    not isinstance(release.correction, str)
-                    or len(release.correction) > 512
-                )
-            )
-            or not re.fullmatch(r"[a-f0-9]{64}", raw["sha256"])
-            or not isinstance(tags, list)
-            or len(tags) > 2
-            or any(_strong_etag(t) is None for t in tags)
-            or size is not None
-            and (type(size) is not int or not 1 <= size <= MAX_ARCHIVE_BYTES)
-        ):
-            raise ValueError("Недопустимая запись в checkpoint USDA.")
-        anchor, digest = _anchor(kind)
-        _check_revision(
-            release, raw["sha256"], anchor, digest, _correction(anchor.correction)
+        record = Checkpoint(
+            Release(**raw["release"]),
+            raw["sha256"],
+            tuple(tags) if isinstance(tags, list) else tags,
+            raw["size"],
         )
-        result[kind] = Checkpoint(release, raw["sha256"], tuple(tags), size)
+        validate_record(kind, record)
+        result[kind] = record
     return result
 
 
 def save(path, producer, records):
-    content = json.dumps(
+    _validate_envelope(producer, records)
+    for kind, record in records.items():
+        validate_record(kind, record)
+    content = _encode(
         {
             "format": 1,
             "producer": producer,
             "datasets": {k: asdict(v) for k, v in records.items()},
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-    ).encode()
+        }
+    )
     if len(content) > 8192:
         raise ValueError("Превышен размер публичного checkpoint USDA.")
     path.parent.mkdir(parents=True, exist_ok=True)

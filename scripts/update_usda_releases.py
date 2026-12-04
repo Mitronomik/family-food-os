@@ -148,22 +148,23 @@ def _anchor(kind: str) -> tuple[Release, str]:
 
 
 def _check_revision(release, digest, previous, old_digest, prior_correction):
+    when = _correction(release.correction)
     if release.edition < previous.edition:
         raise ValueError(
             "В списке USDA более ранняя редакция. Предыдущий результат сохранён."
         )
-    if release.edition == previous.edition and digest != old_digest:
-        when = _correction(release.correction)
-        if (
-            not when
-            or when < release.edition
-            or (prior_correction and when <= prior_correction)
-        ):
-            raise ValueError(
-                f"Новые байты {digest} того же выпуска {release.edition} "
-                f"не подтверждены новым извещением об исправлении CSV. "
-                f"Сохранён SHA-256 {old_digest}."
-            )
+    if release.edition != previous.edition or digest == old_digest:
+        return
+    if (
+        not when
+        or when < release.edition
+        or (prior_correction and when <= prior_correction)
+    ):
+        raise ValueError(
+            f"Новые байты {digest} того же выпуска {release.edition} "
+            f"не подтверждены новым извещением об исправлении CSV. "
+            f"Сохранён SHA-256 {old_digest}."
+        )
 
 
 def _save_snapshot(directory, work, archive, release, digest, policy):

@@ -8,7 +8,14 @@ from http.client import HTTPException
 from pathlib import Path
 
 from scripts.update_usda_releases import _check_revision, _correction, _update_dataset
-from scripts.usda_monitor_checkpoint import Checkpoint, anchors, restore, save
+from scripts.usda_monitor_checkpoint import (
+    Checkpoint,
+    anchors,
+    restore,
+    save,
+    validate_listing,
+    validate_record,
+)
 from scripts.usda_release_discovery import (
     FILES,
     MAX_ARCHIVE_BYTES,
@@ -20,6 +27,7 @@ from scripts.usda_release_discovery import (
 
 
 def _check_dataset(cache, release, previous):
+    validate_listing(previous.release.kind, release)
     observed = None
     if release.edition < previous.release.edition:
         raise ValueError("В списке USDA более ранняя редакция, чем сохранённая.")
@@ -56,6 +64,8 @@ def _check_dataset(cache, release, previous):
     )
     effective = previous.release if same_bytes else release
     next_record = Checkpoint(effective, digest, (etag,) if etag else (), len(payload))
+
+    validate_record(release.kind, next_record)
 
     def fetch_candidate(record, *, etag):
         return observed

@@ -263,3 +263,73 @@ def test_transient_restore_failure_reuses_last_published_run_not_anchor(monkeypa
     monkeypatch.setattr(checkpoint, "_gh", lost)
     with pytest.raises(ValueError, match="Нет ожидаемого"):
         checkpoint.predecessor(runs, 3, 300, 1, repo)
+
+
+@pytest.mark.parametrize(
+    ("field", "length", "valid"),
+    [
+        ("label", 256, True),
+        ("label", 257, False),
+        ("correction", 512, True),
+        ("correction", 513, False),
+    ],
+)
+def test_candidate_text_roundtrips_or_rejects_only_its_dataset(
+    monkeypatch, tmp_path, field, length, valid
+):
+    candidate = replace(release(), **{field: "x" * length})
+    _index(monkeypatch, candidate)
+    _probe(monkeypatch, _error(304))
+    payload = archive(candidate.edition)
+    monkeypatch.setattr(monitor, "read_release", lambda r: (payload, '"new"'))
+    records = checkpoint.anchors()
+    old = records["foundation"]
+    result = monitor.monitor(tmp_path / "stage", records)
+    assert result["foundation"]["status"] == ("STAGED" if valid else "FAILED")
+    assert result["sr_legacy"]["status"] == "MATCHING_HTTP_METADATA"
+    if valid:
+        assert getattr(records["foundation"].release, field) == "x" * length
+    else:
+        assert records["foundation"] == old
+        assert not (tmp_path / "stage" / "foundation" / "current.json").exists()
+    path = tmp_path / "retained" / "checkpoint.json"
+    checkpoint.save(path, "123-1", records)
+    assert checkpoint.restore(path, "123-1") == records
+
+
+def test_per_dataset_encoded_budget_and_shared_writer_reader_validation(tmp_path):
+    records = checkpoint.anchors()
+    tag = '"' + chr(92) * 250 + '"'
+    for kind, old in records.items():
+        wide = replace(old.release, label="🟢" * 256, correction="🟢" * 512)
+        records[kind] = replace(old, release=wide, etags=(tag,))
+    path = tmp_path / "checkpoint.json"
+    checkpoint.save(path, "123-1", records)
+    assert 7500 < path.stat().st_size <= 8192
+    assert checkpoint.restore(path, "123-1") == records
+    before = path.read_bytes()
+    oversized = replace(records["foundation"], etags=(tag, '"' + chr(92) * 249 + '"'))
+    with pytest.raises(ValueError, match="размер записи"):
+        checkpoint.save(path, "123-1", {**records, "foundation": oversized})
+    assert path.read_bytes() == before
+    obj = json.loads(before)
+    obj["datasets"]["foundation"]["etags"] = list(oversized.etags)
+    obj["datasets"]["sr_legacy"]["release"]["label"] = "April 2018 (CSV)"
+    path.write_text(json.dumps(obj, ensure_ascii=False))
+    assert path.stat().st_size < 8192
+    with pytest.raises(ValueError, match="размер записи"):
+        checkpoint.restore(path, "123-1")
+
+
+def test_control_character_in_source_notice_rejects_only_the_candidate(
+    monkeypatch, tmp_path
+):
+    records = checkpoint.anchors()
+    before = records.copy()
+    _index(monkeypatch, replace(release(), correction="notice\u0001"))
+    network = _probe(monkeypatch, _error(304))
+    reports = monitor.monitor(tmp_path, records)
+    assert reports["foundation"]["status"] == "FAILED"
+    assert reports["sr_legacy"]["status"] == "MATCHING_HTTP_METADATA"
+    assert records == before
+    assert [r.full_url for r in network.requests] == [before["sr_legacy"].release.url]

@@ -416,3 +416,16 @@ def test_withdrawn_observation_is_missing_in_next_edition_and_replays_in_old_one
     )
     old = updates.replay_snapshot(tmp_path, "foundation", before["snapshot_sha256"])
     assert old["facts"]["observations"][FAT]["amount"] == "0.1775"
+
+
+def test_invalid_calendar_date_on_a_new_edition_preserves_current(tmp_path, publisher):
+    first = release()
+    publisher.serve(archive(first.edition), '"prior"')
+    before = updates.update_dataset(tmp_path, first)
+    invalid = release(
+        SECOND_DATE, notice="An issue with the CSV download was corrected on 02/30/2028"
+    )
+    publisher.serve(archive(invalid.edition), '"new"')
+    with pytest.raises(ValueError):
+        updates.update_dataset(tmp_path, invalid)
+    assert current(tmp_path)["snapshot_sha256"] == before["snapshot_sha256"]
