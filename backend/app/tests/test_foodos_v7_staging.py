@@ -424,6 +424,18 @@ def test_replacing_required_view_with_table_rejects_archive(tmp_path):
         (
             "Carrots, mature, raw",
             "0.94125",
+            "UPDATE card SET source_url='' WHERE fdc_id=2258586;",
+            "UNRESOLVED_CARD_IDENTITY",
+        ),
+        (
+            "Carrots, mature, raw",
+            "0.94125",
+            "INSERT INTO card SELECT * FROM card WHERE fdc_id=2258586;",
+            None,
+        ),
+        (
+            "Carrots, mature, raw",
+            "0.94125",
             "UPDATE card SET composition_basis='absolute_dry_matter' WHERE fdc_id=2258586;",
             "INCOMPATIBLE_COMPOSITION_BASIS",
         ),
@@ -494,6 +506,10 @@ def test_one_reviewed_public_field_requires_its_exact_form_and_value(
         )
         assert record["derivation_id"] == "49"
         assert record["basis_grams"] == "100"
+        if card_change:
+            (card,) = (r for r in by_kind(rows, "food") if r["fdc_id"] == 2258586)
+            assert card["identical_repeats"] == 1
+            assert len([r for r in rows if r.get("normalized")]) == 1
     assert any(r.get("fdc_id") == 810001 for r in by_kind(rows, "observation"))
 
 
@@ -523,3 +539,62 @@ def test_null_vendor_value_and_unbound_source_issue_remain_distinct(tmp_path):
     assert undefined["source_nutrient_id"] is None
     assert undefined["primary_lexeme"] == "23.70"
     assert undefined["normalized"] is None
+
+
+def test_mixed_type_food_identifier_only_rejects_that_source_food(tmp_path):
+    archive, pin = make_archive(
+        tmp_path / "input",
+        extra_sql=f"""
+            INSERT INTO fdc_foods VALUES ('broken', 'Synthetic bad key', 'sr_legacy_food', '{RELEASE_ID}');
+        """,
+    )
+    out = tmp_path / "report.jsonl"
+    stage_archive(archive, out, pin=pin)
+    rows = unpack_output(out)
+    assert {r["fdc_id"] for r in by_kind(rows, "observation")} == {810001, 810002}
+    (rejected,) = by_kind(rows, "exception")
+    assert rejected["reason"] == "INVALID_SOURCE_KEY"
+    assert rejected["source_object"] == "fdc_foods"
+    assert rejected["fdc_id"] == "broken"
+    assert rows[-1]["counts"]["exception"] == 1
+
+
+@pytest.mark.parametrize("issue_type", ["NULL", "X'0182FF'"], ids=["missing", "blob"])
+@pytest.mark.parametrize("row_id", ["910002", "910009"], ids=["matching", "orphan"])
+def test_malformed_quality_issue_does_not_abort_or_bless_its_observation(
+    tmp_path, issue_type, row_id
+):
+    archive, pin = make_archive(
+        tmp_path / "input",
+        extra_sql=f"""
+            INSERT INTO fdc_quality_issues VALUES
+                (12, '{RELEASE_ID}', 'food_nutrient.csv', 810002, '{row_id}', {issue_type}, '0.125');
+        """,
+    )
+    out = tmp_path / "report.jsonl"
+    stage_archive(archive, out, pin=pin)
+    rows = unpack_output(out)
+    observations = {r["source_row_id"] for r in by_kind(rows, "observation")}
+    assert observations == ({"910001"} if row_id == "910002" else {"910001", "910002"})
+    (rejected,) = by_kind(rows, "exception")
+    assert rejected["source_row_id"] == row_id
+    assert rejected["fdc_id"] == 810002
+    assert rejected["issue_id"] == 12
+    assert rejected["reason"] == "INVALID_SOURCE_ISSUE"
+    assert rejected.get("normalized") is None
+
+
+def test_binary_nutrient_unit_is_an_isolated_diagnostic(tmp_path):
+    archive, pin = make_archive(
+        tmp_path / "input",
+        extra_sql="UPDATE fdc_nutrient_values SET unit=X'0182FF' WHERE source_row_id='910002';",
+    )
+    out = tmp_path / "report.jsonl"
+    stage_archive(archive, out, pin=pin)
+    rows = unpack_output(out)
+    assert [r["fdc_id"] for r in by_kind(rows, "observation")] == [810001]
+    (rejected,) = by_kind(rows, "exception")
+    assert rejected["source_row_id"] == "910002"
+    assert rejected["reason"] == "NUTRIENT_DICTIONARY_MISMATCH"
+    assert rejected["unit"] is None
+    assert rejected["normalized"] is None

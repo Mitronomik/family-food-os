@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Iterator
 from decimal import Decimal
 from itertools import groupby
@@ -13,6 +13,7 @@ from pathlib import Path
 
 from backend.app.domain.nutrient_vector_backfill_v1 import REGISTRY_VERSION, disposition
 from backend.app.domain.nutrition_methodology import ObservationMethod
+from scripts.foodos_v7_catalog import food_records
 
 _REVIEW = Path(__file__).resolve().parents[1] / "data/curation/pr6-nutrient-vector-a"
 _RELEASES = {
@@ -217,22 +218,15 @@ def _release_error(food, released):
 
 
 def _card_states(connection, foods):
-    cards = list(
-        connection.execute(
-            "SELECT item_id, fdc_id, release_id, data_type, description_en, state_code, composition_basis FROM foodos_catalog_v7"
-        )
-    )
-    items = Counter(card["item_id"] for card in cards)
-    by_fdc = _indexed(cards, itemgetter("fdc_id"))
+    by_fdc = {
+        row["fdc_id"]: row for row in food_records(connection) if row["kind"] == "food"
+    }
     result = {}
     for fdc, food in foods.items():
         card = by_fdc.get(fdc)
         if (
             not food
             or not card
-            or not isinstance(card["item_id"], str)
-            or not card["item_id"].strip()
-            or items[card["item_id"]] != 1
             or any(
                 card[k] != food[k]
                 for k in ("release_id", "data_type", "description_en")
@@ -252,9 +246,31 @@ def _card_states(connection, foods):
     return result
 
 
+def _source_id(value):
+    return value if type(value) in (str, int) else None
+
+
+def _text(value):
+    return value if isinstance(value, str) else None
+
+
+def _positive_id(value):
+    return type(value) is int and value > 0
+
+
 def _issue_reason(issue):
     if issue is None:
         return "AMBIGUOUS_SOURCE_ISSUE"
+    if (
+        not _text(issue["issue_type"])
+        or not issue["issue_type"].strip()
+        or not _source_id(issue["issue_id"])
+        or not _positive_id(issue["fdc_id"])
+        or not _text(issue["source_row_id"])
+        or not _text(issue["release_id"])
+        or (issue["raw_value"] is not None and not isinstance(issue["raw_value"], str))
+    ):
+        return "INVALID_SOURCE_ISSUE"
     return issue["issue_type"].upper()
 
 
@@ -280,7 +296,7 @@ def observation_records(connection: sqlite3.Connection) -> Iterator[dict]:
     )
     foods = _indexed(
         connection.execute(
-            "SELECT fdc_id, description_en, data_type, release_id FROM fdc_foods"
+            "SELECT fdc_id, description_en, data_type, release_id FROM fdc_foods ORDER BY fdc_id"
         ),
         itemgetter("fdc_id"),
     )
@@ -318,17 +334,17 @@ def observation_records(connection: sqlite3.Connection) -> Iterator[dict]:
         nutrient = row["source_nutrient_id"]
         record = {
             "kind": "exception",
-            "release_id": release,
-            "fdc_id": fdc,
-            "source_row_id": source_id,
-            "source_nutrient_id": nutrient,
-            "nutrient_code": row["nutrient_code"],
-            "nutrient_name": row["nutrient_name"],
-            "unit": row["unit"],
-            "value_status": row["value_status"],
+            "release_id": _text(release),
+            "fdc_id": _source_id(fdc),
+            "source_row_id": _source_id(source_id),
+            "source_nutrient_id": _source_id(nutrient),
+            "nutrient_code": _text(row["nutrient_code"]),
+            "nutrient_name": _text(row["nutrient_name"]),
+            "unit": _text(row["unit"]),
+            "value_status": _text(row["value_status"]),
             "amount_per_100g": _decimal(row["amount_per_100g"]),
             "basis_grams": "100",
-            "composition_basis": basis,
+            "composition_basis": _text(basis),
             "source_table": "food_nutrient.csv",
             "release_sha256": _RELEASES[release][4] if not release_reason else None,
             "loq": _decimal(row["loq"]),
@@ -371,16 +387,23 @@ def observation_records(connection: sqlite3.Connection) -> Iterator[dict]:
             issue = issues.pop(issue_key)
             record["reason"] = _issue_reason(issue)
             if issue is not None:
-                record["issue_id"] = issue["issue_id"]
-                record["primary_lexeme"] = issue["raw_value"]
+                record["issue_id"] = _source_id(issue["issue_id"])
+                record["primary_lexeme"] = _text(issue["raw_value"])
             record["value_state"] = "INVALID"
         else:
             definition = definitions.get((release, nutrient))
-            if not definition or (
-                row["nutrient_code"],
-                row["unit"],
-                row["nutrient_name"],
-            ) != (definition["nutrient_code"], definition["unit"], definition["name"]):
+            if (
+                not definition
+                or not all(
+                    record[k] for k in ("nutrient_code", "unit", "nutrient_name")
+                )
+                or (
+                    row["nutrient_code"],
+                    row["unit"],
+                    row["nutrient_name"],
+                )
+                != (definition["nutrient_code"], definition["unit"], definition["name"])
+            ):
                 record["reason"] = "NUTRIENT_DICTIONARY_MISMATCH"
             elif (
                 row["value_status"] != "official_archive_value"
@@ -416,12 +439,12 @@ def observation_records(connection: sqlite3.Connection) -> Iterator[dict]:
     ):
         yield {
             "kind": "exception",
-            "release_id": release,
-            "fdc_id": fdc,
-            "source_row_id": source_id,
+            "release_id": _text(release),
+            "fdc_id": _source_id(fdc),
+            "source_row_id": _source_id(source_id),
             "source_nutrient_id": None,
-            "issue_id": issue["issue_id"] if issue else None,
-            "primary_lexeme": issue["raw_value"]
+            "issue_id": _source_id(issue["issue_id"]) if issue else None,
+            "primary_lexeme": _text(issue["raw_value"])
             if issue and issue["raw_value"]
             else None,
             "normalized": None,
@@ -429,7 +452,18 @@ def observation_records(connection: sqlite3.Connection) -> Iterator[dict]:
             "reason": _issue_reason(issue),
         }
 
-    for fdc, food in sorted(foods.items()):
+    for fdc, food in foods.items():
+        if not _positive_id(fdc):
+            yield {
+                "kind": "exception",
+                "source_object": "fdc_foods",
+                "fdc_id": _source_id(fdc),
+                "release_id": _text(food["release_id"]) if food else None,
+                "normalized": None,
+                "value_state": "UNKNOWN",
+                "reason": "INVALID_SOURCE_KEY",
+            }
+            continue
         if not food or _release_error(food, releases.get(food["release_id"])):
             continue
         key = _RELEASES[food["release_id"]][1], fdc
@@ -444,7 +478,7 @@ def observation_records(connection: sqlite3.Connection) -> Iterator[dict]:
             yield {
                 "kind": "exception",
                 "release_id": food["release_id"],
-                "fdc_id": fdc,
+                "fdc_id": _source_id(fdc),
                 "source_row_id": None,
                 "source_nutrient_id": None,
                 "field": field,

@@ -117,11 +117,9 @@ def _valid_types(table, row):
     return True
 
 
-def catalog_records(connection: sqlite3.Connection) -> Iterator[dict]:
-    """Read separate supplier assertions. No output row grants production authority."""
+def food_records(connection: sqlite3.Connection) -> Iterator[dict]:
+    """Resolve source cards and their scoped exceptions for every staging reader."""
     conflicts = _conflicting_food_ids(connection)
-    foods_by_item = {}
-    items_by_fdc = {}
     for food, error in _rows(connection, FOODS):
         if error:
             yield error
@@ -141,9 +139,6 @@ def catalog_records(connection: sqlite3.Connection) -> Iterator[dict]:
             yield {**_exception(FOODS, food, "CONFLICTING_FDC_ID"), "fdc_id": fdc}
             continue
 
-        item = food["item_id"]
-        foods_by_item[item] = fdc
-        items_by_fdc[fdc] = item
         family_reason = FAMILY_EXCEPTIONS.get(food["family_status"])
         if family_reason:
             yield {
@@ -177,6 +172,18 @@ def catalog_records(connection: sqlite3.Connection) -> Iterator[dict]:
             if product is not None
             else None,
         }
+
+
+def catalog_records(connection: sqlite3.Connection) -> Iterator[dict]:
+    """Read separate supplier assertions. No output row grants production authority."""
+    foods_by_item = {}
+    items_by_fdc = {}
+    for record in food_records(connection):
+        if record["kind"] == "food":
+            item, fdc = record["item_id"], record["fdc_id"]
+            foods_by_item[item] = fdc
+            items_by_fdc[fdc] = item
+        yield record
 
     routes = {}
     expected = set()
