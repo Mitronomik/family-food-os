@@ -1,0 +1,25 @@
+name: USDA release monitor
+
+on:
+  schedule:
+    - cron: '37 6 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usda-release-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'Mitronomik/family-food-os' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check official listings and stage changed data
+        run: python3 -m scripts.monitor_usda_releases --cache "$RUNNER_TEMP/usda" >> "$GITHUB_STEP_SUMMARY"
