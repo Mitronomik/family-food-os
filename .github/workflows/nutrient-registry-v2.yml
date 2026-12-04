@@ -4,6 +4,9 @@ name: Nutrient registry V2
 on:
   push:
     paths:
+      - 'scripts/foodos_v7_*.py'
+      - 'scripts/import_foodos_v7.py'
+      - 'backend/app/tests/test_foodos_v7_staging.py'
       - 'backend/app/domain/nutrient_vector.py'
       - 'backend/app/domain/nutrient_method_adapters.py'
       - 'backend/app/db/migrations.py'
@@ -90,6 +93,9 @@ on:
       - '.github/workflows/nutrient-registry-v2.yml'
   pull_request:
     paths:
+      - 'scripts/foodos_v7_*.py'
+      - 'scripts/import_foodos_v7.py'
+      - 'backend/app/tests/test_foodos_v7_staging.py'
       - 'backend/app/domain/nutrient_vector.py'
       - 'backend/app/domain/nutrient_method_adapters.py'
       - 'backend/app/domain/nutrition_methodology.py'
@@ -216,6 +222,7 @@ jobs:
           backend/app/tests/test_planner_application_boundary.py
           backend/app/tests/test_meal_plans.py
           backend/app/tests/test_nutrient_registry_v2.py
+          backend/app/tests/test_foodos_v7_staging.py
           backend/app/tests/test_nutrient_vector.py
           backend/app/tests/test_nutrition_methodology.py
           backend/app/tests/test_nutrition_methodology_service.py
