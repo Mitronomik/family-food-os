@@ -6,6 +6,12 @@ on:
     paths:
       - 'scripts/foodos_v7_*.py'
       - 'scripts/import_foodos_v7.py'
+      - 'scripts/usda_release_*.py'
+      - 'scripts/update_usda_releases.py'
+      - 'scripts/monitor_usda_releases.py'
+      - 'scripts/usda_monitor_checkpoint.py'
+      - '.github/workflows/usda-release-monitor.yml'
+      - 'backend/app/tests/test_usda_release_*.py'
       - 'scripts/foodos_publication_*.py'
       - 'scripts/publish_foodos_profile.py'
       - 'data/curation/foodos-v7/**'
@@ -99,6 +105,12 @@ on:
     paths:
       - 'scripts/foodos_v7_*.py'
       - 'scripts/import_foodos_v7.py'
+      - 'scripts/usda_release_*.py'
+      - 'scripts/update_usda_releases.py'
+      - 'scripts/monitor_usda_releases.py'
+      - 'scripts/usda_monitor_checkpoint.py'
+      - '.github/workflows/usda-release-monitor.yml'
+      - 'backend/app/tests/test_usda_release_*.py'
       - 'scripts/foodos_publication_*.py'
       - 'scripts/publish_foodos_profile.py'
       - 'data/curation/foodos-v7/**'
@@ -231,6 +243,10 @@ jobs:
           backend/app/tests/test_meal_plans.py
           backend/app/tests/test_nutrient_registry_v2.py
           backend/app/tests/test_foodos_v7_staging.py
+          backend/app/tests/test_usda_release_updates.py
+          backend/app/tests/test_usda_release_discovery.py
+          backend/app/tests/test_usda_release_monitor.py
+          backend/app/tests/test_usda_release_observations.py
           backend/app/tests/test_foodos_v7_publication.py
           backend/app/tests/test_nutrient_vector.py
           backend/app/tests/test_nutrition_methodology.py
