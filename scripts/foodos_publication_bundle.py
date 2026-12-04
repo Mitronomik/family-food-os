@@ -77,7 +77,8 @@ def _value(code, field, profile):
         raise ValueError(
             "Число поля расходится с подтверждённым ненулевым наблюдением."
         )
-    if field["source_unit"].lower() != field["unit"]:
+    source_unit = field["source_unit"].lower()
+    if {"ug": "µg"}.get(source_unit, source_unit) != field["unit"]:
         raise ValueError("Единица исходного наблюдения расходится с V2.")
     evidence = {
         "schema_version": V2_VALUE_EVIDENCE_SCHEMA,

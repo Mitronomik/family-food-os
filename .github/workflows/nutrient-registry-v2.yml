@@ -14,6 +14,10 @@ on:
       - 'backend/app/tests/test_usda_release_*.py'
       - 'scripts/foodos_publication_*.py'
       - 'scripts/publish_foodos_profile.py'
+      - 'scripts/foodos_batch_*.py'
+      - 'scripts/publish_foodos_catalogue.py'
+      - 'backend/app/persistence/sqlalchemy_core/foodos_publication.py'
+      - 'backend/app/tests/test_foodos_batch_*.py'
       - 'data/curation/foodos-v7/**'
       - 'backend/app/tests/test_foodos_v7_publication.py'
       - 'backend/app/tests/test_foodos_v7_staging.py'
@@ -113,6 +117,10 @@ on:
       - 'backend/app/tests/test_usda_release_*.py'
       - 'scripts/foodos_publication_*.py'
       - 'scripts/publish_foodos_profile.py'
+      - 'scripts/foodos_batch_*.py'
+      - 'scripts/publish_foodos_catalogue.py'
+      - 'backend/app/persistence/sqlalchemy_core/foodos_publication.py'
+      - 'backend/app/tests/test_foodos_batch_*.py'
       - 'data/curation/foodos-v7/**'
       - 'backend/app/tests/test_foodos_v7_publication.py'
       - 'backend/app/tests/test_foodos_v7_staging.py'
@@ -248,6 +256,7 @@ jobs:
           backend/app/tests/test_usda_release_monitor.py
           backend/app/tests/test_usda_release_observations.py
           backend/app/tests/test_foodos_v7_publication.py
+          backend/app/tests/test_foodos_batch_*.py
           backend/app/tests/test_nutrient_vector.py
           backend/app/tests/test_nutrition_methodology.py
           backend/app/tests/test_nutrition_methodology_service.py
