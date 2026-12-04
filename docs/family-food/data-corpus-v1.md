@@ -5,7 +5,7 @@
 **Authority:** later explicit user-approved product/data decision
 **Execution issue:** #67 — `DATA-CORPUS-V1 — reusable authoritative food and recipe corpus`
 
-Проект ограниченной политики [Scientific Data Authority / Auto + Exceptions](scientific-data-authority-2026-12-04.md) рассматривает автоматическую обработку первичных USDA-фактов из FoodOS v7. До принятия gate действуют текущие условия публикации.
+Для FoodOS v7 и USDA Foundation Foods / SR Legacy действует [Scientific Data Authority / Auto + Exceptions](scientific-data-authority-2026-12-04.md). Закреплённая SQLite поставщика служит основным входом. Область автоматического допуска определяется первичным источником, версией и семантикой конкретного поля.
 
 ## 1. Purpose
 
