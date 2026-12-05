@@ -211,6 +211,7 @@ def test_wrong_ascii_pin_is_rejected_before_parsing(sr_case, tmp_path):
 
 def test_fluoride_is_scientific_only_without_holding_independent_fields(
     sr_case,
+    scientific_case,  # noqa: F811
     record,  # noqa: F811
 ):
     release, policy, rows, vendors, _ = sr_case
@@ -250,6 +251,23 @@ def test_fluoride_is_scientific_only_without_holding_independent_fields(
         field["source_unit"],
     ) == (Decimal(".1"), "mg", "100.000", "UG")
     science, ingredient = record
+    card = {**scientific_case[0], "item_id": "FI_TEST_FLUORIDE"}
+    projected = _project(card, release, policy, [primary], [vendor], details=True)
+    trace = io.StringIO()
+    process_catalogue([projected], FixtureIdentity(ingredient), observation_trace=trace)
+    [decision] = json.loads("{" + trace.getvalue() + "}")[str(card["fdc_id"])]
+    assert decision["reason"] == "SOURCE_COMPONENT_CONFIRMED"
+    assert (decision["primary_lexeme"], decision["source_unit"]) == ("100.000", "UG")
+    assert (Decimal(decision["canonical_amount"]), decision["canonical_unit"]) == (
+        Decimal("0.1"),
+        "mg",
+    )
+    assert decision["mapping_status"] == "UNIT_CONVERSION_REQUIRED"
+    assert (
+        decision["definition_reference"]
+        == f"{policy.reference}#SR Legacy/2018-04/1099/FLUORIDE"
+    )
+    assert decision["unit_conversion"] == field["unit_conversion"]
     old = build_batch_bundle(science, ingredient, "same")
     assert (
         build_batch_bundle(

@@ -366,6 +366,11 @@ def _account(base, vendor_rows, source_rows, reasons, details):
                             **(
                                 {
                                     "unit_conversion": accepted["unit_conversion"],
+                                    "source_unit": accepted["source_unit"],
+                                    "mapping_status": accepted["mapping_status"],
+                                    "definition_reference": accepted[
+                                        "definition_reference"
+                                    ],
                                     "canonical_amount": accepted["amount"],
                                     "canonical_unit": accepted["unit"],
                                 }
