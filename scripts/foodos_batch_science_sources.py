@@ -13,6 +13,7 @@ from operator import itemgetter
 from types import MappingProxyType
 from zipfile import ZipFile
 
+from scripts.foodos_batch_dairy import dairy_input_portions
 from scripts.foodos_batch_egg_portions import egg_input_portions
 from scripts.usda_release_observations import (
     _ID,
@@ -151,6 +152,7 @@ class PrimaryTaxonomySubject:
     taxa: frozenset[str]
     parents: frozenset[str]
     source_classes: frozenset[str]
+    source_ids: frozenset[str] = frozenset()
 
     @classmethod
     def from_record(cls, food, attributes):
@@ -162,6 +164,7 @@ class PrimaryTaxonomySubject:
             frozenset(attributes.get("NCBI Taxon", ())),
             frozenset(attributes.get("NCBI Taxon Parent", ())),
             frozenset(attributes.get("Ontology Name For Source", ())),
+            frozenset(attributes.get("Ontology ID For Source", ())),
         )
 
 
@@ -212,6 +215,7 @@ class PrimaryRelease:
                     "NCBI Taxon",
                     "NCBI Taxon Parent",
                     "Ontology Name For Source",
+                    "Ontology ID For Source",
                 }:
                     self.item_attributes[attribute["fdc_id"]][attribute["name"]].add(
                         attribute["value"]
@@ -225,6 +229,7 @@ class PrimaryRelease:
             }
         )
         self.egg_portions = {}
+        self.dairy_portions = {}
         self.samples = defaultdict(list)
         self.protocols = {}
         if dataset == "foundation":
@@ -261,6 +266,13 @@ class PrimaryRelease:
                 self.samples,
                 self.portions,
                 release_sha256=self.digest,
+            )
+            self.dairy_portions = dairy_input_portions(
+                partial(_auxiliary, archive, self.prefix),
+                foods,
+                self.taxonomy_subjects,
+                self.samples,
+                self.portions,
             )
             self.protocols = _sample_protocols(
                 archive,

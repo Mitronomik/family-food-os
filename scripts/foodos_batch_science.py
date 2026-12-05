@@ -14,6 +14,7 @@ from app.domain.nutrient_method_adapters import REGISTRY_V2, binding_for_code
 from app.domain.nutrition_methodology import ObservationMethod
 from app.seed.food_ingredients import load_seed_entries
 
+from scripts.foodos_batch_dairy import vendor_dairy_form
 from scripts.foodos_batch_egg_portions import vendor_egg_form
 from scripts.foodos_batch_science_sources import (
     GroupCursor,
@@ -607,6 +608,16 @@ def _classify(
                 }
     if note in _NEUTRAL_NOTES:
         base["cohort_minerals"] = _cohort(seed, fields, policy)
+    if (
+        not base["mass_state"]
+        and seed
+        and mass_card
+        and mass_card.get("measured_dairy_labels")
+        and {"PROTEIN", "FAT_TOTAL", "CARBOHYDRATE_BY_DIFFERENCE", "ENERGY_KCAL"}
+        <= fields.keys()
+        and (witness := getattr(release, "dairy_portions", {}).get(fdc))
+    ):
+        base["mass_state"], base["mass_evidence"] = "INPUT", witness
     return base
 
 
@@ -749,17 +760,22 @@ def scan_science(
                 yield _account(base, vendor, (), {}, details)
                 continue
             mass_card = mass_cards.get(fdc)
-            if direct_names is not None and str(fdc) in getattr(
-                release, "egg_portions", {}
-            ):
+            egg = str(fdc) in getattr(release, "egg_portions", {})
+            dairy = (
+                str(fdc) in getattr(release, "dairy_portions", {})
+                and str(fdc) in policy.seed
+            )
+            if direct_names is not None and (egg or dairy):
                 facets = tuple(
                     connection.execute(
                         "SELECT axis, code FROM v7_item_facet WHERE item_id = ?",
                         (card["item_id"],),
                     )
                 )
-                if vendor_egg_form(card, direct_names(fdc), facets):
+                if egg and vendor_egg_form(card, direct_names(fdc), facets):
                     mass_card = {**card, "measured_egg_labels": True}
+                elif dairy and vendor_dairy_form(card, direct_names(fdc), facets):
+                    mass_card = {**card, "measured_dairy_labels": True}
             scientific = _project(
                 card,
                 release,
