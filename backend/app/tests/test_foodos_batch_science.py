@@ -997,3 +997,29 @@ def test_dry_evidence_preserves_the_pinned_supplier_card(scientific_case, monkey
         card, release, policy, primary.values(), vendor.values(), mass_card=evidence
     )
     assert result["card"] == unchanged and result["mass_state"] == "INPUT"
+
+
+@pytest.mark.parametrize(
+    ("primary_ok", "vendor_ok", "expected"),
+    [(True, True, "INPUT"), (True, False, None), (False, True, None)],
+)
+def test_egg_witness_reaches_batch_projection_only_for_confirmed_forms(
+    scientific_case, primary_ok, vendor_ok, expected
+):
+    card, release, policy, raw, vendor = scientific_case
+    fdc = str(card["fdc_id"])
+    description = "Eggs, Grade A, Large, egg whole"
+    release.foods[fdc].update(description=description, food_category_id="1")
+    card.update(description_en=description, state_code="unspecified")
+    release.egg_portions = {fdc: "verified source portion"} if primary_ok else {}
+    result = _project(
+        card,
+        release,
+        policy,
+        raw.values(),
+        vendor.values(),
+        mass_card={**card, "measured_egg_labels": vendor_ok},
+    )
+    assert result["mass_state"] == expected
+    assert result["mass_evidence"] == ("verified source portion" if expected else None)
+    assert "PROTEIN" in result["fields"]
