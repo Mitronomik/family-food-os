@@ -41,6 +41,8 @@
 
 > **FoodOS Catalogue Expansion, 2026-12-04.** After #355, [batch catalogue publication and canonical identity creation](foodos-batch-catalogue-contract-2026-12-04.md) take priority over additional update tooling. Process the full supplier catalogue, publish eligible profiles and nutrients, qualify applicable transformations, then demonstrate one composed meal and Shopping V2 before the diagnostic week. Existing data, subject and release gates continue to apply.
 
+> **2026-12-05.** Scale category and source-method rules before further single-species work. The [category and method proposal](foodos-category-methods-2026-12-05.md) records the evidence and the separate owner decision required to grant additional scientific authority.
+
 ## 1. Authority
 
 This document is the repository-local source of truth for FamilyFoodOS product
