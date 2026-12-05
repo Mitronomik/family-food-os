@@ -37,7 +37,11 @@ class HeldProfile(ValueError):
 
 
 def build_batch_bundle(
-    science: dict, ingredient: ReviewedIngredientSpec, semantic_key: str
+    science: dict,
+    ingredient: ReviewedIngredientSpec,
+    semantic_key: str,
+    *,
+    proven_pair=None,
 ):
     card = science["card"]
     # The sealed V2 envelope requires equal source/canonical magnitudes and units.
@@ -129,6 +133,10 @@ def build_batch_bundle(
         "mass_state": science["mass_state"],
         "mass_evidence": science["mass_evidence"],
     }
+    if proven_pair is not None:
+        facts["proven_pair"] = proven_pair
+        facts["identity_rule"] = proven_pair["rule"]
+        facts["catalogue_policy_revision"] = "7c87eb2067662e807c3db4cb256a0dcd4225e394"
     values = tuple(
         _value(code, field, profile) for code, field in sorted(fields.items())
     )

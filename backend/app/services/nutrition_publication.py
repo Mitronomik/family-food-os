@@ -1,11 +1,11 @@
 """Reviewed transactional publication of one V2 nutrition/ATOMIC bundle."""
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
-import json
 from uuid import UUID, uuid4
 
 from app.domain.food_composition import (
@@ -178,7 +178,7 @@ class ReviewedNutritionPublicationService:
         now = self._publication_time()
         with self._write_scope_factory() as uow:
             try:
-                result = self._apply_bundle(uow, bundle, now=now)
+                result = self.apply_in_transaction(uow, bundle, now=now)
                 if result.bundle_created:
                     uow.commit()
             except (
@@ -203,7 +203,7 @@ class ReviewedNutritionPublicationService:
             )
         return now.astimezone(timezone.utc)
 
-    def _apply_bundle(
+    def apply_in_transaction(
         self,
         uow: NutritionPublicationUnitOfWork,
         bundle: ReviewedNutritionPublicationBundle,
@@ -691,7 +691,7 @@ class ReviewedNutritionBatchPublicationService:
             try:
                 replay = self._preflight_batch_state(uow, bundles, now=now)
                 results = tuple(
-                    self._single._apply_bundle(uow, bundle, now=now)
+                    self._single.apply_in_transaction(uow, bundle, now=now)
                     for bundle in bundles
                 )
                 if replay:

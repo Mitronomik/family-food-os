@@ -491,6 +491,8 @@ def _classify(card, release, policy, source_rows, vendor_rows, issue_ids, reason
         "mass_state": None,
         "mass_evidence": None,
         "ndb": subtype.get("NDB_number"),
+        "item_attributes": getattr(release, "item_attributes", {}).get(fdc, {}),
+        "primary_taxonomy": getattr(release, "taxonomy_subjects", None),
     }
     if (
         not food
@@ -649,6 +651,13 @@ def scan_science(
                 release for release in releases.values() if release.kind == "SR Legacy"
             )
             sr.sr_origin = SRLegacyOrigin(sr_ascii, sr)
+        # Classify from the complete primary subtype tables. A damaged supplier
+        # NDB or dropped staging row cannot make a third source disappear.
+        primary_cohorts = defaultdict(set)
+        for release in releases.values():
+            for source_id, subtype in release.subtypes.items():
+                if subtype and (ndb := subtype.get("NDB_number")):
+                    primary_cohorts[ndb].add((release.kind, source_id))
         staged = GroupCursor(_staged_rows(connection, details))
         for fdc, card in sorted(cards.items()):
             vendor = staged.take(fdc)
@@ -673,7 +682,7 @@ def scan_science(
                 }
                 yield _account(base, vendor, (), {}, details)
                 continue
-            yield _project(
+            scientific = _project(
                 card,
                 release,
                 policy,
@@ -682,3 +691,8 @@ def scan_science(
                 unresolved_issues[fdc],
                 details=details,
             )
+            ndb = scientific["ndb"]
+            primary_refs = primary_cohorts.get(ndb, set())
+            if len(primary_refs) > 1:
+                scientific["primary_ndb_members"] = primary_refs
+            yield scientific

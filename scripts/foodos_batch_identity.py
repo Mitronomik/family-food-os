@@ -139,8 +139,41 @@ def _dictionary(archive):
             _copy_verified(source, image, FOODOS_V7.zip_size, FOODOS_V7.zip_sha256)
         image.seek(0)
         names = defaultdict(set)
+        heads = defaultdict(set)
+        qualifiers = defaultdict(set)
         with ZipFile(image) as package:
             for path in package.namelist():
+                if path == "FoodOS_v7/classifier/qualifiers.txt":
+                    with (
+                        package.open(path) as raw,
+                        TextIOWrapper(raw, encoding="utf-8-sig") as text,
+                    ):
+                        for line in text:
+                            if line.strip() and not line.startswith("#"):
+                                sources, russian = line.strip().split("|")
+                                for term in sources.split("="):
+                                    qualifiers[_key(term)].add(_key(russian))
+                if path in (
+                    "FoodOS_v7/classifier/heads.txt",
+                    "FoodOS_v7/classifier/extra_heads.txt",
+                ):
+                    with (
+                        package.open(path) as raw,
+                        TextIOWrapper(raw, encoding="utf-8-sig") as text,
+                    ):
+                        for line in text:
+                            if not line.strip() or line.startswith("#"):
+                                continue
+                            sources, russian, *aliases = line.strip().split("|")
+                            for source in sources.split("="):
+                                heads[_key(source)].add(
+                                    (
+                                        _key(russian),
+                                        tuple(_key(v) for v in aliases[0].split(";"))
+                                        if aliases
+                                        else (),
+                                    )
+                                )
                 if not re.fullmatch(r"FoodOS_v7/classifier/[a-z_]+_names\.tsv", path):
                     continue
                 with (
@@ -155,7 +188,7 @@ def _dictionary(archive):
                             and columns[0].isdigit()
                         ):
                             names[int(columns[0])].add(columns[1].strip())
-        return names
+        return names, heads, qualifiers
 
 
 def _reuse(seed):
@@ -177,7 +210,7 @@ class CatalogueIdentities:
     """One local index over a verified v7 database and the accepted platform seed."""
 
     def __init__(self, connection: sqlite3.Connection, archive: Path):
-        self._names = _dictionary(archive)
+        self._names, self.heads, self.qualifiers = _dictionary(archive)
         self._seeds = {
             int(s.nutrition.source_id): s
             for s in load_seed_entries()
@@ -265,6 +298,17 @@ class CatalogueIdentities:
             fdc = card["fdc_id"]
             if fdc in self._seeds:
                 self._possible_existing[item].add(fdc)
+
+    def direct_names(self, fdc):
+        return self._names.get(fdc, set())
+
+    def seed_edition(self, fdc):
+        seed = self._seeds.get(fdc)
+        return seed.nutrition.source_version if seed else None
+
+    def seed_spec(self, fdc):
+        seed = self._seeds.get(fdc)
+        return _reuse(seed) if seed is not None else None
 
     @staticmethod
     def possible_name_match(semantic_key: str, stored_name: str) -> bool:

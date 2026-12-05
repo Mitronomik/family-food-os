@@ -49,7 +49,8 @@ def _stable_receipts(report):
 
 def _check_persisted_receipts(old, engine, report):
     new_values = Counter()
-    created = new_foods = 0
+    created = 0
+    new_foods = set()
     with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
         for record in report["receipts"]:
             food_id, profile_id, version_id = (
@@ -102,19 +103,20 @@ def _check_persisted_receipts(old, engine, report):
             if fresh:
                 created += 1
                 new_values.update(v.definition.code for v in vector.values)
-                new_foods += (
+                if (
                     old.execute(
                         "SELECT id FROM food_ingredients WHERE id=?", (food_id.hex,)
                     ).fetchone()
                     is None
-                )
+                ):
+                    new_foods.add(food_id)
     if (
         created != report["counts"].get("new_profiles", 0)
         or len(report["receipts"]) - created
         != report["counts"].get("replayed_profiles", 0)
-        or len(report["receipts"]) - new_foods
+        or len(report["receipts"]) - len(new_foods)
         != report["counts"].get("reused_ingredients", 0)
-        or new_foods != report["counts"].get("new_ingredients", 0)
+        or len(new_foods) != report["counts"].get("new_ingredients", 0)
         or new_values != report["new_values_by_nutrient"]
     ):
         raise ValueError("Изменения в целевом каталоге расходятся с агрегатами отчёта.")
