@@ -10,12 +10,15 @@ from decimal import Decimal
 from pathlib import Path
 from sqlite3 import Connection
 
-from backend.app.domain.nutrition_methodology import ObservationMethod
+from app.domain.nutrient_method_adapters import REGISTRY_V2, binding_for_code
+from app.domain.nutrition_methodology import ObservationMethod
+
 from scripts.foodos_batch_science_sources import (
     GroupCursor,
     PrimaryRelease,
     measured_state,
 )
+from scripts.foodos_batch_sr_origin import ORIGIN_POLICY, SRLegacyOrigin
 from scripts.foodos_v7_catalog import food_records
 from scripts.foodos_v7_observations import _RELEASES, _decimal, observation_records
 from scripts.usda_release_observations import (
@@ -53,13 +56,44 @@ class _Policy:
             )["entries"],
             "canonical_code",
         )
+        self.origin_codes = {
+            code
+            for code, entry in registry.items()
+            if entry
+            and entry["definition_kind"] == "DIRECT_COMPONENT"
+            and code not in {*_REQUIRED.values(), "ENERGY_KCAL"}
+            and (
+                (binding := binding_for_code(REGISTRY_V2, code)) is None
+                or ObservationMethod.PUBLISHED in binding.allowed_methods
+            )
+        }
         self.mappings = {}
         for row in json.loads(mapping_data)["mappings"]:
             definition = registry.get(row["canonical_code"])
             if (
                 row["source_name"] == "USDA_FDC"
-                and row["mapping_status"] in {"EXACT", "METHOD_SPECIFIC"}
-                and row["unit_conversion_required"] is False
+                and (
+                    row["mapping_status"] in {"EXACT", "METHOD_SPECIFIC"}
+                    and row["unit_conversion_required"] is False
+                    or (
+                        row["source_nutrient_id"],
+                        row["canonical_code"],
+                        row["mapping_status"],
+                        row["source_unit"],
+                        row["canonical_unit"],
+                        row["conversion_divisor"],
+                        row["unit_conversion_required"],
+                    )
+                    == (
+                        "1099",
+                        "FLUORIDE",
+                        "UNIT_CONVERSION_REQUIRED",
+                        "UG",
+                        "mg",
+                        "1000",
+                        True,
+                    )
+                )
                 and definition
                 and definition["canonical_unit"] == row["canonical_unit"]
             ):
@@ -208,13 +242,34 @@ def _resolve_field(component, raws, staged, release, policy):
             method = ObservationMethod.PUBLISHED.value
         else:
             return None, "COMPONENT_ASSAY_NOT_ESTABLISHED"
+    if (
+        not method
+        and not row["derivation_id"]
+        and getattr(release, "sr_origin", None)
+        and mapping["mapping_status"] == "EXACT"
+        and mapping["canonical_code"] in policy.origin_codes
+    ):
+        evidence, issue = release.sr_origin.resolve(release, row, definition)
+        if issue:
+            return None, issue
+        method = ObservationMethod.PUBLISHED.value
     if not method:
         return None, "SOURCE_METHOD_OUTSIDE_POLICY"
     method_evidence = {"method_evidence": evidence} if evidence else {}
     code = mapping["canonical_code"]
+    amount = str(vendor["amount_per_100g"])
+    if mapping["mapping_status"] == "UNIT_CONVERSION_REQUIRED":
+        # Divide by 1000 exactly even when the input exceeds the Decimal context precision.
+        sign, digits, exponent = Decimal(row["amount"]).as_tuple()
+        amount = str(Decimal((sign, digits, exponent - 3)))
+        method_evidence["unit_conversion"] = {
+            "divisor": mapping["conversion_divisor"],
+            "rule": mapping["conversion_evidence_ref"],
+            "publication_hold": "V2_UNIT_CONVERSION_UNSUPPORTED",
+        }
     return {
         **method_evidence,
-        "amount": str(vendor["amount_per_100g"]),
+        "amount": amount,
         "source_unit": definition["unit_name"],
         "unit": mapping["canonical_unit"],
         "primary_lexeme": row["amount"],
@@ -233,7 +288,13 @@ def _resolve_field(component, raws, staged, release, policy):
 def _cohort(seed, fields, policy):
     if not seed or seed["canonical_code"] == "CUCUMBER":
         return 0
-    by_id = {str(f["source_nutrient_id"]): f for f in fields.values()}
+    # The first-batch receipt counts the original scientific cohort. Newly
+    # recovered source classes still qualify in the full scan below it.
+    by_id = {
+        str(f["source_nutrient_id"]): f
+        for f in fields.values()
+        if f.get("method_evidence", {}).get("policy") != ORIGIN_POLICY
+    }
     for key in ("1003", "1004", "1005", seed["energy_nutrient_id"]):
         historical = policy.crosswalk.get((seed["source_id"], key))
         row = by_id.get(key)
@@ -302,6 +363,15 @@ def _account(base, vendor_rows, source_rows, reasons, details):
                             else None,
                             "method_code": accepted.get("method_code"),
                             "method_evidence": accepted.get("method_evidence"),
+                            **(
+                                {
+                                    "unit_conversion": accepted["unit_conversion"],
+                                    "canonical_amount": accepted["amount"],
+                                    "canonical_unit": accepted["unit"],
+                                }
+                                if "unit_conversion" in accepted
+                                else {}
+                            ),
                             "qualifiers": {k: fact[k] for k in _QUALIFIERS}
                             if fact
                             else None,
@@ -466,6 +536,12 @@ def _classify(card, release, policy, source_rows, vendor_rows, issue_ids, reason
             field, reason = None, "DUPLICATE_SOURCE_ROW"
         elif component in _ENERGY and component != energy:
             field, reason = None, "ALTERNATIVE_ENERGY_NOT_SELECTED"
+        elif component in {"1062", "1110"} and any(
+            _NUM.fullmatch(r["amount"])
+            for native in (_ENERGY if component == "1062" else ("1114",))
+            for r in raw.get(native, ())
+        ):
+            field, reason = None, "ALTERNATIVE_UNIT_NOT_SELECTED"
         elif component in affected:
             field, reason = None, "COMPONENT_SOURCE_NOTE"
         else:
@@ -538,7 +614,12 @@ def _staged_rows(connection, details=False):
 
 
 def scan_science(
-    connection: Connection, foundation: Path, sr_legacy: Path, *, details: bool = False
+    connection: Connection,
+    foundation: Path,
+    sr_legacy: Path,
+    *,
+    details: bool = False,
+    sr_ascii: Path | None = None,
 ) -> Iterator[dict]:
     """Project release-scoped nutrition from the caller's verified FoodOS snapshot, without writing."""
     cards = {r["fdc_id"]: r for r in food_records(connection) if r["kind"] == "food"}
@@ -558,6 +639,11 @@ def scan_science(
             )
             for key, spec in _RELEASES.items()
         }
+        if sr_ascii is not None:
+            sr = next(
+                release for release in releases.values() if release.kind == "SR Legacy"
+            )
+            sr.sr_origin = SRLegacyOrigin(sr_ascii, sr)
         staged = GroupCursor(_staged_rows(connection, details))
         for fdc, card in sorted(cards.items()):
             vendor = staged.take(fdc)

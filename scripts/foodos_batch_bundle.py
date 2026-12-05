@@ -40,7 +40,12 @@ def build_batch_bundle(
     science: dict, ingredient: ReviewedIngredientSpec, semantic_key: str
 ):
     card = science["card"]
-    fields = science["fields"]
+    # The sealed V2 envelope requires equal source/canonical magnitudes and units.
+    fields = {
+        code: field
+        for code, field in science["fields"].items()
+        if field["mapping_status"] != "UNIT_CONVERSION_REQUIRED"
+    }
     if science["source_issue"]:
         raise HeldProfile(science["source_issue"])
     if not fields:
