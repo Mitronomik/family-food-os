@@ -14,6 +14,7 @@ from types import MappingProxyType
 from zipfile import ZipFile
 
 from scripts.foodos_batch_dairy import dairy_input_portions
+from scripts.foodos_batch_grain import grain_input_witnesses
 from scripts.foodos_batch_egg_portions import egg_input_portions
 from scripts.usda_release_observations import (
     _ID,
@@ -230,6 +231,7 @@ class PrimaryRelease:
         )
         self.egg_portions = {}
         self.dairy_portions = {}
+        self.grain_inputs = {}
         self.samples = defaultdict(list)
         self.protocols = {}
         if dataset == "foundation":
@@ -266,6 +268,12 @@ class PrimaryRelease:
                 self.samples,
                 self.portions,
                 release_sha256=self.digest,
+            )
+            self.grain_inputs = grain_input_witnesses(
+                partial(_auxiliary, archive, self.prefix),
+                foods,
+                self.taxonomy_subjects,
+                self.samples,
             )
             self.dairy_portions = dairy_input_portions(
                 partial(_auxiliary, archive, self.prefix),
