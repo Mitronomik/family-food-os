@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from decimal import Decimal, InvalidOperation, localcontext
 from uuid import UUID
 
@@ -114,6 +114,13 @@ class ReviewedRecipeProcess:
 class ReviewedHotYieldPackage:
     revision: str
     assignments: tuple[ReviewedRecipeProcess, ...]
+    sources: release.SourceMaterial | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    def manifest_digest(self) -> str:
+        # Source bytes have independent scientific pins; pin only the recipe assignment here.
+        return snapshot_digest((self.revision, self.assignments))
 
 
 @dataclass(frozen=True)
@@ -325,7 +332,46 @@ def _recipe(detail, pins: HotYieldPins, process: ReviewedRecipeProcess):
     return row
 
 
-def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
+def _verify_published_inputs(sources, edition, row, study, assignment, pins):
+    _require(sources is not None, "SOURCE_EVIDENCE_BYTES_UNAVAILABLE")
+    try:
+        if len(sources.primary) != len(release.FILES):
+            raise ValueError("Unexpected primary file set.")
+        primary_rows = release.release_rows(dict(sources.primary))
+        studies, _ = release.extract_rows(sources.study, edition.study, "csv_row")
+        assignments, _ = release.extract_rows(
+            sources.assignments, edition.assignment, "route_id"
+        )
+    except (AttributeError, TypeError, KeyError, ValueError) as exc:
+        raise _Hold("SOURCE_EVIDENCE_BYTES_CONFLICT") from exc
+    selected_rows = [
+        actual
+        for actual in primary_rows.get(row["ndb"], ())
+        if actual["csv_row"] == row["csv_row"]
+    ]
+    _require(selected_rows == [row], "SOURCE_PRIMARY_ROW_CONFLICT")
+    _require(studies.get(row["csv_row"]) == [study], "SOURCE_STUDY_ENTRY_CONFLICT")
+    # Identical duplicate references are coalesced by the source publisher.
+    entries = [
+        entry
+        for group in assignments.values()
+        for entry in group
+        if entry.get("application_reference") == pins.application_reference
+    ]
+    _require(
+        entries
+        and all(entry == assignment for entry in entries)
+        and assignment["route_id"] == pins.route_id,
+        "SOURCE_ASSIGNMENT_ENTRY_CONFLICT",
+    )
+
+
+def _route(
+    scope,
+    pins: HotYieldPins,
+    process: ReviewedRecipeProcess,
+    sources: release.SourceMaterial | None,
+):
     root = scope.compositions.get(pins.terminal_id)
     atom = scope.compositions.get(pins.atomic_id)
     _require(
@@ -558,12 +604,18 @@ def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
         and verified["hot_ndb"].strip().zfill(5) == row["ndb"],
         "SOURCE_EXTRACT_CONFLICT",
     )
+    editions = [
+        pair
+        for pair in release.REVIEWED_EXTRACT_EDITIONS
+        if pair.matches(review["study_sha256"], review["assignment_sha256"])
+    ]
+    _require(bool(editions), "SOURCE_EVIDENCE_EDITION_UNAVAILABLE")
+    _verify_published_inputs(sources, editions[0], row, study, assignment, pins)
+    ids = release.published_ids(atom.id, pins.route_id, pins.application_reference)
     _require(
-        any(
-            pair.matches(review["study_sha256"], review["assignment_sha256"])
-            for pair in release.REVIEWED_EXTRACT_EDITIONS
-        ),
-        "SOURCE_EVIDENCE_EDITION_UNAVAILABLE",
+        (root.id, model.id, transformation.id, node.id, step.id)
+        == (ids.composition, ids.model, ids.transformation, ids.node, ids.step),
+        "SOURCE_GRAPH_IDENTITY_CONFLICT",
     )
     hashes = (
         assignment["raw_release_sha256"],
@@ -677,7 +729,7 @@ def calculate_expected_hot_yield(
     share_pin = _share_pin(k)
     verified_recipe = False
     revision = package.revision if package else None
-    digest = snapshot_digest(package) if package else None
+    digest = package.manifest_digest() if package else None
     try:
         detail = _verified_recipe(scope, pins)
         verified_recipe = True
@@ -733,7 +785,7 @@ def calculate_expected_hot_yield(
                 _require(prior.binding_pin == binding_pin, "STALE_BINDING")
             _binding_ok(scope, binding, pins, process)
             try:
-                root, source = _route(scope, pins, process)
+                root, source = _route(scope, pins, process, package.sources)
             except (_Hold, CompositionUnavailableError, NutrientVectorUnavailableError):
                 raise
             except (

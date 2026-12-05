@@ -51,6 +51,17 @@ make_bundle = batch.make_bundle
 engine = batch.engine
 
 
+def _source_material(path):
+    from app.domain import usda_cooking_yields_release2 as release
+
+    pair = release.current_extracts()
+    return release.SourceMaterial(
+        tuple((name, (path / name).read_bytes()) for name in release.FILES),
+        (path / pair.study[0]).read_bytes(),
+        (path / pair.assignment[0]).read_bytes(),
+    )
+
+
 def _add_recipe(engine, food, quantity, base, optional=False, second=False):
     stamp = datetime(2026, 1, 1, tzinfo=timezone.utc)
     recipe = Recipe(
@@ -123,7 +134,7 @@ def _add_recipe(engine, food, quantity, base, optional=False, second=False):
 
 
 @pytest.fixture
-def case(engine, make_yield_case, monkeypatch):
+def case(engine, make_yield_case, monkeypatch, tmp_path):
     def create(
         *,
         quantity=D("250"),
@@ -200,11 +211,13 @@ def case(engine, make_yield_case, monkeypatch):
         return process, root
 
     def approve(a):
-        package = hot.ReviewedHotYieldPackage("fixture/version-1", (a,))
+        package = hot.ReviewedHotYieldPackage(
+            "fixture/version-1", (a,), _source_material(tmp_path)
+        )
         monkeypatch.setattr(
             hot,
             "_REVIEWED_PACKAGES",
-            frozenset(((package.revision, snapshot_digest(package)),)),
+            frozenset(((package.revision, package.manifest_digest()),)),
         )
         return package
 
@@ -293,7 +306,7 @@ def test_forged_and_ambiguous_evidence_is_not_authority(case, monkeypatch):
     monkeypatch.setattr(
         hot,
         "_REVIEWED_PACKAGES",
-        frozenset(((twice.revision, snapshot_digest(twice)),)),
+        frozenset(((twice.revision, twice.manifest_digest()),)),
     )
     assert service.expected_hot_yield(a.pins, twice).issue == "ASSIGNMENT_PIN_CONFLICT"
 
@@ -702,7 +715,7 @@ def test_newer_recipe_version_does_not_redirect_a_pinned_recipe_or_row(case, eng
 
 
 def test_real_source_writer_and_cold_recipe_operator_share_the_same_contract(
-    published_yield_case, monkeypatch
+    published_yield_case, monkeypatch, tmp_path
 ):
     run, assignment, initial, bundle, engine, database = published_yield_case
     report = run()
@@ -774,11 +787,13 @@ def test_real_source_writer_and_cold_recipe_operator_share_the_same_contract(
         D("2"),
         "synthetic recipe p1 equal servings",
     )
-    package = hot.ReviewedHotYieldPackage("synthetic-recipe-process-1", (process,))
+    package = hot.ReviewedHotYieldPackage(
+        "synthetic-recipe-process-1", (process,), _source_material(tmp_path)
+    )
     monkeypatch.setattr(
         hot,
         "_REVIEWED_PACKAGES",
-        frozenset(((package.revision, snapshot_digest(package)),)),
+        frozenset(((package.revision, package.manifest_digest()),)),
     )
     svc = create_recipe_nutrition_v2_service(engine)
     before = _logical_snapshot(database.path)
@@ -817,6 +832,10 @@ def test_real_source_writer_and_cold_recipe_operator_share_the_same_contract(
         "other_study",
         "other_assignment",
         "foreign_foodos",
+        "fake_study_contents",
+        "fake_assignment_contents",
+        "fake_limit",
+        "different_graph_ids",
     ),
 )
 def test_reviewed_recipe_cannot_vouch_for_an_unapproved_source(case, engine, damage):
@@ -832,7 +851,13 @@ def test_reviewed_recipe_cannot_vouch_for_an_unapproved_source(case, engine, dam
         proof = json.loads(original.provenance.evidence_reference)
         verified = proof["verified_inputs"]
         study = verified["study"]
-        if damage == "foreign_foodos":
+        if damage == "fake_study_contents":
+            study["methodology_page"] = 1
+        elif damage == "fake_assignment_contents":
+            verified["assignment"]["input_mass_reference"] = "a different measured line"
+        elif damage == "fake_limit":
+            proof["release_row"]["minimum"] = "60"
+        elif damage == "foreign_foodos":
             verified["foodos_zip_sha256"] = "6" * 64
         elif damage == "hot_ndb":
             verified["hot_ndb"] = "99999"
@@ -876,17 +901,17 @@ def test_reviewed_recipe_cannot_vouch_for_an_unapproved_source(case, engine, dam
         provenance_sha256=snapshot_digest(prov),
     )
     result = svc.expected_hot_yield(pins, approve(replace(process, pins=pins)))
+    reasons = {
+        "other_study": "SOURCE_EVIDENCE_EDITION_UNAVAILABLE",
+        "other_assignment": "SOURCE_EVIDENCE_EDITION_UNAVAILABLE",
+        "foreign_foodos": "RAW_PROFILE_BASIS_CONFLICT",
+        "fake_study_contents": "SOURCE_STUDY_ENTRY_CONFLICT",
+        "fake_assignment_contents": "SOURCE_ASSIGNMENT_ENTRY_CONFLICT",
+        "fake_limit": "SOURCE_PRIMARY_ROW_CONFLICT",
+        "different_graph_ids": "SOURCE_GRAPH_IDENTITY_CONFLICT",
+    }
     assert (
-        result.issue
-        == (
-            "SOURCE_EVIDENCE_EDITION_UNAVAILABLE"
-            if damage in {"other_study", "other_assignment"}
-            else (
-                "RAW_PROFILE_BASIS_CONFLICT"
-                if damage == "foreign_foodos"
-                else "SOURCE_EXTRACT_CONFLICT"
-            )
-        )
+        result.issue == reasons.get(damage, "SOURCE_EXTRACT_CONFLICT")
         and result.expected_line_g is None
     )
 
@@ -902,7 +927,7 @@ def test_overlapping_package_revisions_do_not_block_other_reviewed_editions(
     monkeypatch.setattr(
         hot,
         "_REVIEWED_PACKAGES",
-        frozenset((p.revision, snapshot_digest(p)) for p in (first, fork, neighbor)),
+        frozenset((p.revision, p.manifest_digest()) for p in (first, fork, neighbor)),
     )
     assert svc.expected_hot_yield(process.pins, neighbor).expected_line_g == D("182.5")
     for p in (first, fork):
@@ -996,3 +1021,79 @@ def test_source_extract_rotation_preserves_only_the_original_pair(case, monkeypa
         unavailable.issue == "SOURCE_EVIDENCE_EDITION_UNAVAILABLE"
         and unavailable.expected_line_g is None
     )
+
+
+def test_receipt_shaped_graph_with_correct_ids_cannot_invent_a_new_primary_percentage(
+    case, monkeypatch
+):
+    # A legitimate percent, all four source file pins and both extract pins exist.
+    # An independently reviewed recipe package cannot authorize a different percent.
+    import json
+
+    from app.persistence.sqlalchemy_core.food_composition_repository import (
+        SqlAlchemyFoodCompositionRepository as Repo,
+    )
+
+    create, approve, svc = case
+    process, original = create()
+    evidence = json.loads(original.provenance.evidence_reference)
+    evidence["release_row"]["percent"] = "94"
+    evidence["verified_inputs"]["study"]["primary"]["percent"] = "94"
+    fake = replace(original.provenance, evidence_reference=json.dumps(evidence))
+    original_read = Repo.get
+
+    def read_version(self, key):
+        row = original_read(self, key)
+        return replace(row, provenance=fake) if key == original.id else row
+
+    monkeypatch.setattr(Repo, "get", read_version)
+
+    def replace_facts(method, **other):
+        read = getattr(Repo, method)
+
+        def changed(self, key):
+            return replace(read(self, key), provenance=fake, **other)
+
+        monkeypatch.setattr(Repo, method, changed)
+
+    replace_facts("yield_model", factor=D("0.94"))
+    replace_facts("transformation")
+    replace_facts("applicability")
+    forged = replace(
+        process, pins=replace(process.pins, provenance_sha256=snapshot_digest(fake))
+    )
+    result = svc.expected_hot_yield(forged.pins, approve(forged))
+    assert (
+        result.issue == "SOURCE_PRIMARY_ROW_CONFLICT" and result.expected_line_g is None
+    )
+
+
+@pytest.mark.parametrize(
+    "damage,reason",
+    (
+        ("absent", "SOURCE_EVIDENCE_BYTES_UNAVAILABLE"),
+        ("primary", "SOURCE_EVIDENCE_BYTES_CONFLICT"),
+        ("study", "SOURCE_EVIDENCE_BYTES_CONFLICT"),
+        ("assignment", "SOURCE_EVIDENCE_BYTES_CONFLICT"),
+    ),
+)
+def test_historical_material_must_exist_and_match_its_independent_edition(
+    case, damage, reason
+):
+    create, approve, svc = case
+    process, _ = create()
+    package = approve(process)
+    material = package.sources
+    if damage == "absent":
+        material = None
+    elif damage == "primary":
+        name, contents = material.primary[0]
+        material = replace(
+            material, primary=((name, contents + b" "), *material.primary[1:])
+        )
+    elif damage == "study":
+        material = replace(material, study=material.study + b" ")
+    else:
+        material = replace(material, assignments=material.assignments + b" ")
+    result = svc.expected_hot_yield(process.pins, replace(package, sources=material))
+    assert result.issue == reason and result.expected_line_g is None

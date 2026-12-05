@@ -1,6 +1,5 @@
 """Release 2 application of separately pinned study and assignment extracts."""
 
-import hashlib
 import json
 import unicodedata
 from decimal import Decimal, InvalidOperation
@@ -56,16 +55,7 @@ def _extract(directory, pin, field):
     filename, size, digest = pin
     with (directory / filename).open("rb") as stream:
         raw = stream.read(size + 1)
-    if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
-        raise ValueError("Закреплённая выписка протокола или назначения повреждена.")
-    grouped = {}
-    entries = json.loads(raw)
-    if not isinstance(entries, list):
-        raise ValueError("Закреплённая выписка должна содержать список строк.")  # noqa: TRY004
-    for entry in entries:
-        if isinstance(entry, dict) and type(entry.get(field)) in (str, int):
-            grouped.setdefault(entry[field], []).append(entry)
-    return grouped, digest
+    return release.extract_rows(raw, pin, field)
 
 
 def load_applications(directory):

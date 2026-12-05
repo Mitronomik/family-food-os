@@ -1,6 +1,18 @@
 """Edition pins for the USDA Cooking Yields Release 2 source policy."""
 
-from dataclasses import dataclass
+import csv
+import hashlib
+import io
+import json
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from decimal import Decimal
+from uuid import NAMESPACE_URL, UUID, uuid5
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from app.domain.nutrient_vector_backfill_v1 import canonical_json
 
 METHODOLOGY = "USDA_CookingYields_MeatPoultry02.pdf"
 METHODOLOGY_SHA256 = "69492fdf8334e8fbcf4a9204e70d685cbca5cf32f6e99a6648976db833e53765"
@@ -77,4 +89,165 @@ def current_extracts() -> EvidenceEdition:
         REVIEWED_EXTRACT_EDITIONS[-1]
         if REVIEWED_EXTRACT_EDITIONS
         else EvidenceEdition()
+    )
+
+
+XML_NAMESPACE = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_FIELDS = (
+    "group",
+    "ndb",
+    "description",
+    "method",
+    "percent",
+    "samples",
+    "sd",
+    "minimum",
+    "maximum",
+    "moisture_change",
+    "fat_change",
+    "year",
+)
+
+
+def normalized_ndb(value):
+    if value and re.fullmatch(r"[0-9]{1,5}", value.strip()):
+        return value.strip().zfill(5)
+    return None
+
+
+def _sheet_rows(content):
+    # Bytes are hash-checked before the pinned workbook's XML is opened.
+    with ZipFile(io.BytesIO(content)) as archive:
+        strings = [
+            "".join(node.itertext())
+            for node in ET.fromstring(archive.read("xl/sharedStrings.xml"))
+        ]
+        sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        for row in sheet.iter(XML_NAMESPACE + "row"):
+            cells = {}
+            for cell in row.findall(XML_NAMESPACE + "c"):
+                value = cell.findtext(XML_NAMESPACE + "v")
+                if value is not None:
+                    col = cell.attrib["r"].rstrip("0123456789")
+                    cells[col] = strings[int(value)] if cell.get("t") == "s" else value
+            if cells.get("L", "").strip().isdigit():
+                yield (
+                    int(row.attrib["r"]),
+                    dict(
+                        zip(
+                            _FIELDS, (cells.get(c) for c in "ABCDEFGHIJKL"), strict=True
+                        )
+                    ),
+                )
+
+
+def release_rows(content: dict[str, bytes]):
+    if set(content) != set(FILES):
+        raise ValueError("Набор файлов не соответствует закреплённому выпуску USDA.")
+    for name, (size, digest) in FILES.items():
+        data = content[name]
+        if (
+            not isinstance(data, bytes)
+            or len(data) != size
+            or hashlib.sha256(data).hexdigest() != digest
+        ):
+            raise ValueError(
+                f"Файл {name} не соответствует закреплённому выпуску USDA."
+            )
+    dictionary_rows = csv.DictReader(
+        io.StringIO(content[DICTIONARY].decode("utf-8-sig"))
+    )
+    headers = [r["Element or value display name"].strip() for r in dictionary_rows]
+    csv_rows = csv.reader(io.StringIO(content[TABLE].decode("utf-8-sig")))
+    if [v.strip() for v in next(csv_rows)] != headers:
+        raise ValueError("Колонки первичной таблицы USDA расходятся со словарём.")
+    sheets = defaultdict(list)
+    for locator, row in _sheet_rows(content[WORKBOOK]):
+        sheets[normalized_ndb(row["ndb"])].append((locator, row))
+    result = defaultdict(list)
+    for number, values in enumerate(csv_rows, start=2):
+        row = dict(zip(_FIELDS, (v.strip() or None for v in values), strict=True))
+        key = normalized_ndb(row["ndb"])
+        matches = [
+            (loc, other)
+            for loc, other in sheets[key]
+            if all(
+                normalized_words(row[k] or "") == normalized_words(other[k] or "")
+                for k in ("group", "description", "method", "year", "samples")
+            )
+            and Decimal(row["percent"]) == Decimal(other["percent"])
+        ]
+        result[key].append(
+            {
+                **row,
+                "ndb": key,
+                "csv_row": number,
+                "xlsx_row": matches[0][0] if len(matches) == 1 else None,
+                "xlsx_statistics": {
+                    k: matches[0][1][k] for k in ("sd", "minimum", "maximum")
+                }
+                if len(matches) == 1
+                else None,
+            }
+        )
+    return result
+
+
+def normalized_words(value):
+    return " ".join(value.split()).casefold()
+
+
+def extract_rows(raw: bytes, pin: FilePin, field: str):
+    _, size, digest = pin
+    if (
+        type(raw) is not bytes
+        or len(raw) != size
+        or hashlib.sha256(raw).hexdigest() != digest
+    ):
+        raise ValueError("Закреплённая выписка протокола или назначения повреждена.")
+    grouped = {}
+    entries = json.loads(raw)
+    if not isinstance(entries, list):
+        raise ValueError("Закреплённая выписка должна содержать список строк.")  # noqa: TRY004
+    for entry in entries:
+        if isinstance(entry, dict) and type(entry.get(field)) in (str, int):
+            grouped.setdefault(entry[field], []).append(entry)
+    return grouped, digest
+
+
+@dataclass(frozen=True)
+class SourceMaterial:
+    """Bounded operator input, verified against the policy, never returned as recipe facts."""
+
+    primary: tuple[tuple[str, bytes], ...] = field(repr=False)
+    study: bytes = field(repr=False)
+    assignments: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class PublishedIds:
+    composition: UUID
+    model: UUID
+    transformation: UUID
+    node: UUID
+    step: UUID
+
+
+def published_ids(atomic_id: UUID, route_id: str, application: str) -> PublishedIds:
+    ns = uuid5(
+        NAMESPACE_URL,
+        canonical_json(
+            ["familyfoodos/usda-release2", str(atomic_id), route_id, application]
+        ),
+    )
+    transform = uuid5(
+        NAMESPACE_URL,
+        canonical_json(["familyfoodos/usda-release2/assignment", application]),
+    )
+    return PublishedIds(
+        uuid5(ns, "composition"),
+        uuid5(ns, "yield"),
+        transform,
+        uuid5(ns, "raw-node"),
+        uuid5(ns, "step"),
     )
