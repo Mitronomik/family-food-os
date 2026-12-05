@@ -1,8 +1,8 @@
 # 2026-12-05 — Категории FoodOS и методы USDA (#320)
 
-Для сухих круп и бобовых подготовлена проверка четырёх Foundation-профилей на уже известных продуктах. Следующий шаг этой ветки — независимое ревью точного HEAD. [Результаты по сухим продуктам](../docs/family-food/foodos-batch-catalogue-results-2026-12-04.md#сухие-крупы-и-бобовые-как-измеренный-вход-рецепта)
+Пакет сухих круп и бобовых принят в #363 на main@d2d1ba53. Для дальнейшего расширения каталога применяются критерии #358. [Результаты по сухим продуктам](../docs/family-food/foodos-batch-catalogue-results-2026-12-04.md#сухие-крупы-и-бобовые-как-измеренный-вход-рецепта)
 
-После принятия #362 разрешён пакетный расчёт ожидаемой горячей массы по точному протоколу USDA Release 2. Контракт потребления результата в Recipe Nutrition готовится отдельно. [Контракт USDA Release 2](../docs/family-food/foodos-usda-cooking-yields-release-2.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7438840545)
+Владелец принял источник #362. Для расчёта ожидаемого горячего выхода строки и её порционной доли подготовлен отдельный docs-only контракт. [Контракт потребления ожидаемого выхода](../docs/family-food/recipe-expected-hot-yield-contract.md) · [Контракт USDA Release 2](../docs/family-food/foodos-usda-cooking-yields-release-2.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7438840545)
 
 Решение владельца по общему правилу форм и методам USDA принято на HEAD 3981377f и вошло в main через #358. [Границы и приёмка](../docs/family-food/foodos-category-methods-2026-12-05.md)
 
