@@ -50,7 +50,7 @@ def source(part="whole"):
             dict(fdc_id_of_sample_food="200", fdc_id_of_acquisition_food="400")
         ],
         "market_acquisition.csv": [
-            dict(fdc_id="400", brand_description="Retail brand")
+            dict(fdc_id="400", brand_description="FRESH WHITE EGGS LARGE")
         ],
     }
     portions = {
@@ -77,10 +77,18 @@ def source(part="whole"):
     )
 
 
-def result(args):
+def result(
+    args,
+    release_sha256="c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a",
+):
     foods, taxonomy, samples, portions, tables = args
     return egg_input_portions(
-        lambda name, _columns: iter(tables[name]), foods, taxonomy, samples, portions
+        lambda name, _columns: iter(tables[name]),
+        foods,
+        taxonomy,
+        samples,
+        portions,
+        release_sha256=release_sha256,
     )
 
 
@@ -213,3 +221,62 @@ def test_every_direct_label_must_agree_with_the_egg_part(extra, accepted):
         ("unresolved_terms_en", "salted"),
     ):
         assert not vendor_egg_form({**card, key: value}, {label}, ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "HARD-BOILED",
+        "Scrambled",
+        "dehydrated albumen",
+        "salt added",
+        "pickled",
+        "ostrich",
+        "Unqualified supplier",
+        "",
+        "CUB scrambled",
+    ],
+)
+def test_unreviewed_market_text_holds_the_measured_input(text):
+    case = source()
+    case[-1]["market_acquisition.csv"][0]["brand_description"] = text
+    assert result(case) == {}
+
+
+@pytest.mark.parametrize("text", ["CUB", "FRESH WHITE EGGS LARGE"])
+def test_reviewed_neutral_or_explicit_shell_egg_label_allows_measured_input(text):
+    case = source()
+    case[-1]["market_acquisition.csv"][0]["brand_description"] = text
+    assert "100" in result(case)
+
+
+def test_neutral_label_cannot_travel_to_an_unreviewed_primary_edition():
+    case = source()
+    row = case[-1]["market_acquisition.csv"][0]
+    row["brand_description"] = "CUB"
+    assert result(case, release_sha256="different edition") == {}
+    row["brand_description"] = "Fresh white eggs large"
+    assert "100" in result(case, release_sha256="different edition")
+
+
+def test_unknown_acquisition_only_holds_its_own_food():
+    foods, taxonomy, samples, portions, tables = source()
+    # Another otherwise compatible food has its own sample and market purchase.
+    foods["101"] = dict(foods["100"], fdc_id="101")
+    foods["201"] = dict(foods["200"], fdc_id="201")
+    foods["301"] = dict(foods["300"], fdc_id="301")
+    foods["401"] = dict(foods["400"], fdc_id="401")
+    taxonomy["101"] = taxonomy["100"]
+    samples["101"] = [foods["201"]]
+    portions["101"] = [dict(portions["100"][0], fdc_id="101", id="98")]
+    tables["sample_food.csv"].append(dict(fdc_id="201"))
+    tables["sub_sample_food.csv"].append(
+        dict(fdc_id="301", fdc_id_of_sample_food="201")
+    )
+    tables["acquisition_samples.csv"].append(
+        dict(fdc_id_of_sample_food="201", fdc_id_of_acquisition_food="401")
+    )
+    tables["market_acquisition.csv"].append(
+        dict(fdc_id="401", brand_description="pickled")
+    )
+    assert set(result((foods, taxonomy, samples, portions, tables))) == {"100"}

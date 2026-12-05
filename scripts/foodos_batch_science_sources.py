@@ -260,6 +260,7 @@ class PrimaryRelease:
                 self.taxonomy_subjects,
                 self.samples,
                 self.portions,
+                release_sha256=self.digest,
             )
             self.protocols = _sample_protocols(
                 archive,

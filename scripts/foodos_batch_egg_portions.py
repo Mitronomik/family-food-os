@@ -1,5 +1,6 @@
 """Measured edible inputs of Grade A large eggs in the pinned Foundation release."""
 
+import hashlib
 import re
 from collections import Counter, defaultdict
 from decimal import Decimal
@@ -33,26 +34,46 @@ def _label(food, kind):
     return " ".join(re.sub("[,;]", " ", food["description"].casefold()).split())
 
 
-def _market_compatible(row):
-    # Retailer-only labels do not establish form. Where the label states a
-    # product/size/treatment, accept only the corresponding shell-egg wording.
+# USDA Foundation 2026-10-29, market_acquisition.csv. Only these reviewed
+# retailer-only labels carry no food-form claim. Fingerprint the complete
+# trimmed/casefolded label, retaining punctuation and every product modifier.
+# The same label in another primary edition requires its own qualification.
+_NEUTRAL_MARKET_LABELS = {
+    "c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a": frozenset(
+        (
+            "15d8e6d3cf2cc715e666bd390ba96fa1485ab18706e0f7cbc0f040aa870845a4",
+            "2c5316e201291b44707b0bfe2bd5b910f0c90254640b129885e6e766dd8fe0d1",
+            "32839cd1f2e30bd0ce4a932ede65246f75fab2b16fbc9b306315237d162d532e",
+            "37ce75d679212974f57d45ade2a45283ffc577886f446bcd6b887c4db531cfdb",
+            "3e43988b46ab2af7de6872292e13cded60b855d1cc2876c849a60596fc19ac9c",
+            "46497eba130c2f1b626942d5e45257bdb042d8871bb4785ae93b5155e9c0a137",
+            "4d9796280492c2cd6109c396953d2c8f4cd05d3ead7bfcc34a1fda7d29d45136",
+            "4e8de3c3e01be5ea910a73f538e3f40cebe223410353c7594c7e570af6001728",
+            "50f610210b17093bef6a97da696a618f242f005e8e8620a6a59c86441ed7f60d",
+            "64954dadd3723eeb5dd0b75497dce61e722a04621c9d1d0c43a2acc16adf4773",
+            "68da86e1a4e8773f74a140783ccbd0a6a071b3950c6a85d0d0cfb80d3b6257bd",
+            "738f38c72cea6eb4d1ee701ae2e6aaa6d6c91acc9ada65fe4ef3cdd89784914a",
+            "83a126d82f6cdfcf08dd2582637c3e8f3a07f7337bd5b58083278e658aee3e26",
+            "95a0d22fb1683ecfcd67e6c41f371007b2d160301dec40b96fbe476e60996a3a",
+            "a1341cecdc89a7bf14a859d6850710adfbd2bb64b37f1ca6a32a23adf892c96f",
+            "a38a855129165c8250095187f6d8c48d60b268668864b3f0d1feb46695cf89ec",
+            "c1db2a882db21166005b2decbabfbb1523dd94924c67897e7bce20a21c2f2157",
+            "fcd68010cc4de9cf1659008076bfd7271bedfe90c5459cc511b1992dbaacc1ae",
+        )
+    ),
+}
+
+
+def _market_compatible(row, neutral_labels):
     if not row:
         return False
-    label = row["brand_description"].casefold()
-    if re.search(
-        r"[0-9%]|\b(?:milk|cream|flour|blend|mix|oil|substitute|eggs?|duck|quail|goose|turkey|chicken|grade|small|medium|large|jumbo|yolks?|whites?|cooked|frozen|salted|sugared|pasteuri[sz]ed|powdered|dried|liquid)\b",
-        label,
-    ):
-        return bool(
-            re.fullmatch(
-                r"(?:fresh )?(?:(?:white|brown) )?eggs(?: grade a)? large",
-                label.strip(),
-            )
-        )
-    return True
+    label = row["brand_description"].strip().casefold()
+    if re.fullmatch(r"(?:fresh )?(?:(?:white|brown) )?eggs(?: grade a)? large", label):
+        return True
+    return hashlib.sha256(label.encode("utf-8")).hexdigest() in neutral_labels
 
 
-def _confirmed(samples, part, graph):
+def _confirmed(samples, part, graph, neutral_labels):
     subtypes, children, acquisitions, foods, market = graph
     full, short = _sample_labels(part)
     if not samples or len({s["fdc_id"] for s in samples}) != len(samples):
@@ -86,12 +107,14 @@ def _confirmed(samples, part, graph):
         for aid in links:
             if _label(
                 foods.get(aid), "market_acquisition"
-            ) != "eggs grade a large" or not _market_compatible(market.get(aid)):
+            ) != "eggs grade a large" or not _market_compatible(
+                market.get(aid), neutral_labels
+            ):
                 return False
     return any(acquisitions.get(s["fdc_id"]) for s in samples)
 
 
-def egg_input_portions(read, foods, subjects, samples, portions):
+def egg_input_portions(read, foods, subjects, samples, portions, *, release_sha256):
     """Return one reproducible INPUT witness per fully corroborated primary food."""
     candidates = {}
     for fid, subject in subjects.items():
@@ -140,6 +163,7 @@ def egg_input_portions(read, foods, subjects, samples, portions):
             )
     market = _index(read("market_acquisition.csv", _MARKET), "fdc_id")
     units = _index(read("measure_unit.csv", "id name"), "id")
+    neutral_labels = _NEUTRAL_MARKET_LABELS.get(release_sha256, frozenset())
     graph = subtypes, children, acquisitions, foods, market
     evidence = {}
     for fid, (part, modifier) in candidates.items():
@@ -162,7 +186,7 @@ def egg_input_portions(read, foods, subjects, samples, portions):
             or Decimal(row["gram_weight"]) <= 0
             or not _ID.fullmatch(row["data_points"])
             or (units.get(row["measure_unit_id"]) or {}).get("name") != "egg"
-            or not _confirmed(links, part, graph)
+            or not _confirmed(links, part, graph, neutral_labels)
         ):
             continue
         evidence[fid] = (
