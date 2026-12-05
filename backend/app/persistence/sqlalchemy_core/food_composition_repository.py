@@ -79,6 +79,15 @@ class SqlAlchemyFoodCompositionRepository:
             raise CompositionUnavailableError("COMPOSITION_SNAPSHOT_CORRUPT")
         return value
 
+    def atomic_ids_for_profile(self, profile_id: UUID) -> tuple[UUID, ...]:
+        versions = t.versions
+        statement = (
+            select(versions.c.id)
+            .where(versions.c.profile_id == profile_id, versions.c.kind == "ATOMIC")
+            .order_by(versions.c.id)
+        )
+        return tuple(self._connection.scalars(statement))
+
     def find_version(
         self, food_ingredient_id: UUID, version: int
     ) -> FoodCompositionVersion | None:

@@ -1,36 +1,18 @@
 """Release 2 application of separately pinned study and assignment extracts."""
 
-import hashlib
 import json
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
+from app.domain import usda_cooking_yields_release2 as release
 from app.domain.food_composition import decimal_value
+from app.domain.usda_cooking_yields_release2 import METHODOLOGY, PDF_PAGE_COUNTS
+from app.domain.usda_cooking_yields_release2 import (
+    METHODOLOGY_SHA256 as METHODOLOGY_SHA256,
+)
 
 from scripts.import_foodos_v7 import FOODOS_V7
-
-METHODOLOGY = "USDA_CookingYields_MeatPoultry02.pdf"
-METHODOLOGY_SHA256 = "69492fdf8334e8fbcf4a9204e70d685cbca5cf32f6e99a6648976db833e53765"
-# Physical (one-based) PDF pages, independently checked on these exact bytes.
-PDF_PAGE_COUNTS = {METHODOLOGY_SHA256: 30}
-
-
-# A reviewed extract must be pinned in code with exact name, size and digest.
-# Neither the 2014 table nor the available recipe versions provide these links.
-STUDY_EXTRACT = None
-ASSIGNMENT_EXTRACT = None
-_PROTOCOL_FIELDS = {
-    "sample_size",
-    "pretreatment",
-    "heat_medium",
-    "equipment",
-    "endpoint",
-    "weighing_interval",
-    "liquid_disposition",
-    "Wcr_basis",
-    "Wch_basis",
-}
 
 
 def _text(value):
@@ -73,21 +55,13 @@ def _extract(directory, pin, field):
     filename, size, digest = pin
     with (directory / filename).open("rb") as stream:
         raw = stream.read(size + 1)
-    if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
-        raise ValueError("Закреплённая выписка протокола или назначения повреждена.")
-    grouped = {}
-    entries = json.loads(raw)
-    if not isinstance(entries, list):
-        raise ValueError("Закреплённая выписка должна содержать список строк.")  # noqa: TRY004
-    for entry in entries:
-        if isinstance(entry, dict) and type(entry.get(field)) in (str, int):
-            grouped.setdefault(entry[field], []).append(entry)
-    return grouped, digest
+    return release.extract_rows(raw, pin, field)
 
 
 def load_applications(directory):
-    studies, study_sha = _extract(directory, STUDY_EXTRACT, "csv_row")
-    assignments, assignment_sha = _extract(directory, ASSIGNMENT_EXTRACT, "route_id")
+    edition = release.current_extracts()
+    studies, study_sha = _extract(directory, edition.study, "csv_row")
+    assignments, assignment_sha = _extract(directory, edition.assignment, "route_id")
     if study_sha and study_sha == assignment_sha:
         raise ValueError("Для назначения требуется независимое закреплённое основание.")
     # A versioned assignment names exactly one operation across routes. Keep
@@ -147,12 +121,26 @@ def qualify(route, row, raw, cooked, evidence, primary_pins, reference):
         or type(study.get("methodology_page")) is not int
         or not 1 <= study["methodology_page"] <= last_page
         or not isinstance(context, dict)
-        or set(context) != _PROTOCOL_FIELDS
+        or set(context) != release.PROCESS_CONDITIONS
         or any(not _text(v) for v in context.values())
         or context["Wcr_basis"] != "RAW_EDIBLE_AFTER_TRIM"
         or context["Wch_basis"] != "HOT_EDIBLE_SEPARATED"
     ):
         return ["STUDY_PROTOCOL_LINK_UNPROVEN"], None
+    # Historical #366 extracts only asserted the FDC pair. Preserve their
+    # source-level behavior; new FI assertions must match both actual FoodOS
+    # card-route roles, already verified by the operator on this same route.
+    if (
+        "raw_fi" in assignment or "hot_fi" in assignment
+    ) and not release.assignment_matches_route(
+        assignment,
+        route["route_id"],
+        raw["card"]["item_id"],
+        raw["card"]["fdc_id"],
+        cooked["card"]["item_id"],
+        cooked["card"]["fdc_id"],
+    ):
+        return ["APPLICATION_ENDPOINT_ROLE_CONFLICT"], None
     identity = {
         "study_id": study["study_id"],
         "csv_row": row["csv_row"],

@@ -5,11 +5,14 @@ import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from dataclasses import replace
 from decimal import Decimal
+from functools import partial
 from threading import Barrier
 from uuid import UUID
 
 import pytest
+from app.domain import usda_cooking_yields_release2 as release
 from app.domain.food_composition import (
     CompositionKind,
     CompositionUnavailableError,
@@ -35,6 +38,13 @@ catalogue = batch.catalogue
 make_bundle = batch.make_bundle
 
 
+def _pin_extract(monkeypatch, **changed):
+    pair = replace(release.current_extracts(), **changed)
+    monkeypatch.setattr(
+        release, "REVIEWED_EXTRACT_EDITIONS", (*release.REVIEWED_EXTRACT_EDITIONS, pair)
+    )
+
+
 def pinned_file(directory, name, record):
     raw = json.dumps(
         record if isinstance(record, list) else [record], sort_keys=True
@@ -43,20 +53,36 @@ def pinned_file(directory, name, record):
     return name, len(raw), hashlib.sha256(raw).hexdigest()
 
 
-@pytest.fixture
-def case(catalogue, make_bundle, tmp_path, monkeypatch):
-    fixture_package(tmp_path, monkeypatch)
+def _prepare_yield_case(
+    catalogue,
+    make_bundle,
+    tmp_path,
+    monkeypatch,
+    request,
+    *,
+    input_g="80.0",
+    claimed_fi=True,
+    **source_values,
+):
+    fixture_package(tmp_path, monkeypatch, **source_values)
     route, links, source = synthetic_route()
+    if "table_percent" in source_values:
+        route["yield_factor"] = str(Decimal(source_values["table_percent"]).scaleb(-2))
     for s in source:
         s["edition"] = "2026-10-29"
     engine = create_sqlite_engine(catalogue)
+    request.addfinalizer(engine.dispose)
     bundle = make_bundle(
         fdc=101,
         item="TEST-101",
         ndb="21234",
         release_sha256="b" * 64,
         ingredient=ReviewedIngredientSpec(
-            "CREATE_REVIEWED", "TEST_TRIMMED", "Тестовый отруб без кости", "meat", "g"
+            "CREATE_REVIEWED",
+            "TEST_TRIMMED",
+            "Тестовый отруб без кости",
+            "meat",
+            "g",
         ),
         key="synthetic/raw-cut/trimmed",
     )
@@ -109,7 +135,7 @@ def case(catalogue, make_bundle, tmp_path, monkeypatch):
         "season_scope": "EXACT_SOURCE_PERIOD",
         "season_reference": "fixture-observation-period",
         "application_reference": "synthetic-assignment/v1",
-        "input_mass_g": "80.0",
+        "input_mass_g": input_g,
         "input_mass_reference": "synthetic line 1 weighed raw EP",
         "food_id": str(base.ingredient_id),
         "profile_id": str(base.profile_id),
@@ -126,13 +152,11 @@ def case(catalogue, make_bundle, tmp_path, monkeypatch):
             "Wch_basis": "HOT_EDIBLE_SEPARATED",
         },
     }
-    monkeypatch.setattr(
-        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
-    )
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", assignment),
+    if claimed_fi:
+        assignment.update(raw_fi="TEST-101", hot_fi="TEST-102")
+    _pin_extract(monkeypatch, study=pinned_file(tmp_path, "study.fixture", study))
+    _pin_extract(
+        monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", assignment)
     )
     monkeypatch.setattr(publisher, "_snapshot", lambda *_: nullcontext(None))
     monkeypatch.setattr(publisher, "catalog_records", lambda _: [route, *links])
@@ -151,10 +175,19 @@ def case(catalogue, make_bundle, tmp_path, monkeypatch):
             apply=apply,
         )
 
-    try:
-        yield run, assignment, base, bundle, engine, catalogue
-    finally:
-        engine.dispose()
+    return run, assignment, base, bundle, engine, catalogue
+
+
+@pytest.fixture
+def make_yield_case(catalogue, make_bundle, tmp_path, monkeypatch, request):
+    return partial(
+        _prepare_yield_case, catalogue, make_bundle, tmp_path, monkeypatch, request
+    )
+
+
+@pytest.fixture
+def case(make_yield_case):
+    return make_yield_case()
 
 
 def test_fresh_race_replay_cold_and_source_history(case):
@@ -245,24 +278,16 @@ def test_mismatched_application_and_changed_evidence(
     run, a, *_ = case
     first = run()["routes"][0]["receipt"]
     wrong = {**a, "conditions": {**a["conditions"], field: "other"}}
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", wrong),
+    _pin_extract(
+        monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", wrong)
     )
     assert run()["application_holds"] == {"APPLICATION_PROTOCOL_UNPROVEN": 1}
     changed = {**a, "input_mass_g": "96.0"}
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", changed),
+    _pin_extract(
+        monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", changed)
     )
     assert run()["application_holds"] == {"YIELD_VERSION_CONFLICT": 1}
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", a),
-    )
+    _pin_extract(monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", a))
     assert run()["routes"][0]["receipt"] == {**first, "outcome": "REPLAY"}
 
 
@@ -296,17 +321,15 @@ def test_unpinned_local_assertions_and_wrong_profile_cannot_authorize(
 ):
     run, assignment, *_ = case
     with monkeypatch.context() as m:
-        m.setattr(applications, "STUDY_EXTRACT", None)
-        m.setattr(applications, "ASSIGNMENT_EXTRACT", None)
+        _pin_extract(m, study=None)
+        _pin_extract(m, assignment=None)
         held = run()
         assert held["published_transformations"] == 0 and set(
             held["application_holds"]
         ) == {"STUDY_PROTOCOL_LINK_UNPROVEN", "APPLICATION_PROTOCOL_UNPROVEN"}
     wrong = {**assignment, "profile_id": "00000000-0000-0000-0000-000000000001"}
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", wrong),
+    _pin_extract(
+        monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", wrong)
     )
     assert run()["application_holds"] == {"APPLICATION_SUBJECT_UNPROVEN": 1}
     (tmp_path / "assignment.fixture").write_text("[]")
@@ -324,10 +347,9 @@ def test_sibling_assignments_keep_independent_receipts(case, tmp_path, monkeypat
     }
 
     def select(assignments):
-        monkeypatch.setattr(
-            applications,
-            "ASSIGNMENT_EXTRACT",
-            pinned_file(tmp_path, "assignment.fixture", assignments),
+        _pin_extract(
+            monkeypatch,
+            assignment=pinned_file(tmp_path, "assignment.fixture", assignments),
         )
 
     original = run()["routes"][0]["receipt"]
@@ -371,15 +393,11 @@ def test_explicit_all_seasons_has_its_own_study_and_application_evidence(
         season_evidence_reference="fixture/verified-studies/all-periods",
     )
     assignment = {**assignment, "season_scope": "ALL_SEASONS", "season_reference": None}
-    monkeypatch.setattr(
-        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
-    )
+    _pin_extract(monkeypatch, study=pinned_file(tmp_path, "study.fixture", study))
 
     def select(a):
-        monkeypatch.setattr(
-            applications,
-            "ASSIGNMENT_EXTRACT",
-            pinned_file(tmp_path, "assignment.fixture", a),
+        _pin_extract(
+            monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", a)
         )
 
     select(assignment)
@@ -424,6 +442,11 @@ def test_explicit_all_seasons_has_its_own_study_and_application_evidence(
         ("application_reference", True),
         ("application_reference", " bad-v1 "),
         ("food_id", []),
+        ("hot_fi", "TEST-101"),
+        ("raw_fi", "TEST-102"),
+        ("hot_fi", None),
+        ("raw_fdc_id", 102),
+        ("hot_fdc_id", 101),
     ],
 )
 def test_bad_proof_reference_keeps_valid_neighbor(
@@ -431,10 +454,9 @@ def test_bad_proof_reference_keeps_valid_neighbor(
 ):
     run, first, *_ = case
     invalid = {**first, "application_reference": "invalid-v1", field: bad}
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", [invalid, first]),
+    _pin_extract(
+        monkeypatch,
+        assignment=pinned_file(tmp_path, "assignment.fixture", [invalid, first]),
     )
     report = run()
     assert report["publication_outcomes"] == {"CREATED": 1}
@@ -473,13 +495,9 @@ def test_study_id_must_be_a_normalized_primary_reference(
     (study,) = json.loads((tmp_path / "study.fixture").read_text())
     study["study_id"] = bad
     assignment = {**assignment, "study_id": bad}
-    monkeypatch.setattr(
-        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
-    )
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", assignment),
+    _pin_extract(monkeypatch, study=pinned_file(tmp_path, "study.fixture", study))
+    _pin_extract(
+        monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", assignment)
     )
     assert run()["application_holds"] == {"STUDY_PROTOCOL_LINK_UNPROVEN": 1}
 
@@ -491,9 +509,7 @@ def test_pdf_page_is_a_physical_locator(case, tmp_path, monkeypatch, page, valid
     run, *_ = case
     (study,) = json.loads((tmp_path / "study.fixture").read_text())
     study["methodology_page"] = page
-    monkeypatch.setattr(
-        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
-    )
+    _pin_extract(monkeypatch, study=pinned_file(tmp_path, "study.fixture", study))
     report = run()
     assert report["published_transformations"] == int(valid)
     if not valid:
@@ -544,17 +560,18 @@ def test_invalid_study_page_is_local_to_its_primary_row(case, tmp_path, monkeypa
         "application_reference": "fixture-separate-application",
         "route_id": "NEXT",
         "hot_fdc_id": 103,
+        "hot_fi": new_hot["card"]["item_id"],
     }
     bad_study = {**first, "methodology_page": 10000}
-    monkeypatch.setattr(
-        applications,
-        "STUDY_EXTRACT",
-        pinned_file(tmp_path, "study.fixture", [bad_study, valid_study]),
+    _pin_extract(
+        monkeypatch,
+        study=pinned_file(tmp_path, "study.fixture", [bad_study, valid_study]),
     )
-    monkeypatch.setattr(
-        applications,
-        "ASSIGNMENT_EXTRACT",
-        pinned_file(tmp_path, "assignment.fixture", [assignment, valid_assignment]),
+    _pin_extract(
+        monkeypatch,
+        assignment=pinned_file(
+            tmp_path, "assignment.fixture", [assignment, valid_assignment]
+        ),
     )
     report = run()
     assert report["application_holds"] == {"STUDY_PROTOCOL_LINK_UNPROVEN": 1}
@@ -574,10 +591,40 @@ def test_other_locators_follow_the_verified_source(
     else:
         (study,) = json.loads((tmp_path / "study.fixture").read_text())
         study["primary"][locator] = 10000
-        monkeypatch.setattr(
-            applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
-        )
+        _pin_extract(monkeypatch, study=pinned_file(tmp_path, "study.fixture", study))
     report = run()
     assert report["published_transformations"] == 0 and report["application_holds"] == {
         "STUDY_PROTOCOL_LINK_UNPROVEN": 1
     }
+
+
+def test_historical_assignment_without_fi_keeps_its_source_receipt(make_yield_case):
+    run, old, _, _, engine, _ = make_yield_case(claimed_fi=False)
+    assert "raw_fi" not in old and "hot_fi" not in old
+    first = run()["routes"][0]["receipt"]
+    engine.dispose()
+    again = run()["routes"][0]["receipt"]
+    assert first == {**again, "outcome": "CREATED"} and again["outcome"] == "REPLAY"
+
+
+def test_partial_or_reversed_fi_assertion_is_local_to_the_new_use(
+    case, tmp_path, monkeypatch
+):
+    run, valid, *_ = case
+    partial = dict(valid, application_reference="partial")
+    del partial["raw_fi"]
+    reverse = dict(
+        valid,
+        application_reference="wrong-direction",
+        hot_fi=valid["raw_fi"],
+        raw_fi=valid["hot_fi"],
+    )
+    _pin_extract(
+        monkeypatch,
+        assignment=pinned_file(
+            tmp_path, "assignment.fixture", [valid, partial, reverse]
+        ),
+    )
+    result = run()
+    assert result["application_holds"] == {"APPLICATION_ENDPOINT_ROLE_CONFLICT": 2}
+    assert result["published_transformations"] == 1
