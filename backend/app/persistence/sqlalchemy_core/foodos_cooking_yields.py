@@ -2,7 +2,7 @@
 
 import json
 from decimal import Decimal, localcontext
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -24,6 +24,7 @@ from app.domain.food_composition import (
 )
 from app.domain.nutrient_vector import V2_REGISTRY_VERSION
 from app.domain.nutrient_vector_backfill_v1 import canonical_json
+from app.domain.usda_cooking_yields_release2 import published_ids
 from app.persistence.sqlalchemy_core.food_composition_scope import (
     SqlAlchemyCompositionReadScope,
 )
@@ -103,18 +104,10 @@ def apply_qualified(
             raise FoodOSPublicationConflict("APPLICATION_SUBJECT_UNPROVEN")
         # Each versioned assignment has its own output on this route and RAW pin.
         # Allocate the integer revision under the same catalogue write lock.
-        namespace = uuid5(
-            NAMESPACE_URL,
-            canonical_json(
-                [
-                    "familyfoodos/usda-release2",
-                    str(atom_id),
-                    route["route_id"],
-                    assignment["application_reference"],
-                ]
-            ),
+        ids = published_ids(
+            atom_id, route["route_id"], assignment["application_reference"]
         )
-        output_id = uuid5(namespace, "composition")
+        output_id = ids.composition
         try:
             existing = repo.get(output_id)
         except CompositionUnavailableError as exc:
@@ -160,7 +153,7 @@ def apply_qualified(
             origin,
         )
         model = YieldModel(
-            uuid5(namespace, "yield"),
+            ids.model,
             1,
             factor,
             MassState.RAW,
@@ -168,15 +161,7 @@ def apply_qualified(
             provenance,
         )
         transform = FoodTransformation(
-            uuid5(
-                NAMESPACE_URL,
-                canonical_json(
-                    [
-                        "familyfoodos/usda-release2/assignment",
-                        assignment["application_reference"],
-                    ]
-                ),
-            ),
+            ids.transformation,
             1,
             "USDA_HOT_MASS",
             MassState.RAW,
@@ -202,14 +187,14 @@ def apply_qualified(
             provenance,
             nodes=(
                 CompositionNode(
-                    uuid5(namespace, "raw-node"),
+                    ids.node,
                     0,
                     atom_id,
                     assigned_grams,
                     MassState.RAW,
                 ),
             ),
-            steps=(CompositionStep(uuid5(namespace, "step"), 0, transform.id),),
+            steps=(CompositionStep(ids.step, 0, transform.id),),
         )
         if existing is None:
             try:

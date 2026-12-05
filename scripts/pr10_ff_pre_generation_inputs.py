@@ -121,6 +121,12 @@ COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS = {
             "33f8ceccd45c7135e1b9932af32727da744b998b",
         }
     ),
+    # #364 adds a separately called, read-only yield diagnostic. Verify the
+    # original A/B bytes and every ordinary recipe calculation on this exact blob.
+    (
+        "backend/app/services/recipe_nutrition_v2.py",
+        "239f487b6d0af47a0b5ee79ea7e7c969069be267",
+    ): frozenset({"7d754da44852e673c147b002a088fbd397e58f45"}),
 }
 
 

@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from enum import StrEnum
@@ -45,6 +45,13 @@ from app.services.food_composition import ApplicabilityAwareCompositionCalculato
 from app.services.food_recipes import (
     TrustedRecipeSeed,
     trusted_recipe_seed_matches,
+)
+from app.services.recipe_expected_hot_yield import (
+    ExpectedHotYield,
+    HotYieldPins,
+    ReviewedHotYieldPackage,
+    calculate_expected_hot_yield,
+    prepared_authority_pin,
 )
 from app.services.recipe_nutrition_v2_contracts import (
     RecipeNutritionV2PersistenceConflictError,
@@ -274,6 +281,43 @@ class RecipeNutritionV2Service:
         self._write_scope_factory = write_scope_factory
         self._legacy_recipe_nutrition = legacy_recipe_nutrition
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+
+    def expected_hot_yield(
+        self,
+        pins: HotYieldPins,
+        package: ReviewedHotYieldPackage | None,
+        *,
+        k: Decimal | None = None,
+        prior: ExpectedHotYield | None = None,
+    ) -> ExpectedHotYield:
+        with self._read_scope_factory() as scope, localcontext(calculation_context()):
+            result = calculate_expected_hot_yield(scope, pins, package, k, prior)
+            if not result.recipe_source_verified:
+                return result
+            prepared = scope.prepared.get_authority(pins.recipe_version_id)
+            current_pin = prepared_authority_pin(prepared)
+            if prior is not None and prior.prepared_pin != current_pin:
+                return replace(
+                    result,
+                    prepared_pin=prior.prepared_pin,
+                    independent_prepared_issue="STALE_PREPARED_AUTHORITY",
+                )
+            result = replace(result, prepared_pin=current_pin)
+            if prepared is None:
+                return result
+            try:
+                nutrition = self.prepared_canonical_nutrition_in_scope(
+                    scope, pins.recipe_version_id
+                )
+            except RecipeNutritionV2UnavailableError:
+                return replace(
+                    result, independent_prepared_issue="PREPARED_OUTPUT_UNAVAILABLE"
+                )
+            return replace(
+                result,
+                independent_prepared_authority=prepared,
+                independent_prepared_nutrition=nutrition,
+            )
 
     def publish_binding(
         self, spec: ReviewedRecipeIngredientBindingSpec
