@@ -73,6 +73,7 @@ def evidence():
                 footnote="",
                 derivation_id="1",
                 data_points="1",
+                min_year_acquired="",
                 min="",
                 max="",
                 median="",
@@ -342,12 +343,17 @@ def test_unparsed_market_claims_cannot_prove_plain_rye_flour(title):
         ("max", "8"),
         ("median", "29"),
         ("min", "unreported"),
+        ("min_year_acquired", "unresolved"),
+        ("data_points", "123456789"),
     ],
 )
 def test_only_locatable_analytical_sample_results_with_supported_range(field, value):
     f = evidence()
     row = f[-1]["food_nutrient.csv"][0]
-    row.update(derivation_id="1", data_points="1", min="10", max="11", median="10.9")
+    row.update(
+        derivation_id="1", data_points="1", min="10.9", max="10.9", median="10.9"
+    )
+    assert witness(f)
     row[field] = value
     if field == "id":
         f[-1]["sub_sample_result.csv"][0]["food_nutrient_id"] = value

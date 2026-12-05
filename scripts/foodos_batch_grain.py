@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from scripts.foodos_batch_egg_portions import _MARKET
-from scripts.usda_release_observations import _ID, _NUM, _index
+from scripts.usda_release_observations import _ID, _NUM, _index, _qualifier_error
 
 _OBO = "http://purl.obolibrary.org/obo/"
 _COMPONENTS = (
@@ -179,6 +179,7 @@ def _analytical_moisture(row):
         and row["derivation_id"] == "1"
         and _ID.fullmatch(row["data_points"])
         and _NUM.fullmatch(row["amount"])
+        and not _qualifier_error(row)
     ):
         return False
     value = Decimal(row["amount"])
@@ -228,7 +229,6 @@ def _water_assays(read, subs):
             and _analytical_moisture(row)
             and _NUM.fullmatch(r["adjusted_amount"])
             and Decimal(r["adjusted_amount"]) == Decimal(row["amount"])
-            and not row["footnote"]
         ):
             found[row["fdc_id"]].append(row["id"])
     return found
