@@ -677,6 +677,7 @@ def _prepared_spec(
             code for code in NUTRIENT_CODES if code != "ENERGY_KCAL"
         ),
         require_recipe_inactive=True,
+        recipe_version_number=1,
     )
 
 
@@ -743,7 +744,7 @@ def _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec) -> None
     if disposition is TrustedRecipeSeedDisposition.FRESH:
         return
     recipe = catalogue.get_by_code(seed.canonical_code)
-    detail = catalogue.get_latest_verified(recipe.id)
+    detail = catalogue.get_version_detail(catalogue.list_versions(recipe.id)[0].id)
     with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
         authority = scope.prepared.get_authority(detail.version.id)
         values = scope.prepared.list_values(detail.version.id)
@@ -820,8 +821,7 @@ def publish_r3d_final_dc3_batch(
             else:
                 published = nutrition.publish_prepared(spec)
 
-            recipe = catalogue.get_by_code(seed.canonical_code)
-            detail = catalogue.get_latest_verified(recipe.id)
+            detail = catalogue.get_version_detail(published.authority.recipe_version_id)
             projection = nutrition.neutral_consumption_projection(detail.version.id)
             if (
                 not projection.exact_energy_ready

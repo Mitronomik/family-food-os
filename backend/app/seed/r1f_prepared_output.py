@@ -229,6 +229,7 @@ def _prepared_specs(
     return (
         ReviewedPreparedRecipeNutritionSpec(
             trusted_recipe_seed=egg,
+            recipe_version_number=1,
             recipe_code=egg.canonical_code,
             source_name=egg.version.source_name,
             source_recipe_id=egg.version.source_recipe_id,
@@ -283,7 +284,7 @@ def _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec) -> None
     if disposition is TrustedRecipeSeedDisposition.FRESH:
         return
     recipe = catalogue.get_by_code(seed.canonical_code)
-    detail = catalogue.get_latest_verified(recipe.id)
+    detail = catalogue.get_version_detail(catalogue.list_versions(recipe.id)[0].id)
     with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
         authority = scope.prepared.get_authority(detail.version.id)
         values = scope.prepared.list_values(detail.version.id)
@@ -365,8 +366,7 @@ def seed_r1f_prepared_output(
             else:
                 published = nutrition.publish_prepared(spec)
 
-            recipe = catalogue.get_by_code(seed.canonical_code)
-            detail = catalogue.get_latest_verified(recipe.id)
+            detail = catalogue.get_version_detail(published.authority.recipe_version_id)
             projected = nutrition.neutral_consumption_projection(detail.version.id)
             if (
                 not projected.exact_energy_ready

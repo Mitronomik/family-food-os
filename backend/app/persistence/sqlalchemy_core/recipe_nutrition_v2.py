@@ -1,12 +1,14 @@
 """SQLAlchemy Core Step 10-A Recipe Nutrition V2 adapters."""
 
+from functools import cached_property
 from typing import Self
 from uuid import UUID
 
 from sqlalchemy import insert, select
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.domain.food_recipes import RecipeVersionDetail
 from app.domain.recipe_nutrition_v2 import (
     PreparedRecipeNutrientValue,
     PreparedRecipeNutritionAuthority,
@@ -250,7 +252,32 @@ class SqlAlchemyRecipeNutritionV2ReadScope(_Repositories, SqlAlchemyReadOnlyScop
         return self
 
 
+class _StagedRecipeVersions(SqlAlchemyRecipeVersionRepository):
+    def __init__(self, connection: Connection) -> None:
+        super().__init__(connection)
+        self._inserted_ids: set[UUID] = set()
+
+    def add_detail(self, detail: RecipeVersionDetail) -> None:
+        super().add_detail(detail)
+        self._inserted_ids.add(detail.version.id)
+
+    def inserted_here(self, version_id: UUID) -> bool:
+        return version_id in self._inserted_ids
+
+
 class SqlAlchemyRecipeNutritionV2UnitOfWork(_Repositories, SqlAlchemyUnitOfWork):
+    @cached_property
+    def versions(self) -> _StagedRecipeVersions:
+        return _StagedRecipeVersions(self.adapter_connection)
+
+    def is_fresh_recipe_head(self, recipe_id: UUID, version_id: UUID) -> bool:
+        # A successful aggregate INSERT already holds the SQLite writer until
+        # this single-use UoW commits. An independent append cannot interleave.
+        if not self.versions.inserted_here(version_id):
+            return False
+        head = self.versions.list_for_recipe(recipe_id)
+        return bool(head and head[-1].id == version_id)
+
     def __enter__(self) -> Self:
         super().__enter__()
         return self

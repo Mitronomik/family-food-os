@@ -2,6 +2,7 @@
 
 from types import TracebackType
 
+from sqlalchemy import false, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
@@ -12,6 +13,7 @@ from app.persistence.sqlalchemy_core.food_recipe_repositories import (
     SqlAlchemyRecipeRepository,
     SqlAlchemyRecipeVersionRepository,
 )
+from app.persistence.sqlalchemy_core.food_recipe_tables import food_recipes_table
 from app.persistence.sqlalchemy_core.uow import (
     SqlAlchemyReadOnlyScope,
     SqlAlchemyUnitOfWork,
@@ -20,6 +22,15 @@ from app.services.food_recipe_contracts import (
     RecipeCataloguePersistenceConflictError,
     RecipeCataloguePersistenceError,
 )
+
+
+def reserve_recipe_catalogue_write(scope: SqlAlchemyUnitOfWork) -> None:
+    """Reserve the SQLite writer before inspecting a recipe head in a caller-owned UoW."""
+    scope.adapter_connection.execute(
+        update(food_recipes_table)
+        .where(false())
+        .values(is_active=food_recipes_table.c.is_active)
+    )
 
 
 class SqlAlchemyRecipeCatalogueUnitOfWork:
