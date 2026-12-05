@@ -144,9 +144,13 @@ def test_exact_planner_boundary_compatibility_keeps_original_source_pin(monkeypa
         ): frozenset(
             {
                 "7d754da44852e673c147b002a088fbd397e58f45",
-                "7e63eed5cfc359b4996ec82e9f5b6774732409a5",
+                "83010336d879257eb504310a06b9e25c8f65fa93",
             }
         ),
+        (
+            "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py",
+            "f851a6c4dac9882e6fced28b8f69df73dba2573c",
+        ): frozenset({"321ac12d23e774d9a8608b726b87b20d0ebd85c7"}),
         # #369 preserves the historical v1 publication receipt after a successor.
         (
             "backend/app/seed/r1f_prepared_output.py",
@@ -292,13 +296,20 @@ def test_recipe_diagnostic_allowance_rejects_another_normal_reader_blob(monkeypa
         inputs._assert_source_integrity()
 
 
-@pytest.mark.parametrize("seed", ["r1f_prepared_output.py", "r3d_final_dc3_batch.py"])
-def test_mr_historical_seed_drift_has_no_compatibility_allowance(monkeypatch, seed):
+@pytest.mark.parametrize(
+    "path_suffix",
+    [
+        "backend/app/seed/r1f_prepared_output.py",
+        "backend/app/seed/r3d_final_dc3_batch.py",
+        "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py",
+    ],
+)
+def test_mr_source_drift_has_no_compatibility_allowance(monkeypatch, path_suffix):
     original = Path.read_bytes
 
     def changed(path):
         content = original(path)
-        return content + b"\n" if path.name == seed else content
+        return content + b"\n" if path.as_posix().endswith(path_suffix) else content
 
     monkeypatch.setattr(Path, "read_bytes", changed)
     with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):

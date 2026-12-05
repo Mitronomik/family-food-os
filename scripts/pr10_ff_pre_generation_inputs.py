@@ -129,9 +129,13 @@ COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS = {
     ): frozenset(
         {
             "7d754da44852e673c147b002a088fbd397e58f45",
-            "7e63eed5cfc359b4996ec82e9f5b6774732409a5",
+            "83010336d879257eb504310a06b9e25c8f65fa93",
         }
     ),
+    (
+        "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py",
+        "f851a6c4dac9882e6fced28b8f69df73dba2573c",
+    ): frozenset({"321ac12d23e774d9a8608b726b87b20d0ebd85c7"}),
     # #369 preserves the historical v1 publication receipt after a successor.
     (
         "backend/app/seed/r1f_prepared_output.py",

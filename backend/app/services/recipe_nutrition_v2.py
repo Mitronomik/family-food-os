@@ -8,7 +8,10 @@ from decimal import Decimal, localcontext
 from enum import StrEnum
 from uuid import UUID
 
-from app.services.mr_prepared_mineral_decisions import matches_mineral_decision
+from app.services.mr_prepared_mineral_decisions import (
+    is_mineral_decision,
+    matches_mineral_decision,
+)
 from app.domain.food_composition import (
     APPLICABILITY_CALCULATION_VERSION,
     CompositionKind,
@@ -523,6 +526,12 @@ class RecipeNutritionV2Service:
                 )
             return PreparedPublicationResult(
                 PreparedPublicationDisposition.EXACT_REPLAY, existing, existing_values
+            )
+        if is_mineral_decision(version, spec.review_reference, amounts) and (
+            not recipe.is_active or not uow.is_fresh_recipe_head(recipe.id, version.id)
+        ):
+            raise RecipeNutritionV2ConflictError(
+                "Расширенный профиль МР требует активной версии, только что созданной в этой же транзакции."
             )
         if existing_values:
             raise RecipeNutritionV2ConflictError(

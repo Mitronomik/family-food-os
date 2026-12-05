@@ -25,6 +25,7 @@ from app.services.mr_prepared_mineral_decisions import (
     decision_reference,
     seed_digest,
     source_manifest,
+    source_metadata_digest,
 )
 from app.services.food_recipes import (
     FoodIngredientResolutionError,
@@ -132,6 +133,7 @@ def _decision(card, record, original):
         or seed_digest(original.trusted_recipe_seed.version)
         != record["predecessor_seed_sha256"]
         or original.review_reference != record["predecessor_review_reference"]
+        or source_metadata_digest(original) != record["predecessor_metadata_sha256"]
         or original.rights_review_status != "REVIEWED"
         or original.source_document_sha256 != policy.EDITION_SHA256
         or original.trusted_recipe_seed.version.base_servings != 1

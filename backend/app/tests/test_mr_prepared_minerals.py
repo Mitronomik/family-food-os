@@ -306,7 +306,6 @@ def test_normal_writer_cannot_publish_outside_the_exact_mr_decision(
     try:
         cat = mr.create_food_recipe_catalogue_service(eng)
         rid = cat.get_by_code(d.original.recipe_code).id
-        cat.append_trusted_version(rid, spec.trusted_recipe_seed.version)
         if damage == "withdrawn":
             monkeypatch.setattr(policy, "ACTIVE_EDITIONS", frozenset())
         elif damage == "another_card":
@@ -332,8 +331,15 @@ def test_normal_writer_cannot_publish_outside_the_exact_mr_decision(
                 expected_unknown_codes=spec.expected_unknown_codes + ("IRON",),
             )
         before = _rows(database)
-        with pytest.raises(RecipeNutritionV2ConflictError):
-            mr.create_recipe_nutrition_v2_service(eng).publish_prepared(spec)
+        with pytest.raises(
+            RecipeNutritionV2ConflictError
+        ), mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+            cat.append_trusted_version_in_scope(
+                u, rid, spec.trusted_recipe_seed.version
+            )
+            mr.create_recipe_nutrition_v2_service(eng).publish_prepared_in_scope(
+                u, spec
+            )
         assert before == _rows(database)
     finally:
         eng.dispose()
@@ -428,9 +434,7 @@ def test_stored_well_sealed_but_unqualified_values_are_unusable_cold(
         d = subjects["2.15"]
         spec = _direct_spec(d)
         cat = mr.create_food_recipe_catalogue_service(eng)
-        detail = cat.append_trusted_version(
-            cat.get_by_code(d.original.recipe_code).id, spec.trusted_recipe_seed.version
-        )
+        rid = cat.get_by_code(d.original.recipe_code).id
         wrong = replace(
             spec,
             expected_available_amounts=tuple(
@@ -441,7 +445,14 @@ def test_stored_well_sealed_but_unqualified_values_are_unusable_cold(
         # Simulate the former writer: it creates a valid storage seal for a wrong figure.
         with monkeypatch.context() as legacy:
             legacy.setattr(owning, "matches_mineral_decision", lambda *a, **kw: True)
-            mr.create_recipe_nutrition_v2_service(eng).publish_prepared(wrong)
+            with mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+                detail = cat.append_trusted_version_in_scope(
+                    u, rid, spec.trusted_recipe_seed.version
+                )
+                mr.create_recipe_nutrition_v2_service(eng).publish_prepared_in_scope(
+                    u, wrong
+                )
+                u.commit()
     finally:
         eng.dispose()
     eng = mr.create_sqlite_engine(database)
@@ -454,4 +465,142 @@ def test_stored_well_sealed_but_unqualified_values_are_unusable_cold(
         with pytest.raises(RecipeNutritionV2ConflictError):
             svc.publish_prepared(wrong)
     finally:
+        eng.dispose()
+
+
+@pytest.mark.parametrize("damage", ["committed_orphan", "newer_head", "inactive"])
+def test_normal_fresh_authority_requires_same_uow_current_active_successor(
+    database, subjects, damage
+):
+    d = subjects["4.1"]
+    spec = _direct_spec(d)
+    eng = mr.create_sqlite_engine(database)
+    try:
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        rid = cat.get_by_code(d.original.recipe_code).id
+        nut = mr.create_recipe_nutrition_v2_service(eng)
+        if damage == "committed_orphan":
+            cat.append_trusted_version(rid, spec.trusted_recipe_seed.version)
+            before = _rows(database)
+            with pytest.raises(RecipeNutritionV2ConflictError):
+                nut.publish_prepared(spec)
+        else:
+            if damage == "inactive":
+                cat.deactivate(rid)
+            before = _rows(database)
+            with pytest.raises(
+                RecipeNutritionV2ConflictError
+            ), mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+                cat.append_trusted_version_in_scope(
+                    u, rid, spec.trusted_recipe_seed.version
+                )
+                if damage == "newer_head":
+                    cat.append_trusted_version_in_scope(
+                        u,
+                        rid,
+                        replace(
+                            spec.trusted_recipe_seed.version,
+                            change_note="Newer approved head",
+                        ),
+                    )
+                nut.publish_prepared_in_scope(u, spec)
+        assert before == _rows(database)
+    finally:
+        eng.dispose()
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("source_data_type", "LABORATORY_MEASUREMENT"),
+        ("rights_review_status", "BOUNDED_FACTUAL_USE_REVIEWED"),
+    ],
+)
+def test_predecessor_own_seal_does_not_authorize_wrong_source_metadata(
+    tmp_path, subjects, field, value, monkeypatch
+):
+    from app.seed.food_ingredients import seed_food_ingredients
+
+    d = subjects["4.1"]
+    cfg = DatabaseConfig(path=tmp_path / "prior.sqlite")
+    seed_food_ingredients(cfg)
+    eng = mr.create_sqlite_engine(cfg)
+    try:
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        nut = mr.create_recipe_nutrition_v2_service(eng)
+        cat.reconcile_seed((d.original.trusted_recipe_seed,))
+        old = nut.publish_prepared(replace(d.original, **{field: value}))
+        assert old.disposition.value == "FRESH"
+        rid = cat.get_by_code(d.original.recipe_code).id
+        cat._activate_after_policy_check(rid)
+        assert (
+            nut.prepared_canonical_nutrition(
+                old.authority.recipe_version_id
+            ).per_serving_amount("ENERGY_KCAL")
+            == 63
+        )
+        before = _rows(cfg)
+        spec = replace(_direct_spec(d), **{field: value})
+        with pytest.raises(
+            RecipeNutritionV2ConflictError
+        ), mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+            cat.append_trusted_version_in_scope(
+                u, rid, spec.trusted_recipe_seed.version
+            )
+            nut.publish_prepared_in_scope(u, spec)
+        assert before == _rows(cfg)
+        import app.services.recipe_nutrition_v2 as owning
+
+        # The previous reader would have accepted these correctly hashed but wrong source fields.
+        with monkeypatch.context() as legacy, mr.SqlAlchemyRecipeNutritionV2UnitOfWork(
+            eng
+        ) as u:
+            legacy.setattr(owning, "matches_mineral_decision", lambda *a, **kw: True)
+            v = cat.append_trusted_version_in_scope(
+                u, rid, spec.trusted_recipe_seed.version
+            )
+            nut.publish_prepared_in_scope(u, spec)
+            u.commit()
+        eng.dispose()
+        with pytest.raises(RecipeNutritionV2UnavailableError):
+            nut.prepared_canonical_nutrition(v.version.id)
+
+    finally:
+        eng.dispose()
+
+
+def test_committed_concurrent_recipe_append_cannot_be_repaired_by_the_mineral_writer(
+    database, subjects
+):
+    from threading import Event
+    from sqlalchemy import event
+
+    d = subjects["4.1"]
+    spec = _direct_spec(d)
+    eng = mr.create_sqlite_engine(database)
+    cat = mr.create_food_recipe_catalogue_service(eng)
+    rid = cat.get_by_code(d.original.recipe_code).id
+    reserving = Event()
+
+    def before_cursor(conn, cursor, stmt, params, context, executemany):
+        if stmt.startswith("UPDATE food_recipes "):
+            reserving.set()
+
+    event.listen(eng, "before_cursor_execute", before_cursor)
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            with mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as other:
+                partial = cat.append_trusted_version_in_scope(
+                    other, rid, spec.trusted_recipe_seed.version
+                )
+                future = pool.submit(mr._publish, eng, d)
+                assert reserving.wait(3)
+                other.commit()
+            with pytest.raises(RecipeNutritionV2ConflictError):
+                future.result(timeout=5)
+        with mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+            assert u.prepared.get_authority(partial.version.id) is None
+            assert len(u.versions.list_for_recipe(rid)) == 2
+    finally:
+        event.remove(eng, "before_cursor_execute", before_cursor)
         eng.dispose()

@@ -42,19 +42,47 @@ def seed_digest(seed):
         return hashlib.sha256(project_trusted_version_seed(seed)).hexdigest()
 
 
-def matches_mineral_decision(scope, detail, source, amounts, *, historical):
-    """Ordinary prepared sources keep their contract. MR mineral evidence is exact."""
-    version = detail.version
-    reference = source.review_reference
+def is_mineral_decision(version, reference, amounts):
     mineral_source = (
         version.source_name == "RU_MR_2_4_0162_19"
         or version.source_document_sha256 == policy.EDITION_SHA256
     )
-    if not (
+    return (
         version.change_note.startswith(policy.RULE)
         or reference.startswith("data/curation/mr-prepared-minerals-")
         or (mineral_source and not policy.CODES.isdisjoint(amounts))
-    ):
+    )
+
+
+def source_metadata_digest(source):
+    """Stable reviewed metadata; creation timestamp and database UUID are not source facts."""
+    fields = (
+        "source_name",
+        "source_version",
+        "source_locator",
+        "source_document_sha256",
+        "source_data_type",
+        "rights_review_status",
+        "rights_basis",
+        "review_reference",
+    )
+    record = {k: getattr(source, k) for k in fields}
+    record["source_id"] = getattr(source, "source_id", None) or getattr(
+        source, "source_recipe_id", None
+    )
+    with localcontext(calculation_context()):
+        record["output_mass_g"] = format(source.output_mass_g.normalize(), "f")
+    raw = json.dumps(
+        record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def matches_mineral_decision(scope, detail, source, amounts, *, historical):
+    """Ordinary prepared sources keep their contract. MR mineral evidence is exact."""
+    version = detail.version
+    reference = source.review_reference
+    if not is_mineral_decision(version, reference, amounts):
         return True
     allowed = (
         policy.HISTORICAL_READABLE_EDITIONS if historical else policy.ACTIVE_EDITIONS
@@ -112,6 +140,7 @@ def matches_mineral_decision(scope, detail, source, amounts, *, historical):
         or old.review_reference != record["predecessor_review_reference"]
         or old.value_sha256 != record["predecessor_value_sha256"]
         or old.value_count != 1
+        or source_metadata_digest(old) != record["predecessor_metadata_sha256"]
         or source.source_data_type != old.source_data_type
         or source.rights_review_status != old.rights_review_status
         or source.rights_basis != old.rights_basis
