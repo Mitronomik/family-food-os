@@ -171,6 +171,24 @@ class PrimaryRelease:
         for row in _auxiliary(archive, self.prefix, "food_portion.csv", _PORTION):
             if row["fdc_id"] in cards:
                 self.portions[row["fdc_id"]].append(row)
+        self.item_attributes = defaultdict(lambda: defaultdict(set))
+        if dataset == "foundation":
+            for attribute in _auxiliary(
+                archive,
+                self.prefix,
+                "food_attribute.csv",
+                "id fdc_id seq_num food_attribute_type_id name value",
+            ):
+                if attribute["fdc_id"] in cards and attribute["name"] in {
+                    "FoodOn Ontology ID For FDC Item",
+                    "FoodOn Ontology Name For FDC Item",
+                    "NCBI Taxon",
+                    "NCBI Taxon Parent",
+                    "Ontology Name For Source",
+                }:
+                    self.item_attributes[attribute["fdc_id"]][attribute["name"]].add(
+                        attribute["value"]
+                    )
         self.samples = defaultdict(list)
         self.protocols = {}
         if dataset == "foundation":

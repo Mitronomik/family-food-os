@@ -29,6 +29,7 @@ from app.services.nutrition_publication import (
 
 from scripts.foodos_batch_bundle import HeldProfile, build_batch_bundle
 from scripts.foodos_batch_identity import CatalogueIdentities
+from scripts.foodos_batch_pairs import NdbPairResolver
 from scripts.foodos_batch_science import scan_science
 from scripts.foodos_publication_bundle import PROFILE_FIELDS, REGISTRY_V2
 from scripts.import_foodos_v7 import FOODOS_V7, _snapshot
@@ -98,7 +99,13 @@ def _check_receipt(reader, bundle, receipt):
 
 
 def process_catalogue(
-    science_rows, identities, *, writer=None, reader=None, observation_trace=None
+    science_rows,
+    identities,
+    *,
+    writer=None,
+    reader=None,
+    observation_trace=None,
+    pair_resolver=None,
 ):
     """Classify every card. Publish first-cohort members before the wider eligible set."""
     if (writer is None) != (reader is None):
@@ -116,7 +123,7 @@ def process_catalogue(
     remaining = []
     classifications = {}
 
-    def publish(bundle, cohort):
+    def publish(bundle, cohort, result=None):
         row = classifications.get(bundle.profile.source_id)
         if writer is None:
             if row is not None:
@@ -125,18 +132,19 @@ def process_catalogue(
             if cohort:
                 cohort_outcomes["CANDIDATE"] += 1
             return
-        try:
-            result = publish_foodos_bundle(
-                writer, bundle, possible_name_match=identities.possible_name_match
-            )
-        except NutritionPublicationConflictError as exc:
-            reason = getattr(exc, "reason", "WRITER_CONFLICT")
-            if row is not None:
-                row["profile"] = reason
-            held_profiles[reason] += 1
-            if cohort:
-                cohort_outcomes[reason] += 1
-            return
+        if result is None:
+            try:
+                result = publish_foodos_bundle(
+                    writer, bundle, possible_name_match=identities.possible_name_match
+                )
+            except NutritionPublicationConflictError as exc:
+                reason = getattr(exc, "reason", "WRITER_CONFLICT")
+                if row is not None:
+                    row["profile"] = reason
+                held_profiles[reason] += 1
+                if cohort:
+                    cohort_outcomes[reason] += 1
+                return
         _check_receipt(reader, bundle, result)
         outcome = "CREATED" if result.bundle_created else "REPLAY"
         if row is not None:
@@ -161,6 +169,30 @@ def process_catalogue(
                 "outcome": outcome,
             }
         )
+
+    def single(science, ingredient, semantic_key, reason, audit):
+        cohort = science["cohort_minerals"]
+        if reason:
+            audit["profile"] = "NO_ADMITTED_IDENTITY"
+            identities_by_reason[reason] += 1
+            held_profiles["NO_ADMITTED_IDENTITY"] += 1
+            if cohort:
+                cohort_outcomes[reason] += 1
+            return
+        action = PublicationIngredientAction(ingredient.action)
+        counts[action.value] += 1
+        try:
+            bundle = build_batch_bundle(science, ingredient, semantic_key)
+        except HeldProfile as exc:
+            audit["profile"] = str(exc)
+            held_profiles[str(exc)] += 1
+            if cohort:
+                cohort_outcomes[str(exc)] += 1
+            return
+        if cohort:
+            publish(bundle, True)
+        else:
+            remaining.append(bundle)
 
     for science in science_rows:
         counts["cards"] += 1
@@ -210,27 +242,65 @@ def process_catalogue(
                     "cohort_minerals": cohort,
                 }
             )
-        if reason:
-            audit["profile"] = "NO_ADMITTED_IDENTITY"
-            identities_by_reason[reason] += 1
-            held_profiles["NO_ADMITTED_IDENTITY"] += 1
-            if cohort:
-                cohort_outcomes[reason] += 1
+        if pair_resolver is not None and pair_resolver.capture(science):
             continue
-        action = PublicationIngredientAction(ingredient.action)
-        counts[action.value] += 1
-        try:
-            bundle = build_batch_bundle(science, ingredient, semantic_key)
-        except HeldProfile as exc:
-            audit["profile"] = str(exc)
-            held_profiles[str(exc)] += 1
-            if cohort:
-                cohort_outcomes[str(exc)] += 1
-            continue
-        if cohort:
-            publish(bundle, True)
-        else:
-            remaining.append(bundle)
+        single(science, ingredient, semantic_key, reason, audit)
+
+    pair_outcomes = Counter()
+    if pair_resolver is not None:
+        for unit in pair_resolver.decisions():
+            if unit.reason:
+                pair_outcomes[unit.reason] += 1
+                for science in unit.rows:
+                    audit = classifications.get(str(science["card"]["fdc_id"]), {})
+                    single(science, *identities.resolve(science), audit)
+                continue
+            cohorts = {
+                str(r["card"]["fdc_id"]): bool(r["cohort_minerals"]) for r in unit.rows
+            }
+            results = [None] * len(unit.bundles)
+            refusal = None
+            if writer is not None:
+                from app.persistence.sqlalchemy_core.foodos_publication import (
+                    publish_foodos_pair,
+                )
+
+                try:
+                    results = publish_foodos_pair(
+                        writer,
+                        unit.proof,
+                        unit.bundles,
+                        verified_pair=pair_resolver.verified_pair,
+                        possible_name_match=pair_resolver.possible_name_match,
+                        conflicting_name_on_owner=pair_resolver.conflicting_name_on_owner,
+                    )
+                except NutritionPublicationConflictError as exc:
+                    refusal = getattr(exc, "reason", "WRITER_CONFLICT")
+            pair_outcomes[
+                refusal or ("CANDIDATE" if writer is None else "ACCEPTED")
+            ] += 1
+            by_source = {
+                b.profile.source_id: (b, r)
+                for b, r in zip(unit.bundles, results, strict=True)
+            }
+            for member in unit.proof["members"]:
+                source_id = str(member["fdc_id"])
+                cohort = cohorts[source_id]
+                audit = classifications.get(source_id, {})
+                audit["semantic_key"] = unit.proof["semantic_key"]
+                audit["pair_status"] = member["profile_status"]
+                if refusal or source_id not in by_source:
+                    reason = refusal or member["profile_status"]
+                    audit["profile"] = reason
+                    held_profiles[reason] += 1
+                    if cohort:
+                        cohort_outcomes[reason] += 1
+                    continue
+                bundle, receipt = by_source[source_id]
+                action = PublicationIngredientAction(bundle.ingredient.action).value
+                audit["identity"] = action
+                counts[action] += 1
+                publish(bundle, cohort, receipt)
     for bundle in remaining:
         publish(bundle, False)
     return {
@@ -246,6 +316,15 @@ def process_catalogue(
         "identity_exceptions": identities_by_reason,
         "profile_exceptions": held_profiles,
         "cohort_outcomes": cohort_outcomes,
+        "ndb_pair_outcomes": pair_outcomes,
+        **(
+            {
+                "cards_by_usda_group": dict(pair_resolver.card_coverage),
+                "ndb_pairs_by_usda_group": dict(pair_resolver.group_coverage),
+            }
+            if pair_resolver is not None
+            else {}
+        ),
         "receipts": receipts,
         **(
             {"classifications": classifications}
@@ -314,6 +393,7 @@ def run(
                 identities,
                 writer=writer,
                 reader=reader if apply else None,
+                pair_resolver=NdbPairResolver(connection, identities),
                 observation_trace=observation_trace,
             )
     finally:

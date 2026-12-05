@@ -1,5 +1,6 @@
 """One independent FoodOS unit on a real catalogue and independent SQLite connections."""
 
+import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -14,6 +15,7 @@ from app.persistence.sqlalchemy_core.foodos_publication import (
     FoodOSPublicationConflict,
     linked_foods,
     publish_foodos_bundle,
+    publish_foodos_pair,
 )
 from app.persistence.sqlalchemy_core.nutrition_publication import (
     SqlAlchemyNutritionPublicationUnitOfWork,
@@ -53,6 +55,8 @@ def make_bundle(artifact):
         edition="2026-10-29",
         data_type="Foundation",
         ingredient=None,
+        release_sha256=None,
+        release_id=None,
     ):
         spec = ingredient or (
             build_bundle(source).ingredient
@@ -68,7 +72,13 @@ def make_bundle(artifact):
             "ndb": ndb,
             "edition": edition,
             "source_data_type": data_type,
-            "card": {**source, "item_id": item, "fdc_id": fdc},
+            "release_sha256": release_sha256 or source["release_sha256"],
+            "card": {
+                **source,
+                "item_id": item,
+                "fdc_id": fdc,
+                "release_id": release_id or source["release_id"],
+            },
         }
         return build_batch_bundle(science, spec, key)
 
@@ -433,4 +443,357 @@ def test_exact_profile_without_unique_atomic_never_allocates_new_version(
         FoodOSPublicationConflict, match="MISSING_OR_AMBIGUOUS_ATOMIC_VERSION"
     ):
         _publish(engine, a)
+    assert pilot._dump(catalogue) == before
+
+
+def _pair_fixture(make_bundle, *, statuses=("ELIGIBLE", "ELIGIBLE"), ingredient=None):
+    spec = ingredient or ReviewedIngredientSpec(
+        "CREATE_REVIEWED", "PAIR_A", "Контрольная форма", "fruit", "g"
+    )
+    members = []
+    ordinary = []
+    for i, (kind, edition, digest) in enumerate(
+        (("Foundation", "2026-10-29", "a" * 64), ("SR Legacy", "2018-04", "b" * 64))
+    ):
+        fdc = 90000101 + i
+        item_id = f"FI_TEST_PAIR_{i}"
+        release_id = f"pinned-release-{i}"
+        prior = f"independent/{kind}/same-form"
+        members.append(
+            {
+                "fdc_id": fdc,
+                "item_id": item_id,
+                "source_data_type": kind,
+                "edition": edition,
+                "release_sha256": digest,
+                "release_id": release_id,
+                "ndb": "99111",
+                "prior_semantic_key": prior,
+                "profile_status": statuses[i],
+            }
+        )
+        key = prior if statuses[i] == "HISTORICAL_INDIVIDUAL" else "pair/fruit/raw"
+        ordinary.append(
+            make_bundle(
+                fdc=fdc,
+                item=item_id,
+                ingredient=spec,
+                key=key,
+                ndb="99111",
+                edition=edition,
+                data_type=kind,
+                release_sha256=digest,
+                release_id=release_id,
+            )
+        )
+    proof = {
+        "rule": "FOODOS_USDA_NDB_PAIR_V1",
+        "semantic_key": "pair/fruit/raw",
+        "ndb": "99111",
+        "food_code": spec.canonical_code,
+        "name_ru": spec.canonical_name,
+        "category_code": spec.category_code,
+        "description": "Control fruit, raw",
+        "food_category_id": "9",
+        "ontology": {
+            "item_id": "FOODON_00000001",
+            "item_name": "Control fruit",
+            "taxon": "NCBITaxon_1",
+        },
+        "members": members,
+    }
+    bundles = []
+    for status, bundle in zip(statuses, ordinary, strict=True):
+        if status == "ELIGIBLE":
+            rows = json.loads(bundle.vector.observations_json)
+            bundles.append(
+                replace(
+                    bundle,
+                    vector=replace(
+                        bundle.vector,
+                        observations_json=canonical_json(
+                            [{**row, "proven_pair": proof} for row in rows]
+                        ),
+                    ),
+                )
+            )
+        elif status == "HISTORICAL_INDIVIDUAL":
+            bundles.append(bundle)
+    return proof, tuple(bundles)
+
+
+def _publish_pair(engine, proof, bundles, **options):
+    source_proof = copy.deepcopy(proof)
+    verified = {m["fdc_id"]: source_proof for m in source_proof["members"]}
+    callbacks = {
+        "verified_pair": verified.get,
+        "possible_name_match": lambda key, name: (
+            "контрольный синоним" in name.casefold()
+        ),
+        "conflicting_name_on_owner": lambda key, name: (
+            "другая форма" in name.casefold()
+        ),
+    }
+    return publish_foodos_pair(engine, proof, bundles, **(callbacks | options))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_pair_seals_two_pins_in_one_uuid_and_cold_replay(
+    engine, catalogue, make_bundle, reverse
+):
+    proof, bundles = _pair_fixture(make_bundle)
+    if reverse:
+        bundles = bundles[::-1]
+    result = _publish_pair(engine, proof, bundles)
+    assert sum(r.ingredient_created for r in result) == 1 and all(
+        r.bundle_created for r in result
+    )
+    assert result[0].ingredient_id == result[1].ingredient_id
+    assert result[0].profile_id != result[1].profile_id
+    persisted = pilot._dump(catalogue)
+    engine.dispose()
+    with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
+        for index, bundle in enumerate(bundles):
+            version = scope.compositions.get(result[index].composition_version_id)
+            assert version.version == (
+                1 if bundle.profile.source_data_type == "Foundation" else 2
+            )
+            profile = scope.nutrition_profiles.get_by_provenance(
+                result[index].ingredient_id,
+                "USDA_FDC",
+                bundle.profile.source_id,
+                bundle.profile.source_version,
+            )
+            assert profile.id == version.profile_id == result[index].profile_id
+            vector = scope.nutrient_vectors.get(profile.id)
+            assert all(
+                row["proven_pair"] == proof
+                for row in json.loads(vector.observations_json)
+            )
+    assert _publish_pair(engine, proof, bundles[::-1]) == tuple(
+        replace(r, bundle_created=False, ingredient_created=False) for r in result[::-1]
+    )
+    assert persisted == pilot._dump(catalogue)
+
+
+def test_pair_one_eligible_reserves_both_links_after_reopen(
+    engine, catalogue, make_bundle
+):
+    proof, bundles = _pair_fixture(
+        make_bundle, statuses=("UNPROVEN_ATOMIC_MASS_STATE", "ELIGIBLE")
+    )
+    (created,) = _publish_pair(engine, proof, bundles)
+    engine.dispose()
+    both = linked_foods(engine, (90000101, 90000102))
+    assert (
+        both[90000101][0]["food_ingredient_id"]
+        == both[90000102][0]["food_ingredient_id"]
+        == str(created.ingredient_id)
+    )
+    assert both[90000101][0]["pair_profile_status"] == "UNPROVEN_ATOMIC_MASS_STATE"
+    before = pilot._dump(catalogue)
+    with pytest.raises(FoodOSPublicationConflict, match="PAIR_PUBLICATION_REQUIRED"):
+        _publish(engine, make_bundle(fdc=90000101))
+    assert pilot._dump(catalogue) == before
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "ordinary_claim",
+        "incomplete_set",
+        "different_primary",
+        "other_suffix",
+        "second_claim",
+    ],
+)
+def test_unverified_pair_cannot_release_owner(engine, catalogue, make_bundle, mode):
+    proof, bundles = _pair_fixture(make_bundle)
+    old = pilot._dump(catalogue)
+    with pytest.raises(FoodOSPublicationConflict):
+        if mode == "ordinary_claim":
+            _publish(engine, bundles[0])
+        elif mode == "incomplete_set":
+            _publish_pair(engine, proof, bundles[:1])
+        elif mode == "different_primary":
+            _publish_pair(
+                engine, proof, bundles, verified_pair=lambda _: dict(proof, ndb="999")
+            )
+        elif mode == "other_suffix":
+            rows = json.loads(bundles[1].vector.observations_json)
+            rows[-1]["proven_pair"] = dict(proof, ndb="999")
+            fake = replace(
+                bundles[1],
+                vector=replace(
+                    bundles[1].vector, observations_json=canonical_json(rows)
+                ),
+            )
+            _publish_pair(engine, proof, (bundles[0], fake))
+        else:
+            _publish_pair(engine, proof, (bundles[0], bundles[0]))
+    assert pilot._dump(catalogue) == old
+
+
+def test_pair_rollback_between_member_writes(engine, catalogue, make_bundle):
+    proof, bundles = _pair_fixture(make_bundle)
+    old = pilot._dump(catalogue)
+    inserts = []
+
+    def fail(conn, cursor, statement, parameters, context, executemany):
+        if statement.lower().startswith("insert into food_nutrition_profiles"):
+            inserts.append(statement)
+            if len(inserts) == 2:
+                raise RuntimeError("between pins")
+
+    event.listen(engine, "before_cursor_execute", fail)
+    try:
+        with pytest.raises(RuntimeError, match="between pins"):
+            _publish_pair(engine, proof, bundles)
+    finally:
+        event.remove(engine, "before_cursor_execute", fail)
+    assert len(inserts) == 2
+    assert pilot._dump(catalogue) == old
+
+
+def test_pair_retry_on_competing_connection_has_one_uuid(
+    engine, catalogue, make_bundle
+):
+    proof, bundles = _pair_fixture(make_bundle)
+    peer = create_sqlite_engine(catalogue)
+    reserved, contender, release = Event(), Event(), Event()
+
+    def pause(conn, cursor, statement, *args):
+        if statement.lower().startswith("update food_ingredients"):
+            reserved.set()
+            assert release.wait(5)
+
+    def attempt(conn, cursor, statement, *args):
+        if statement.lower().startswith("update food_ingredients"):
+            contender.set()
+
+    event.listen(engine, "after_cursor_execute", pause)
+    event.listen(peer, "before_cursor_execute", attempt)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a = pool.submit(_publish_pair, engine, proof, bundles)
+            assert reserved.wait(5)
+            b = pool.submit(_publish_pair, peer, proof, bundles[::-1])
+            try:
+                assert contender.wait(5)
+            finally:
+                release.set()
+            first = a.result(timeout=8)
+            replay = b.result(timeout=8)
+            assert replay == tuple(
+                replace(r, ingredient_created=False, bundle_created=False)
+                for r in first[::-1]
+            )
+    finally:
+        release.set()
+        event.remove(engine, "after_cursor_execute", pause)
+        peer.dispose()
+
+
+def test_pair_preserves_separate_original_bundle_on_existing_owner(
+    engine, catalogue, make_bundle
+):
+    proof, bundles = _pair_fixture(
+        make_bundle, statuses=("HISTORICAL_INDIVIDUAL", "ELIGIBLE")
+    )
+    original = _publish(engine, bundles[0])
+    with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
+        old_vector = scope.nutrient_vectors.get(original.profile_id)
+    first, second = _publish_pair(engine, proof, bundles[::-1])[::-1]
+    assert first == replace(original, ingredient_created=False, bundle_created=False)
+    assert second.bundle_created and second.ingredient_id == original.ingredient_id
+    with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
+        assert old_vector == scope.nutrient_vectors.get(original.profile_id)
+        scope.aliases.add(
+            IngredientAlias(
+                uuid4(),
+                original.ingredient_id,
+                "Другая форма",
+                "другая форма",
+                "ru",
+                old_vector.profile.created_at,
+            )
+        )
+        scope.commit()
+    with pytest.raises(FoodOSPublicationConflict, match="CONFLICTING_OWNER_FORM"):
+        _publish_pair(engine, proof, bundles)
+
+
+def test_second_owner_having_held_fdc_prevents_first_write(
+    engine, catalogue, make_bundle
+):
+    proof, bundles = _pair_fixture(
+        make_bundle, statuses=("UNPROVEN_ATOMIC_MASS_STATE", "ELIGIBLE")
+    )
+    _publish(engine, make_bundle(fdc=90000101))
+    before = pilot._dump(catalogue)
+    with pytest.raises(FoodOSPublicationConflict, match="PAIR_OWNER_CONFLICT"):
+        _publish_pair(engine, proof, bundles)
+    assert pilot._dump(catalogue) == before
+
+
+def test_sealed_pair_cannot_lose_sibling_or_change_held_status(
+    engine, catalogue, make_bundle
+):
+    proof, bundles = _pair_fixture(make_bundle)
+    # A prior incomplete caller used the general publisher on one exact seal.
+    _publish_verified_bundle(engine, bundles[0])
+    before = pilot._dump(catalogue)
+    with pytest.raises(FoodOSPublicationConflict, match="INCOMPLETE_PERSISTED_PAIR"):
+        _publish_pair(engine, proof, bundles)
+    changed, only = _pair_fixture(
+        make_bundle, statuses=("ELIGIBLE", "NO_ACCEPTED_NUMERIC_FIELD")
+    )
+    with pytest.raises(FoodOSPublicationConflict, match="HISTORICAL_PAIR_CONFLICT"):
+        _publish_pair(engine, changed, only)
+    assert pilot._dump(catalogue) == before
+
+
+def test_pair_held_bare_release_must_exist(engine, catalogue, make_bundle):
+    proof, bundles = _pair_fixture(
+        make_bundle, statuses=("ELIGIBLE", "SEALED_SOURCE_EDITION")
+    )
+    before = pilot._dump(catalogue)
+    with pytest.raises(
+        FoodOSPublicationConflict, match="SOURCE_EDITION_EVIDENCE_CONFLICT"
+    ):
+        _publish_pair(engine, proof, bundles)
+    assert pilot._dump(catalogue) == before
+
+
+@pytest.mark.parametrize("which", ["name", "alias"])
+def test_unlinked_inactive_name_blocks_pair_creation(
+    engine, catalogue, make_bundle, which
+):
+    proof, bundles = _pair_fixture(make_bundle)
+    name = "Контрольный синоним" if which == "name" else "Иное историческое имя"
+    with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
+        owner = replace(
+            scope.ingredients.get_by_code("CUCUMBER"),
+            id=uuid4(),
+            canonical_code="HISTORIC_PAIR_TEST",
+            canonical_name=name,
+            canonical_name_key=normalize_unicode_search_key(name),
+            is_active=False,
+        )
+        scope.ingredients.add(owner)
+        if which == "alias":
+            scope.aliases.add(
+                IngredientAlias(
+                    uuid4(),
+                    owner.id,
+                    "Контрольный синоним",
+                    "контрольный синоним",
+                    "ru",
+                    owner.created_at,
+                )
+            )
+        scope.commit()
+    before = pilot._dump(catalogue)
+    with pytest.raises(FoodOSPublicationConflict, match="POSSIBLE_EXISTING_FORM_NAME"):
+        _publish_pair(engine, proof, bundles)
     assert pilot._dump(catalogue) == before
