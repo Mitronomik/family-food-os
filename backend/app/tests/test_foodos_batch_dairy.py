@@ -1,5 +1,6 @@
 """Cross-check a measured household portion independently from recipe unit conversion."""
 
+from decimal import ROUND_DOWN, localcontext
 from types import SimpleNamespace
 
 import pytest
@@ -153,7 +154,7 @@ def test_all_direct_source_names_must_retain_qualifiers():
     assert not vendor_dairy_form(card, direct, [("thermal", "cooked")])
 
 
-def test_milk_is_its_declared_product_and_measure():
+def milk_fixture():
     f = fixture(
         "Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D",
         "Milk, 2%",
@@ -177,6 +178,12 @@ def test_milk_is_its_declared_product_and_measure():
         unresolved_terms_en="",
         composition_basis="reported_edible_food",
     )
+    return f, card
+
+
+def test_milk_is_its_declared_product_and_measure():
+    f, card = milk_fixture()
+    foods, _, tables, _ = f
     direct = {
         card["name_ru"],
         "Жидкое молоко пониженной жирности, 2% молочного жира, с добавленными витаминами A и D",
@@ -212,3 +219,122 @@ def test_one_rule_recognizes_separate_cheese_with_fully_resolved_commercial_term
     foods["3"]["description"] = "Swiss cheese, sliced"
     portion["portion_description"] = "shredded"
     assert not witness(f)
+
+
+def swiss_fixture(label="Swiss cheese"):
+    f = fixture("Cheese, swiss", label)
+    f[1].item_names = {"swiss cheese"}
+    f[1].item_ids = {"http://purl.obolibrary.org/obo/FOODON_03303659"}
+    return f
+
+
+@pytest.mark.parametrize(
+    "strength,accepted", [("-2%", False), ("2.4%", False), ("2.0%", True)]
+)
+def test_fat_percent_retains_sign_and_precision_across_languages(strength, accepted):
+    f, card = milk_fixture()
+    f[0]["4"]["description"] = "Milk, " + strength
+    ru = card["name_ru"]
+    with localcontext() as context:
+        context.prec = 1
+        context.rounding = ROUND_DOWN
+        assert bool(witness(f)) == accepted
+        assert vendor_dairy_form(card, {ru, ru.replace("2%", strength)}, []) == accepted
+
+
+def test_whole_milk_percentage_must_equal_ontology_even_at_low_precision():
+    f, _ = milk_fixture()
+    desc = "Milk, whole, 3.25% fat, with added vitamin D"
+    f[0]["1"]["description"] = f[1].description = desc
+    for key in ("2", "3", "4"):
+        f[0][key]["description"] = "Whole milk, 3.25%"
+    f[1].item_names = {"cow whole milk 3.5% fat (vitamin d fortified)"}
+    f[1].item_ids = {"http://purl.obolibrary.org/obo/FOODON_03000467"}
+    with localcontext() as context:
+        context.prec = 1
+        context.rounding = ROUND_DOWN
+        assert not witness(f)
+
+
+@pytest.mark.parametrize("layer", ["2", "3", "4"])
+def test_category_is_required_for_each_linked_source_food(layer):
+    f = fixture()
+    f[0][layer]["food_category_id"] = "8"
+    assert not witness(f)
+
+
+@pytest.mark.parametrize(
+    "sub, purchase, brand",
+    [
+        ("sliced", "shredded", ""),
+        ("mild", "sharp", ""),
+        ("sliced", "", "shredded"),
+        ("sharp", "", "mild"),
+        ("sliced shredded", "", ""),
+    ],
+)
+def test_an_unspecified_parent_cannot_reconcile_incompatible_linked_descriptions(
+    sub, purchase, brand
+):
+    f = swiss_fixture()
+    f[0]["3"]["description"] += " " + sub
+    f[0]["4"]["description"] += " " + purchase
+    f[2]["market_acquisition.csv"][0]["brand_description"] = brand
+    assert not witness(f)
+
+
+@pytest.mark.parametrize("independent_card", [False, True])
+def test_separate_sample_branches_preserve_independent_forms(independent_card):
+    foods, s, t, p = swiss_fixture("Swiss cheese, sliced")
+    for first, second in [("2", "6"), ("3", "7"), ("4", "8")]:
+        foods[second] = {
+            **foods[first],
+            "fdc_id": second,
+            "description": "Swiss cheese, shredded",
+        }
+    t["sample_food.csv"].append({"fdc_id": "6"})
+    t["sub_sample_food.csv"].append({"fdc_id": "7", "fdc_id_of_sample_food": "6"})
+    t["acquisition_samples.csv"].append(
+        {"fdc_id_of_sample_food": "6", "fdc_id_of_acquisition_food": "8"}
+    )
+    t["market_acquisition.csv"].append(
+        {
+            **t["market_acquisition.csv"][0],
+            "fdc_id": "8",
+            "brand_description": "shredded",
+        }
+    )
+    subjects, samples, portions = {"1": s}, {"1": [foods["2"], foods["6"]]}, {"1": [p]}
+    if independent_card:
+        foods["9"] = {**foods["1"], "fdc_id": "9"}
+        subjects["9"] = s
+        samples = {"1": [foods["2"]], "9": [foods["6"]]}
+        portions["9"] = [{**p, "fdc_id": "9", "id": "10"}]
+        foods["3"]["description"] = "Swiss cheese, shredded"
+    results = dairy_input_portions(
+        lambda name, _: iter(t[name]), foods, subjects, samples, portions
+    )
+    assert results.keys() == ({"9"} if independent_card else {"1"})
+
+
+@pytest.mark.parametrize(
+    "english,russian",
+    [
+        ("Cheese, Swiss, Mozzarella", "Сыр швейцарский моцарелла"),
+        ("Cheese", "Сыр"),
+        ("Swiss cheese, Greek", "Сыр швейцарский греческий"),
+        ("Swiss cheese, yogurt", "Сыр швейцарский йогурт"),
+    ],
+)
+def test_one_supported_cheese_variety_and_kind_must_be_unambiguous(english, russian):
+    f = swiss_fixture(english)
+    f[0]["1"]["description"] = f[1].description = english
+    assert not witness(f)
+    _, card = milk_fixture()
+    card.update(
+        description_en=english,
+        name_ru=russian,
+        family_evidence_en="Cheese",
+        source_family_ru="Сыр",
+    )
+    assert not vendor_dairy_form(card, {russian}, [])

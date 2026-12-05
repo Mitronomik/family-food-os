@@ -77,6 +77,7 @@ _PRESENTATIONS = {
     "natural": "natural",
 }
 _KINDS = {"cheese", "milk", "yogurt"}
+_CHEESE_VARIETIES = {"cheddar", "mozzarella", "swiss", "ricotta", "parmesan"}
 _FORMATS = {"shredded", "block", "slice", "string"}
 _AGES = {"mild", "medium", "sharp"}
 # Structured USDA locality / sampling metadata only. Parentheses are not
@@ -155,7 +156,13 @@ _BRAND_PATTERN = re.compile(
 
 
 def _clean(text):
-    return " ".join(text.casefold().replace("ё", "е").replace("-", " ").split())
+    # Only a hyphen joining words is typographical ("part-skim", "low-moisture").
+    # A sign before a number is a substantive qualifier and must survive lexing.
+    return " ".join(
+        re.sub(
+            r"(?<=[^\W\d_])-(?=[^\W\d_])", " ", text.casefold().replace("ё", "е")
+        ).split()
+    )
 
 
 def _tokens(text, *, sample=False, russian=False):
@@ -177,7 +184,12 @@ def _tokens(text, *, sample=False, russian=False):
             return None
         term = m[0]
         if _PCT.fullmatch(term):
-            tokens.add(str(Decimal(term[:-1]).normalize()) + "%")
+            # Canonicalize decimal text exactly, without ambient Decimal precision.
+            integer, _, fraction = term[:-1].partition(".")
+            numeric = integer.lstrip("0") or "0"
+            if fraction := fraction.rstrip("0"):
+                numeric += "." + fraction
+            tokens.add(numeric + "%")
         elif term in _WORDS:
             if russian != bool(re.search("[а-я]", term)):
                 return None
@@ -187,7 +199,7 @@ def _tokens(text, *, sample=False, russian=False):
         else:
             return None
         text = text[m.end() :].lstrip()
-    if tokens & {"cheddar", "mozzarella", "swiss", "ricotta", "parmesan"}:
+    if tokens & _CHEESE_VARIETIES:
         tokens.add("cheese")
     return tokens
 
@@ -209,15 +221,12 @@ def _parent_shape(description):
     if (
         len({s for s in fields if s.endswith("%")}) > 1
         or len(fields & {"whole", "nonfat", "part_skim", "lower_fat"}) > 1
+        or len(fields & {"fort_ad", "fort_d"}) > 1
     ):
         return None
-    if "cheese" in fields and not fields & {
-        "cheddar",
-        "mozzarella",
-        "swiss",
-        "ricotta",
-        "parmesan",
-    }:
+    if "cheese" in fields and len(fields & _CHEESE_VARIETIES) != 1:
+        return None
+    if "greek" in fields and "yogurt" not in fields:
         return None
     return fields
 
@@ -264,7 +273,11 @@ def _subject_ok(s, food, shape):
     if (next(iter(s.item_ids)), name) not in _terms():
         return False
     ontology = _tokens(name)
-    if not ontology or ontology & _KINDS != shape & _KINDS:
+    if (
+        not ontology
+        or ontology & _KINDS != shape & _KINDS
+        or ontology & _CHEESE_VARIETIES != shape & _CHEESE_VARIETIES
+    ):
         return False
     # Extra ontology facets are admitted only when compatible with the food's
     # own assertion. A 3.5% ontology cannot corroborate a 3.25% primary food.
@@ -287,6 +300,7 @@ def _label(row, kind, expected_fdc):
     if (
         not row
         or row.get("data_type") != kind
+        or row.get("food_category_id") != "1"
         or row.get("fdc_id") != expected_fdc
         or not _ID.fullmatch(expected_fdc)
     ):
@@ -391,6 +405,7 @@ def dairy_input_portions(read, foods, subjects, samples, portions):
             not typed.get(sid)
             or not foods.get(sid)
             or foods[sid]["description"] != s.get("description")
+            or foods[sid].get("food_category_id") != s.get("food_category_id")
             or s.get("incomplete_input_set")
             or s.get("qualified_input")
             or not _matches(shape, root, complete=True)
@@ -399,6 +414,9 @@ def dairy_input_portions(read, foods, subjects, samples, portions):
             or len(acqs[sid]) != len(set(acqs[sid]))
         ):
             return False
+        # Presentations and ages may differ across independent sample roots.
+        # Within this sample, every explicit assertion must describe one form.
+        descriptors = set(root)
         for cid in subs[sid]:
             child = _label(foods.get(cid), "sub_sample_food", cid)
             if (
@@ -407,6 +425,7 @@ def dairy_input_portions(read, foods, subjects, samples, portions):
                 or not _branch_consistent(root, child)
             ):
                 return False
+            descriptors.update(child)
         for aid in acqs[sid]:
             child = _label(foods.get(aid), "market_acquisition", aid)
             market = markets.get(aid)
@@ -422,7 +441,8 @@ def dairy_input_portions(read, foods, subjects, samples, portions):
                 child, label, partial=True
             ):
                 return False
-        return True
+            descriptors.update(child, label)
+        return all(len(descriptors & axis) <= 1 for axis in (_FORMATS, _AGES))
 
     row_counts = Counter(row["id"] for rows in portions.values() for row in rows)
     result = {}
