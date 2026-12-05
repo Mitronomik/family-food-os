@@ -1,7 +1,7 @@
 """Persist and replay a single qualified Release 2 application under a catalogue write lock."""
 
 import json
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import func, select
@@ -19,6 +19,7 @@ from app.domain.food_composition import (
     SeasonScope,
     TransformationApplicability,
     YieldModel,
+    calculation_context,
     exact_product,
 )
 from app.domain.nutrient_vector import V2_REGISTRY_VERSION
@@ -56,7 +57,7 @@ def apply_qualified(
     profile_id = UUID(assignment["profile_id"])
     assigned_grams = Decimal(assignment["input_mass_g"])
     raw_fdc = route["raw_fdc_id"]
-    factor = Decimal(row["percent"]) / 100
+    factor = exact_product(Decimal(row["percent"]), Decimal("0.01"))
     season = assignment["season_reference"]
 
     def write(scope):
@@ -187,7 +188,7 @@ def apply_qualified(
             transform.id,
             food_id,
             None,
-            SeasonScope.EXACT_SOURCE_PERIOD,
+            SeasonScope(assignment["season_scope"]),
             season,
             f"USDA_COOKING_YIELDS_RELEASE_2/row/{row['csv_row']}",
             provenance,
@@ -242,9 +243,12 @@ def apply_qualified(
         return existing is None, output.id, result
 
     try:
-        created, output_id, calculation = _reserved_write(
-            engine, write, "YIELD_VERSION_CONFLICT"
-        )
+        # Legacy profile hydration quantizes its projection in the active
+        # context. Use the same deterministic context as the V2 calculator.
+        with localcontext(calculation_context()):
+            created, output_id, calculation = _reserved_write(
+                engine, write, "YIELD_VERSION_CONFLICT"
+            )
     except CompositionUnavailableError as exc:
         raise FoodOSPublicationConflict(exc.issue_code) from exc
     except IntegrityError as exc:

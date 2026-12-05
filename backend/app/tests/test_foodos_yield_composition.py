@@ -80,6 +80,7 @@ def case(catalogue, make_bundle, tmp_path, monkeypatch):
         },
         "source_sha256": {k: v[1] for k, v in yields.FILES.items()},
         "methodology_page": 2,
+        "season_scope": "EXACT_SOURCE_PERIOD",
         "season_reference": "fixture-observation-period",
         "conditions": {
             "sample_size": "20 mm trimmed boneless slice",
@@ -105,6 +106,7 @@ def case(catalogue, make_bundle, tmp_path, monkeypatch):
         "hot_release_sha256": "b" * 64,
         "description": "Synthetic cut, trimmed",
         "method": "Braised",
+        "season_scope": "EXACT_SOURCE_PERIOD",
         "season_reference": "fixture-observation-period",
         "application_reference": "synthetic-assignment/v1",
         "input_mass_g": "80.0",
@@ -356,3 +358,127 @@ def test_sibling_assignments_keep_independent_receipts(case, tmp_path, monkeypat
         assert item["receipt"] == {**sibling, "outcome": "REPLAY"}
     select([second, first])
     assert run()["publication_outcomes"] == {"REPLAY": 2}
+
+
+def test_explicit_all_seasons_has_its_own_study_and_application_evidence(
+    case, tmp_path, monkeypatch
+):
+    run, assignment, _, _, engine, _ = case
+    (study,) = json.loads((tmp_path / "study.fixture").read_text())
+    study.update(
+        season_scope="ALL_SEASONS",
+        season_reference=None,
+        season_evidence_reference="fixture/verified-studies/all-periods",
+    )
+    assignment = {**assignment, "season_scope": "ALL_SEASONS", "season_reference": None}
+    monkeypatch.setattr(
+        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
+    )
+
+    def select(a):
+        monkeypatch.setattr(
+            applications,
+            "ASSIGNMENT_EXTRACT",
+            pinned_file(tmp_path, "assignment.fixture", a),
+        )
+
+    select(assignment)
+    assert run()["application_holds"] == {"SEASON_APPLICABILITY_UNPROVEN": 1}
+    select(
+        {**assignment, "season_evidence_reference": study["season_evidence_reference"]}
+    )
+    assert run()["application_holds"] == {"SEASON_APPLICABILITY_UNPROVEN": 1}
+    select(
+        {
+            **assignment,
+            "season_evidence_reference": "fixture/application/season-independent-match",
+        }
+    )
+    result = run()
+    assert result["published_transformations"] == 1
+    with SqlAlchemyCompositionReadScope(engine) as read:
+        version = read.compositions.get(
+            UUID(result["routes"][0]["receipt"]["composition_version_id"])
+        )
+        (step,) = version.steps
+        app = read.compositions.applicability(step.transformation_id)
+        assert app.season_scope.value == "ALL_SEASONS" and app.season_reference is None
+        calc = ApplicabilityAwareCompositionCalculator(
+            read.compositions, read.nutrient_vectors, read.nutrient_registry
+        )
+        for period in (None, "another-period"):
+            output = calc.calculate(
+                version.id,
+                registry_version=V2_REGISTRY_VERSION,
+                nutrient_codes=("PROTEIN",),
+                season_reference=period,
+            )
+            assert output.output_mass_g == 58
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("season_reference", ["bad"]),
+        ("input_mass_reference", "  "),
+        ("application_reference", True),
+        ("application_reference", " bad-v1 "),
+        ("food_id", []),
+    ],
+)
+def test_bad_proof_reference_keeps_valid_neighbor(
+    case, tmp_path, monkeypatch, field, bad
+):
+    run, first, *_ = case
+    invalid = {**first, "application_reference": "invalid-v1", field: bad}
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", [invalid, first]),
+    )
+    report = run()
+    assert report["publication_outcomes"] == {"CREATED": 1}
+    assert sum(report["application_holds"].values()) == 1
+
+
+def test_source_and_application_unchanged_under_small_decimal_context(
+    case, monkeypatch, tmp_path
+):
+    from decimal import localcontext
+
+    run, *_ = case
+    with localcontext() as ctx:
+        ctx.prec = 2
+        report = run()
+        assert report["published_transformations"] == 1
+        decision = report["routes"][0]
+        assert Decimal(decision["expected_hot_mass_factor"]) == Decimal("0.725")
+        assert Decimal(decision["receipt"]["expected_hot_mass_g"]) == 58
+        route, links, source = synthetic_route()
+        route["yield_factor"] = "0.72"
+        wrong = yields.assess_routes(
+            [route, *links],
+            source,
+            yields.load_release(tmp_path),
+            evidence_directory=tmp_path,
+        )
+        assert wrong["route_outcomes"] == {"CUT_METHOD_OR_FACTOR_CONFLICT": 1}
+
+
+@pytest.mark.parametrize("bad", [["mock-study"], {}, True, " UNKNOWN ", " "])
+def test_study_id_must_be_a_normalized_primary_reference(
+    case, tmp_path, monkeypatch, bad
+):
+    run, assignment, *_ = case
+    (study,) = json.loads((tmp_path / "study.fixture").read_text())
+    study["study_id"] = bad
+    assignment = {**assignment, "study_id": bad}
+    monkeypatch.setattr(
+        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
+    )
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", assignment),
+    )
+    assert run()["application_holds"] == {"STUDY_PROTOCOL_LINK_UNPROVEN": 1}

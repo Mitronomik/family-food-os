@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import unicodedata
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
@@ -24,6 +25,40 @@ _PROTOCOL_FIELDS = {
     "Wcr_basis",
     "Wch_basis",
 }
+
+
+def _text(value):
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value == " ".join(value.split())
+        and value == unicodedata.normalize("NFC", value)
+        and not any(unicodedata.category(c).startswith("C") for c in value)
+        and value.casefold() not in {"unknown", "n/a", "unspecified", "null"}
+    )
+
+
+def _season_ok(study, assignment):
+    scope = study.get("season_scope")
+    if scope != assignment.get("season_scope"):
+        return False
+    if scope == "EXACT_SOURCE_PERIOD":
+        return (
+            _text(study.get("season_reference"))
+            and assignment.get("season_reference") == study["season_reference"]
+        )
+    if scope == "ALL_SEASONS":
+        return (
+            all(
+                "season_reference" in fact
+                and fact["season_reference"] is None
+                and _text(fact.get("season_evidence_reference"))
+                for fact in (study, assignment)
+            )
+            and study["season_evidence_reference"]
+            != assignment["season_evidence_reference"]
+        )
+    return False
 
 
 def _extract(directory, pin, field):
@@ -57,11 +92,7 @@ def load_applications(directory):
         references_by_route[route_id] = set()
         for entry in entries:
             value = entry.get("application_reference")
-            ref = (
-                value
-                if isinstance(value, str) and value.strip() == value and value
-                else ""
-            )
+            ref = value if _text(value) else ""
             references_by_route[route_id].add(ref)
             unique = by_reference.setdefault(ref, {})
             unique[json.dumps(entry, sort_keys=True)] = entry
@@ -105,17 +136,12 @@ def qualify(route, row, raw, cooked, evidence, primary_pins, reference):
     if (
         study.get("primary") != primary
         or study.get("source_sha256") != primary_pins
-        or not study.get("study_id")
+        or not _text(study.get("study_id"))
         or type(study.get("methodology_page")) is not int
         or study["methodology_page"] < 1
         or not isinstance(context, dict)
         or set(context) != _PROTOCOL_FIELDS
-        or any(
-            not isinstance(value, str)
-            or not value.strip()
-            or value.strip().casefold() in {"unknown", "n/a", "unspecified"}
-            for value in context.values()
-        )
+        or any(not _text(v) for v in context.values())
         or context["Wcr_basis"] != "RAW_EDIBLE_AFTER_TRIM"
         or context["Wch_basis"] != "HOT_EDIBLE_SEPARATED"
     ):
@@ -135,20 +161,24 @@ def qualify(route, row, raw, cooked, evidence, primary_pins, reference):
     if (
         any(assignment.get(k) != v for k, v in identity.items())
         or assignment.get("conditions") != context
-        or not assignment.get("input_mass_reference")
-        or not isinstance(assignment.get("input_mass_g"), str)
-        or not assignment.get("application_reference")
-        or not assignment.get("season_reference")
-        or assignment["season_reference"] != study.get("season_reference")
+        or not _text(assignment.get("input_mass_reference"))
+        or not _text(assignment.get("input_mass_g"))
+        or not _text(assignment.get("application_reference"))
     ):
         return ["APPLICATION_PROTOCOL_UNPROVEN"], None
+    if not _season_ok(study, assignment):
+        return ["SEASON_APPLICABILITY_UNPROVEN"], None
     try:
         decimal_value(Decimal(assignment["input_mass_g"]))
     except (ValueError, InvalidOperation):
         return ["APPLICATION_MASS_UNPROVEN"], None
     try:
         for name in ("food_id", "atomic_id", "profile_id"):
-            UUID(assignment[name])
+            if (
+                not _text(assignment.get(name))
+                or str(UUID(assignment[name])) != assignment[name]
+            ):
+                return ["APPLICATION_SUBJECT_UNPROVEN"], None
     except (KeyError, AttributeError, ValueError, TypeError):
         return ["APPLICATION_SUBJECT_UNPROVEN"], None
     return [], {

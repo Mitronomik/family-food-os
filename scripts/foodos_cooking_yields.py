@@ -10,6 +10,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from app.domain.food_composition import exact_product
 from app.persistence.sqlalchemy_core.foodos_cooking_yields import apply_qualified
 from app.persistence.sqlalchemy_core.foodos_publication import FoodOSPublicationConflict
 
@@ -196,7 +197,8 @@ def _source_row(route, raw, cooked, rows):
         or _method(cooked["food"]["description"])
         not in {head + ", cooked, " + m for m in cooked_methods}
         or _method(route["method"]) != method
-        or Decimal(route["yield_factor"]) != Decimal(row["percent"]) / 100
+        or Decimal(route["yield_factor"])
+        != exact_product(Decimal(row["percent"]), Decimal("0.01"))
     ):
         return None, "CUT_METHOD_OR_FACTOR_CONFLICT"
     return row, None
@@ -369,7 +371,9 @@ def assess_routes(
                 details_row.update(
                     record_id=route["record_id"],
                     primary=row,
-                    expected_hot_mass_factor=str(Decimal(row["percent"]) / 100),
+                    expected_hot_mass_factor=str(
+                        exact_product(Decimal(row["percent"]), Decimal("0.01"))
+                    ),
                     measured_batch_mass_g=None,
                     retention_reference=route["retention_code"],
                     holds=reasons,
