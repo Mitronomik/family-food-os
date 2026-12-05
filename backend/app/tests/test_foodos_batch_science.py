@@ -731,3 +731,84 @@ def test_packing_water_requires_a_proven_terminal_drain(scientific_case):
         )
         is None
     )
+
+
+def test_plain_raw_produce_with_only_fresh_sample_qualifier(scientific_case):
+    card, release, *_ = scientific_case
+    # The fixture contains a Foundation source in its original reported form.
+    # Require the supplier's family head, complete USDA head and sample links.
+    card = {
+        **card,
+        "family_status": "catalog_family",
+        "family_method": "source_head",
+        "unresolved_terms_en": "",
+        "family_evidence_en": "Plums",
+    }
+    food = {**release.foods[str(card["fdc_id"])], "food_category_id": "9"}
+    sample = {
+        "fdc_id": "984",
+        "data_type": "sample_food",
+        "description": "Plums, fresh, raw",
+        "food_category_id": "9",
+        "qualified_input": False,
+    }
+    second = {**sample, "fdc_id": "9"}
+    status = measured_state(card, food, [], [sample, second])
+    assert status[0] == "RAW" and "sample_food/9,984" in status[1]
+    assert status == measured_state(card, food, [], [second, sample])
+    for altered in (
+        {"description": "Plums, red, fresh, raw"},
+        {"description": "Plums, raw, frozen"},
+        {"description": "Plums puree, fresh, raw"},
+        {"description": "Plums, fresh"},
+        {"description": "Plums, fresh, raw, with refuse"},
+        {"fdc_id": food["fdc_id"]},
+        {"fdc_id": sample["fdc_id"]},
+        {"fdc_id": "invalid"},
+        {"data_type": "foundation_food"},
+        {"food_category_id": "11"},
+        {"qualified_input": True},
+        {"qualified_input": None},
+        {"incomplete_input_set": True},
+    ):
+        assert measured_state(card, food, [], [sample, {**second, **altered}]) == (
+            None,
+            None,
+        )
+    for altered in (
+        {"description": "Plums, red, raw"},
+        {"description": "Plums with pits, raw"},
+        {"food_category_id": "14"},
+        {"data_type": "sr_legacy_food"},
+    ):
+        assert measured_state(card, {**food, **altered}, [], [sample]) == (None, None)
+    for altered in (
+        {"state_code": "unspecified"},
+        {"family_status": "ambiguous"},
+        {"family_method": "broad_source_group"},
+        {"unresolved_terms_en": "with seeds"},
+        {"family_evidence_en": "Plum"},
+        {"data_type": "sr_legacy_food"},
+    ):
+        assert measured_state({**card, **altered}, food, [], [sample]) == (None, None)
+    assert measured_state(card, food, [], []) == (None, None)
+
+    for head in ("Plum juice", "Puree", "Fruit cocktail", "Soup"):
+        assert measured_state(
+            {**card, "family_evidence_en": head},
+            {**food, "description": head + ", raw"},
+            [],
+            [{**sample, "description": head + ", fresh, raw"}],
+        ) == (None, None)
+    vegetable = {**food, "description": "Radishes, raw", "food_category_id": "11"}
+    witness = {
+        **sample,
+        "description": "Radishes, fresh, raw",
+        "food_category_id": "11",
+    }
+    assert (
+        measured_state(
+            {**card, "family_evidence_en": "Radishes"}, vegetable, [], [witness]
+        )[0]
+        == "RAW"
+    )
