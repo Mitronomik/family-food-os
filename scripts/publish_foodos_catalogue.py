@@ -432,6 +432,7 @@ def run(
                 sr_legacy,
                 details=observation_trace is not None,
                 sr_ascii=sr_ascii,
+                direct_names=identities.direct_names,
             )
             report = process_catalogue(
                 rows,

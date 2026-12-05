@@ -1,11 +1,13 @@
 """Scientific admission is per source observation, with a separate measured mass gate."""
 
+import sqlite3
+from contextlib import closing
 from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
 
-from scripts.foodos_batch_science import _Policy, _project
+from scripts.foodos_batch_science import _dry_seed_mass_cards, _Policy, _project
 from scripts.foodos_batch_science_sources import PrimaryRelease, measured_state
 
 
@@ -812,3 +814,186 @@ def test_plain_raw_produce_with_only_fresh_sample_qualifier(scientific_case):
         )[0]
         == "RAW"
     )
+
+
+def _dry_case(category="grains"):
+    grains = category == "grains"
+    head = "Wild rice" if grains else "Lentils"
+    group = "20" if grains else "16"
+    desc = head + (", dry, raw" if grains else ", dry")
+    state = "raw" if grains else "dry"
+    family = "Дикий рис" if grains else "Чечевица"
+    card = {
+        "fdc_id": 321,
+        "data_type": "foundation_food",
+        "description_en": desc,
+        "state_code": state,
+        "composition_basis": "reported_edible_food",
+        "family_status": "source_family",
+        "family_method": "source_head",
+        "label_status": "curated_full",
+        "family_evidence_en": head,
+        "unresolved_terms_en": "",
+        "source_family_ru": family,
+        "name_ru": family + (", сухой, сырой" if grains else " сухая"),
+        "dry_seed_category": category,
+        "dry_seed_facets": (("form", "dry", "dry"),)
+        + ((("thermal", "raw", "raw"),) if grains else ()),
+    }
+    food = {
+        "fdc_id": "321",
+        "data_type": "foundation_food",
+        "description": desc,
+        "food_category_id": group,
+    }
+    sample = {
+        **food,
+        "data_type": "sample_food",
+        "fdc_id": "901",
+        "qualified_input": False,
+    }
+    return card, food, sample
+
+
+@pytest.mark.parametrize("category", ["grains", "legumes"])
+def test_dry_seed_input_needs_the_entire_independent_sample_set(category):
+    card, food, sample = _dry_case(category)
+    second = {**sample, "fdc_id": "12"}
+    if category == "legumes":
+        second["description"] = "Lentils, brown, dry"
+        assert measured_state(card, food, [], [second]) == (None, None)
+    state, evidence = measured_state(card, food, [], [sample, second])
+    assert state == "INPUT" and "sample_food/12,901" in evidence
+    assert (state, evidence) == measured_state(card, food, [], [second, sample])
+    for change in (
+        {"description": food["description"] + ", salted"},
+        {"description": food["description"].replace("dry", "soaked")},
+        {"description": "Lentils, cooked"},
+        {"description": "Lentils, milled, dry"},
+        {"data_type": "foundation_food"},
+        {"food_category_id": "12"},
+        {"qualified_input": True},
+        {"incomplete_input_set": True},
+        {"fdc_id": sample["fdc_id"]},
+        {"fdc_id": food["fdc_id"]},
+        {"fdc_id": ""},
+    ):
+        assert measured_state(card, food, [], [sample, {**second, **change}]) == (
+            None,
+            None,
+        )
+
+
+def test_dry_seed_input_never_infers_mass_from_unqualified_or_altered_card():
+    card, food, sample = _dry_case()
+    for change in (
+        {"dry_seed_category": None},
+        {"dry_seed_category": "legumes"},
+        {"dry_seed_facets": ()},
+        {"dry_seed_facets": (*card["dry_seed_facets"], ("form", "puffed", "puffed"))},
+        {"name_ru": "Дикий рис, сухой, варёный"},
+        {"source_family_ru": "Рис"},
+        {"state_code": "cooked"},
+        {"label_status": "partial"},
+        {"family_method": "guess"},
+        {"family_status": "broad"},
+        {"unresolved_terms_en": "salted"},
+        {"family_evidence_en": "Rice"},
+        {"composition_basis": "dry matter"},
+        {"data_type": "sr_legacy_food"},
+    ):
+        assert measured_state({**card, **change}, food, [], [sample]) == (None, None)
+    for head in (
+        "Milled rice",
+        "Rice flour",
+        "Puffed rice",
+        "Ground rice",
+        "Rice blend",
+        "Rice as purchased",
+        "Rice with shells",
+        "Roasted rice",
+        "Rice dry matter",
+    ):
+        desc = head + ", dry, raw"
+        assert measured_state(
+            {**card, "description_en": desc, "family_evidence_en": head},
+            {**food, "description": desc},
+            [],
+            [{**sample, "description": desc}],
+        ) == (None, None)
+    assert measured_state(card, food, [], []) == (None, None)
+
+
+def test_dry_evidence_preserves_the_pinned_supplier_card(scientific_case, monkeypatch):
+    original, release, policy, primary, vendor = scientific_case
+    dry, _, _ = _dry_case()
+    fdc = original["fdc_id"]
+    text = "Wild rice, dry, raw"
+    source = SimpleNamespace(
+        source_id=str(fdc), source_name="USDA_FDC", source_data_type="Foundation"
+    )
+    seed = SimpleNamespace(
+        canonical_name="Рис дикий сухой",
+        category_code="grains",
+        default_unit="g",
+        nutrition=source,
+    )
+    monkeypatch.setattr(
+        "scripts.foodos_batch_science.load_seed_entries", lambda: (seed,)
+    )
+    card = {
+        **original,
+        **dry,
+        "fdc_id": fdc,
+        "description_en": text,
+        "item_id": "test-item",
+    }
+    facets = card.pop("dry_seed_facets")
+    del card["dry_seed_category"]
+    unchanged = dict(card)
+    release.foods[str(fdc)].update(description=text, food_category_id="20")
+    release.samples[str(fdc)] = [
+        {
+            "fdc_id": "1234",
+            "data_type": "sample_food",
+            "description": text,
+            "food_category_id": "20",
+            "qualified_input": False,
+        }
+    ]
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute(
+            "CREATE TABLE v7_item_facet(item_id, axis, code, evidence_en)"
+        )
+        connection.executemany(
+            "INSERT INTO v7_item_facet VALUES ('test-item', ?, ?, ?)", facets
+        )
+        direct_names = {fdc: {card["name_ru"]}}.__getitem__
+        for pin in (
+            {},
+            {
+                str(fdc): {
+                    "source_description": "Wild rice, cooked",
+                    "source_data_type": "Foundation",
+                }
+            },
+            {str(fdc): {"source_description": text, "source_data_type": "SR Legacy"}},
+        ):
+            assert not _dry_seed_mass_cards(connection, {fdc: card}, pin, direct_names)
+        pin = {str(fdc): {"source_description": text, "source_data_type": "Foundation"}}
+        swapped = {
+            **card,
+            "source_family_ru": "Горох",
+            "name_ru": "Горох, сухой, сырой",
+        }
+        assert not _dry_seed_mass_cards(connection, {fdc: swapped}, pin, direct_names)
+        for names in (set(), {card["name_ru"], swapped["name_ru"]}):
+            assert not _dry_seed_mass_cards(
+                connection, {fdc: card}, pin, {fdc: names}.__getitem__
+            )
+        evidence = _dry_seed_mass_cards(connection, {fdc: card}, pin, direct_names)[fdc]
+    assert card == unchanged and evidence is not card
+    result = _project(
+        card, release, policy, primary.values(), vendor.values(), mass_card=evidence
+    )
+    assert result["card"] == unchanged and result["mass_state"] == "INPUT"
