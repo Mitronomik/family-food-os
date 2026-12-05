@@ -1,0 +1,141 @@
+"""Release 2 application of separately pinned study and assignment extracts."""
+
+import hashlib
+import json
+from decimal import Decimal, InvalidOperation
+from uuid import UUID
+
+from app.domain.food_composition import decimal_value
+
+from scripts.import_foodos_v7 import FOODOS_V7
+
+# A reviewed extract must be pinned in code with exact name, size and digest.
+# Neither the 2014 table nor the available recipe versions provide these links.
+STUDY_EXTRACT = None
+ASSIGNMENT_EXTRACT = None
+_PROTOCOL_FIELDS = {
+    "sample_size",
+    "pretreatment",
+    "heat_medium",
+    "equipment",
+    "endpoint",
+    "weighing_interval",
+    "liquid_disposition",
+    "Wcr_basis",
+    "Wch_basis",
+}
+
+
+def _extract(directory, pin, field):
+    if pin is None:
+        return {}, None
+    filename, size, digest = pin
+    with (directory / filename).open("rb") as stream:
+        raw = stream.read(size + 1)
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("Закреплённая выписка протокола или назначения повреждена.")
+    grouped = {}
+    entries = json.loads(raw)
+    if not isinstance(entries, list):
+        raise ValueError("Закреплённая выписка должна содержать список строк.")  # noqa: TRY004
+    for entry in entries:
+        if isinstance(entry, dict) and type(entry.get(field)) in (str, int):
+            grouped.setdefault(entry[field], []).append(entry)
+    return grouped, digest
+
+
+def load_applications(directory):
+    studies, study_sha = _extract(directory, STUDY_EXTRACT, "csv_row")
+    assignments, assignment_sha = _extract(directory, ASSIGNMENT_EXTRACT, "route_id")
+    if study_sha and study_sha == assignment_sha:
+        raise ValueError("Для назначения требуется независимое закреплённое основание.")
+    return studies, assignments, study_sha, assignment_sha
+
+
+def qualify(route, row, raw, cooked, evidence, primary_pins):
+    studies, applications, study_sha, application_sha = evidence
+    selected_studies = studies.get(row["csv_row"], ())
+    assignments = applications.get(route["route_id"], ())
+    reasons = []
+    if len(selected_studies) != 1:
+        reasons.append("STUDY_PROTOCOL_LINK_UNPROVEN")
+    if len(assignments) != 1:
+        reasons.append("APPLICATION_PROTOCOL_UNPROVEN")
+    if reasons:
+        return reasons, None
+    study, assignment = selected_studies[0], assignments[0]
+    primary = {
+        k: row[k]
+        for k in (
+            "csv_row",
+            "xlsx_row",
+            "ndb",
+            "description",
+            "method",
+            "samples",
+            "percent",
+            "year",
+        )
+    }
+    context = study.get("conditions")
+    if (
+        study.get("primary") != primary
+        or study.get("source_sha256") != primary_pins
+        or not study.get("study_id")
+        or type(study.get("methodology_page")) is not int
+        or study["methodology_page"] < 1
+        or not isinstance(context, dict)
+        or set(context) != _PROTOCOL_FIELDS
+        or any(
+            not isinstance(value, str)
+            or not value.strip()
+            or value.strip().casefold() in {"unknown", "n/a", "unspecified"}
+            for value in context.values()
+        )
+        or context["Wcr_basis"] != "RAW_EDIBLE_AFTER_TRIM"
+        or context["Wch_basis"] != "HOT_EDIBLE_SEPARATED"
+    ):
+        return ["STUDY_PROTOCOL_LINK_UNPROVEN"], None
+    identity = {
+        "study_id": study["study_id"],
+        "csv_row": row["csv_row"],
+        "raw_fdc_id": raw["card"]["fdc_id"],
+        "hot_fdc_id": cooked["card"]["fdc_id"],
+        "raw_edition": raw["edition"],
+        "hot_edition": cooked["edition"],
+        "raw_release_sha256": raw["release_sha256"],
+        "hot_release_sha256": cooked["release_sha256"],
+        "description": row["description"],
+        "method": row["method"],
+    }
+    if (
+        any(assignment.get(k) != v for k, v in identity.items())
+        or assignment.get("conditions") != context
+        or not assignment.get("input_mass_reference")
+        or not isinstance(assignment.get("input_mass_g"), str)
+        or not assignment.get("application_reference")
+        or not assignment.get("season_reference")
+        or assignment["season_reference"] != study.get("season_reference")
+    ):
+        return ["APPLICATION_PROTOCOL_UNPROVEN"], None
+    try:
+        decimal_value(Decimal(assignment["input_mass_g"]))
+    except (ValueError, InvalidOperation):
+        return ["APPLICATION_MASS_UNPROVEN"], None
+    try:
+        for name in ("food_id", "atomic_id", "profile_id"):
+            UUID(assignment[name])
+    except (KeyError, AttributeError, ValueError, TypeError):
+        return ["APPLICATION_SUBJECT_UNPROVEN"], None
+    return [], {
+        "raw_fi": raw["card"]["item_id"],
+        "hot_fi": cooked["card"]["item_id"],
+        "raw_ndb": raw["ndb"],
+        "hot_ndb": cooked["ndb"],
+        "foodos_zip_sha256": FOODOS_V7.zip_sha256,
+        "foodos_sqlite_sha256": FOODOS_V7.sqlite_sha256,
+        "study": study,
+        "assignment": assignment,
+        "study_sha256": study_sha,
+        "assignment_sha256": application_sha,
+    }

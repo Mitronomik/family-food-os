@@ -5898,3 +5898,7 @@ The user authorized updating, verifying and merging PR71 after PR70.
 Current focus/handoff are synchronized; historical receipts remain preserved.
 The integration remains curation-only. No production/catalogue/schema/API/UI/
 Planner change, no DC2/DC3 publication and no Gate1 closure are included.
+
+## 2026-12-05 — Маршруты горячего выхода USDA
+
+Оператор проверил 169 маршрутов, сопоставил 19 со строками упомянутого выпуска и удержал все 19 назначений. Проверены холодное чтение и откат на синтетической БД. [Проверка и причины удержания](../docs/family-food/foodos-usda-cooking-yields-results.md)

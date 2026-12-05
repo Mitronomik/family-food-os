@@ -1,0 +1,316 @@
+"""Normal Release 2 operator against real persistence and two independent test pins."""
+
+import hashlib
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from decimal import Decimal
+from threading import Barrier
+from uuid import UUID
+
+import pytest
+from app.domain.food_composition import (
+    CompositionKind,
+    CompositionUnavailableError,
+    MassState,
+)
+from app.domain.nutrient_vector import V2_REGISTRY_VERSION
+from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
+from app.persistence.sqlalchemy_core.food_composition_scope import (
+    SqlAlchemyCompositionReadScope,
+)
+from app.services.food_composition import ApplicabilityAwareCompositionCalculator
+from app.services.nutrition_publication import ReviewedIngredientSpec
+from app.tests import test_foodos_batch_transaction as batch
+from app.tests.test_foodos_cooking_yields import fixture_package, synthetic_route
+
+from scripts import foodos_cooking_yields as yields
+from scripts import foodos_yield_application as applications
+from scripts import publish_foodos_catalogue as publisher
+
+seed = batch.seed
+artifact = batch.artifact
+catalogue = batch.catalogue
+make_bundle = batch.make_bundle
+
+
+def pinned_file(directory, name, record):
+    raw = json.dumps([record], sort_keys=True).encode()
+    (directory / name).write_bytes(raw)
+    return name, len(raw), hashlib.sha256(raw).hexdigest()
+
+
+@pytest.fixture
+def case(catalogue, make_bundle, tmp_path, monkeypatch):
+    fixture_package(tmp_path, monkeypatch)
+    route, links, source = synthetic_route()
+    for s in source:
+        s["edition"] = "2026-10-29"
+    engine = create_sqlite_engine(catalogue)
+    bundle = make_bundle(
+        fdc=101,
+        item="TEST-101",
+        ndb="21234",
+        release_sha256="b" * 64,
+        ingredient=ReviewedIngredientSpec(
+            "CREATE_REVIEWED", "TEST_TRIMMED", "Тестовый отруб без кости", "meat", "g"
+        ),
+        key="synthetic/raw-cut/trimmed",
+    )
+    base = batch._publish(engine, bundle)
+    (row,) = yields.load_release(tmp_path)["01234"]
+    study = {
+        "csv_row": row["csv_row"],
+        "study_id": "synthetic-study-1/table-1/row-2",
+        "primary": {
+            k: row[k]
+            for k in (
+                "csv_row",
+                "xlsx_row",
+                "ndb",
+                "description",
+                "method",
+                "samples",
+                "percent",
+                "year",
+            )
+        },
+        "source_sha256": {k: v[1] for k, v in yields.FILES.items()},
+        "methodology_page": 2,
+        "season_reference": "fixture-observation-period",
+        "conditions": {
+            "sample_size": "20 mm trimmed boneless slice",
+            "pretreatment": "unmarinated",
+            "heat_medium": "water",
+            "equipment": "synthetic covered vessel",
+            "endpoint": "synthetic measured endpoint A",
+            "weighing_interval": "5 minutes",
+            "liquid_disposition": "drain all cooking liquid",
+            "Wcr_basis": "RAW_EDIBLE_AFTER_TRIM",
+            "Wch_basis": "HOT_EDIBLE_SEPARATED",
+        },
+    }
+    assignment = {
+        "route_id": "TEST",
+        "csv_row": 2,
+        "study_id": "synthetic-study-1/table-1/row-2",
+        "raw_fdc_id": 101,
+        "hot_fdc_id": 102,
+        "raw_edition": "2026-10-29",
+        "hot_edition": "2026-10-29",
+        "raw_release_sha256": "b" * 64,
+        "hot_release_sha256": "b" * 64,
+        "description": "Synthetic cut, trimmed",
+        "method": "Braised",
+        "season_reference": "fixture-observation-period",
+        "application_reference": "synthetic-assignment/v1",
+        "input_mass_g": "80.0",
+        "input_mass_reference": "synthetic line 1 weighed raw EP",
+        "food_id": str(base.ingredient_id),
+        "profile_id": str(base.profile_id),
+        "atomic_id": str(base.composition_version_id),
+        "conditions": {
+            "sample_size": "20 mm trimmed boneless slice",
+            "pretreatment": "unmarinated",
+            "heat_medium": "water",
+            "equipment": "synthetic covered vessel",
+            "endpoint": "synthetic measured endpoint A",
+            "weighing_interval": "5 minutes",
+            "liquid_disposition": "drain all cooking liquid",
+            "Wcr_basis": "RAW_EDIBLE_AFTER_TRIM",
+            "Wch_basis": "HOT_EDIBLE_SEPARATED",
+        },
+    }
+    monkeypatch.setattr(
+        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
+    )
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", assignment),
+    )
+    monkeypatch.setattr(publisher, "_snapshot", lambda *_: nullcontext(None))
+    monkeypatch.setattr(publisher, "catalog_records", lambda _: [route, *links])
+    monkeypatch.setattr(publisher, "scan_science", lambda *_, **kw: iter(source))
+    for name in ("source.fixture", "foundation.fixture", "legacy.fixture"):
+        (tmp_path / name).touch()
+
+    def run(*, apply=True):
+        return publisher.run(
+            archive=tmp_path / "source.fixture",
+            foundation=tmp_path / "foundation.fixture",
+            sr_legacy=tmp_path / "legacy.fixture",
+            database=catalogue.path,
+            cooking_yields=tmp_path,
+            yield_details=True,
+            apply=apply,
+        )
+
+    try:
+        yield run, assignment, base, bundle, engine, catalogue
+    finally:
+        engine.dispose()
+
+
+def test_fresh_race_replay_cold_and_source_history(case):
+    run, assignment, base, bundle, engine, db = case
+    assert Decimal(
+        run(apply=False)["routes"][0]["expected_hot_mass_factor"]
+    ) * 100 == Decimal("72.50")
+    assert run(apply=False)["publication_outcomes"] == {
+        "AWAITING_DATABASE_VERIFICATION": 1
+    }
+    barrier = Barrier(2)
+
+    def contender(_):
+        barrier.wait()
+        return run()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reports = list(pool.map(contender, range(2)))
+    assert sorted(r["published_transformations"] for r in reports) == [0, 1]
+    receipts = [r["routes"][0]["receipt"] for r in reports]
+    assert {r["outcome"] for r in receipts} == {"CREATED", "REPLAY"}
+    old, new = receipts
+    assert old == {**new, "outcome": old["outcome"]}
+    replay = run()["routes"][0]["receipt"]
+    assert replay["outcome"] == "REPLAY" and Decimal(
+        replay["expected_hot_mass_g"]
+    ) == Decimal("58.00")
+    assert (
+        batch._publish(engine, bundle).composition_version_id
+        == base.composition_version_id
+    )
+    cold = create_sqlite_engine(db)
+    try:
+        with SqlAlchemyCompositionReadScope(cold) as read:
+            output = read.compositions.get(UUID(replay["composition_version_id"]))
+            assert (
+                output.kind == CompositionKind.COMPOSITE
+                and output.profile_id is None
+                and output.food_ingredient_id == base.ingredient_id
+            )
+            (node,) = output.nodes
+            assert (
+                node.child_version_id == base.composition_version_id
+                and node.mass_state == MassState.RAW
+                and node.input_mass_g == 80
+            )
+            (step,) = output.steps
+            assert (
+                read.compositions.applicability(
+                    step.transformation_id
+                ).food_ingredient_id
+                == base.ingredient_id
+            )
+            calc = ApplicabilityAwareCompositionCalculator(
+                read.compositions, read.nutrient_vectors, read.nutrient_registry
+            )
+            args = {
+                "registry_version": V2_REGISTRY_VERSION,
+                "nutrient_codes": ("PROTEIN",),
+            }
+            with pytest.raises(CompositionUnavailableError) as err:
+                calc.calculate(
+                    output.id, season_reference="different-fixture-period", **args
+                )
+            assert err.value.issue_code == "TRANSFORMATION_SEASON_MISMATCH"
+            result = calc.calculate(
+                output.id, season_reference=assignment["season_reference"], **args
+            )
+            assert (
+                result.output_mass_state == MassState.COOKED
+                and result.output_mass_g == Decimal("58.00")
+            )
+            assert (
+                result.nutrients[0].availability == "UNKNOWN"
+                and not result.retention_profiles
+            )
+            assert "RETENTION_UNAVAILABLE" in {i.code for i in result.issues}
+    finally:
+        cold.dispose()
+
+
+@pytest.mark.parametrize(
+    "field", ["endpoint", "weighing_interval", "liquid_disposition", "Wcr_basis"]
+)
+def test_mismatched_application_and_changed_evidence(
+    case, field, tmp_path, monkeypatch
+):
+    run, a, *_ = case
+    first = run()["routes"][0]["receipt"]
+    wrong = {**a, "conditions": {**a["conditions"], field: "other"}}
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", wrong),
+    )
+    assert run()["application_holds"] == {"APPLICATION_PROTOCOL_UNPROVEN": 1}
+    changed = {**a, "application_reference": "different-qualified-version"}
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", changed),
+    )
+    assert run()["application_holds"] == {"YIELD_VERSION_CONFLICT": 1}
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", a),
+    )
+    assert run()["routes"][0]["receipt"] == {**first, "outcome": "REPLAY"}
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "food_yield_models",
+        "food_transformations",
+        "food_transformation_applicability",
+        "food_composition_versions",
+    ],
+)
+def test_database_injected_rollback(case, table):
+    run, _, _, _, _, config = case
+    with sqlite3.connect(config.path) as db:
+        db.execute(
+            f"CREATE TRIGGER injection AFTER INSERT ON {table} BEGIN SELECT RAISE(ABORT, 'fixture failure'); END"
+        )
+        db.commit()
+        baseline = tuple(db.iterdump())
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        result = run()
+    except IntegrityError as exc:
+        assert "fixture failure" in str(exc)
+    else:
+        assert result["application_holds"] == {"YIELD_VERSION_CONFLICT": 1}
+    with sqlite3.connect(config.path) as db:
+        assert baseline == tuple(db.iterdump())
+        db.execute("DROP TRIGGER injection")
+    assert run()["published_transformations"] == 1
+
+
+def test_unpinned_local_assertions_and_wrong_profile_cannot_authorize(
+    case, tmp_path, monkeypatch
+):
+    run, assignment, *_ = case
+    with monkeypatch.context() as m:
+        m.setattr(applications, "STUDY_EXTRACT", None)
+        m.setattr(applications, "ASSIGNMENT_EXTRACT", None)
+        held = run()
+        assert held["published_transformations"] == 0 and set(
+            held["application_holds"]
+        ) == {"STUDY_PROTOCOL_LINK_UNPROVEN", "APPLICATION_PROTOCOL_UNPROVEN"}
+    wrong = {**assignment, "profile_id": "00000000-0000-0000-0000-000000000001"}
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", wrong),
+    )
+    assert run()["application_holds"] == {"APPLICATION_SUBJECT_UNPROVEN": 1}
+    (tmp_path / "assignment.fixture").write_text("[]")
+    with pytest.raises(ValueError, match="повреждена"):
+        run()

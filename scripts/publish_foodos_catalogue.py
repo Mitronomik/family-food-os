@@ -32,7 +32,9 @@ from scripts.foodos_batch_identity import CatalogueIdentities
 from scripts.foodos_batch_pairs import NdbPairResolver
 from scripts.foodos_batch_science import scan_science
 from scripts.foodos_batch_sr_origin import ASCII_SHA256, ORIGIN_POLICY
+from scripts.foodos_cooking_yields import assess_routes, load_release
 from scripts.foodos_publication_bundle import PROFILE_FIELDS, REGISTRY_V2
+from scripts.foodos_v7_catalog import catalog_records
 from scripts.import_foodos_v7 import FOODOS_V7, _snapshot
 
 
@@ -360,7 +362,15 @@ def run(
     search=None,
     apply=False,
     observation_trace=None,
+    cooking_yields=None,
+    yield_details=False,
 ):
+    if cooking_yields is not None and (
+        search is not None or observation_trace is not None
+    ):
+        raise ValueError(
+            "Для маршрутов выхода USDA доступна отдельная проверка первичных данных."
+        )
     if search is None and (foundation is None or sr_legacy is None):
         raise ValueError(
             "Для сверки выпуска укажите оба локальных первичных архива USDA."
@@ -383,6 +393,20 @@ def run(
             if apply:
                 writer = create_sqlite_engine(DatabaseConfig(path=database))
         with _snapshot(archive, FOODOS_V7) as connection:
+            if cooking_yields is not None:
+                release_rows = load_release(cooking_yields)
+                report = assess_routes(
+                    catalog_records(connection),
+                    scan_science(connection, foundation, sr_legacy, sr_ascii=sr_ascii),
+                    release_rows,
+                    (lambda ids: linked_foods(reader, ids))
+                    if reader is not None
+                    else None,
+                    details=yield_details,
+                    evidence_directory=cooking_yields,
+                    writer=writer,
+                )
+                return {**report, "operation": "APPLY" if apply else "SCREEN"}
             identities = CatalogueIdentities(connection, archive)
             if search is not None:
                 rows = identities.search(search)
@@ -450,8 +474,13 @@ def main():
         help="Добавить решения и причины удержания по каждой карточке.",
     )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--search", help="FI, FDC или русский поисковый термин.")
     mode.add_argument(
+        "--cooking-yields",
+        type=Path,
+        help="Каталог четырёх закреплённых файлов USDA Cooking Yields Release 2 для проверки маршрутов.",
+    )
+    mode.add_argument("--search", help="FI, FDC или русский поисковый термин.")
+    parser.add_argument(
         "--apply",
         action="store_true",
         help="Записать допущенные профили. По умолчанию только просмотр.",
@@ -459,7 +488,9 @@ def main():
     args = vars(parser.parse_args())
     details = args.pop("details")
     try:
-        if details and args["search"] is None:
+        if args["cooking_yields"] is not None:
+            args["yield_details"] = details
+        elif details and args["search"] is None:
             # The full source trace is private and can exceed memory. Spool one
             # card at a time, then emit the complete JSON after a successful run.
             with TemporaryFile(mode="w+t", encoding="utf-8") as trace:
