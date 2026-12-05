@@ -1,6 +1,6 @@
 # 2026-12-05 — Категории FoodOS и методы USDA (#320)
 
-Для первого пакета коэффициентов выхода разрешены подготовка и ревью docs-only контракта. Решение владельца по публикации рабочих превращений ожидается. [Контракт USDA Release 2](../docs/family-food/foodos-usda-cooking-yields-release-2.md)
+Владелец принял источник #362. Для расчёта ожидаемого горячего выхода строки и её порционной доли подготовлен отдельный docs-only контракт. [Контракт потребления ожидаемого выхода](../docs/family-food/recipe-expected-hot-yield-contract.md) · [Контракт USDA Release 2](../docs/family-food/foodos-usda-cooking-yields-release-2.md)
 
 Решение владельца по общему правилу форм и методам USDA принято на HEAD 3981377f и вошло в main через #358. [Границы и приёмка](../docs/family-food/foodos-category-methods-2026-12-05.md)
 
