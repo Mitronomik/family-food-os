@@ -15,6 +15,7 @@ from app.domain.nutrition_methodology import ObservationMethod
 from app.seed.food_ingredients import load_seed_entries
 
 from scripts.foodos_batch_dairy import vendor_dairy_form
+from scripts.foodos_batch_grain import vendor_grain_form
 from scripts.foodos_batch_egg_portions import vendor_egg_form
 from scripts.foodos_batch_science_sources import (
     GroupCursor,
@@ -618,6 +619,18 @@ def _classify(
         and (witness := getattr(release, "dairy_portions", {}).get(fdc))
     ):
         base["mass_state"], base["mass_evidence"] = "INPUT", witness
+    if (
+        not base["mass_state"]
+        and seed
+        and mass_card
+        and mass_card.get("measured_grain_labels")
+        and seed["source_description"] == food["description"]
+        and seed["source_data_type"] == "Foundation"
+        and {"PROTEIN", "FAT_TOTAL", "CARBOHYDRATE_BY_DIFFERENCE", "ENERGY_KCAL"}
+        <= fields.keys()
+        and (witness := getattr(release, "grain_inputs", {}).get(fdc))
+    ):
+        base["mass_state"], base["mass_evidence"] = "INPUT", witness
     return base
 
 
@@ -699,6 +712,7 @@ def scan_science(
     details: bool = False,
     sr_ascii: Path | None = None,
     direct_names: Callable[[int], set[str]] | None = None,
+    grain_heads: dict | None = None,
 ) -> Iterator[dict]:
     """Project release-scoped nutrition from the caller's verified FoodOS snapshot, without writing."""
     cards = {r["fdc_id"]: r for r in food_records(connection) if r["kind"] == "food"}
@@ -708,6 +722,13 @@ def scan_science(
     ):
         unresolved_issues[fdc].add(row_id)
     policy = _Policy()
+    grain_seeds = {
+        e.nutrition.source_id: e
+        for e in load_seed_entries()
+        if e.category_code == "grains"
+        and e.nutrition.source_name == "USDA_FDC"
+        and e.nutrition.source_data_type == "Foundation"
+    }
     mass_cards = (
         _dry_seed_mass_cards(connection, cards, policy.seed, direct_names)
         if direct_names is not None
@@ -765,7 +786,11 @@ def scan_science(
                 str(fdc) in getattr(release, "dairy_portions", {})
                 and str(fdc) in policy.seed
             )
-            if direct_names is not None and (egg or dairy):
+            grain = (
+                str(fdc) in getattr(release, "grain_inputs", {})
+                and str(fdc) in grain_seeds
+            )
+            if direct_names is not None and (egg or dairy or grain):
                 facets = tuple(
                     connection.execute(
                         "SELECT axis, code FROM v7_item_facet WHERE item_id = ?",
@@ -776,6 +801,14 @@ def scan_science(
                     mass_card = {**card, "measured_egg_labels": True}
                 elif dairy and vendor_dairy_form(card, direct_names(fdc), facets):
                     mass_card = {**card, "measured_dairy_labels": True}
+                elif grain and vendor_grain_form(
+                    card,
+                    direct_names(fdc),
+                    facets,
+                    grain_seeds[str(fdc)],
+                    heads=grain_heads,
+                ):
+                    mass_card = {**card, "measured_grain_labels": True}
             scientific = _project(
                 card,
                 release,
