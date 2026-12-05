@@ -16,6 +16,8 @@ _COMPONENTS = (
     "id fdc_id name pct_weight is_refuse gram_weight data_points min_year_acqured"
 )
 _NUTRIENTS = "id fdc_id nutrient_id amount data_points derivation_id min max median footnote min_year_acquired"
+INPUT_COLUMNS = "id fdc_id fdc_of_input_food seq_num amount ingredient_code ingredient_description unit portion_code portion_description gram_weight retention_code"
+_BRANDS_SHA = "7ef43e0d616a262427f4540a419d8acb8617414ba9a3b55329f32f4850f099e4"
 _TERMS_SHA = "9cca509e2afadb5c1ce3e185a2100ef69fadaa08c08c71c232dcb543baae5486"
 
 
@@ -86,7 +88,18 @@ def _ontology(subject, food, shape):
     return None
 
 
-def vendor_grain_form(card, names, facets, seed):
+def _vendor_family(heads, head):
+    values = heads.get(head, ()) if heads else ()
+    if len(values) != 1:
+        return None
+    return next(iter(values))[0]
+
+
+def _ru_key(text):
+    return " ".join(text.casefold().replace("ё", "е").split())
+
+
+def vendor_grain_form(card, names, facets, seed, *, heads=None):
     if (
         seed is None
         or seed.category_code != "grains"
@@ -109,9 +122,17 @@ def vendor_grain_form(card, names, facets, seed):
     family = (card.get("source_family_ru") or "").casefold()
     canonical = seed.canonical_name.casefold()
     head = (card.get("family_evidence_en") or "").lower()
+    if not family or _ru_key(family) != _vendor_family(heads, head):
+        return False
     if "flour" in form:
+        flour = _vendor_family(heads, crop + " flour")
+        plain_label = _ru_key(ru).split()
+        if form == "whole flour" and "цельнозерновая" in plain_label:
+            plain_label.remove("цельнозерновая")
         return (
-            head == "flour"
+            flour is not None
+            and sorted(plain_label) == sorted(flour.split())
+            and head == "flour"
             and family == "мука"
             and card.get("family_status") == "broad_source_group"
             and ru == canonical
@@ -126,6 +147,15 @@ def vendor_grain_form(card, names, facets, seed):
             family + " цельное",
         }
     if form == "old fashioned":
+        # Cross-check the crop adjective in the canonical flake name using
+        # the independently supplied cereal-flour head (e.g. oat flour).
+        flour = _vendor_family(heads, crop.removesuffix("s") + " flour") or ""
+        adjective = re.fullmatch(r"([а-я]+)(ая|яя) мука", flour)
+        if not adjective or _ru_key(canonical) not in {
+            adjective[1] + "ые хлопья",
+            adjective[1] + "ие хлопья",
+        }:
+            return False
         return (
             canonical.endswith(" хлопья")
             and ru
@@ -143,6 +173,29 @@ def _links(rows, parent, child):
     return groups, owners
 
 
+def _analytical_moisture(row):
+    if not (
+        _ID.fullmatch(row["id"])
+        and row["derivation_id"] == "1"
+        and _ID.fullmatch(row["data_points"])
+        and _NUM.fullmatch(row["amount"])
+    ):
+        return False
+    value = Decimal(row["amount"])
+    if not 0 < value < 100:
+        return False
+    stats = {}
+    for key in ("min", "max", "median"):
+        if raw := row[key]:
+            if not _NUM.fullmatch(raw) or not 0 <= Decimal(raw) <= 100:
+                return False
+            stats[key] = Decimal(raw)
+    if row["data_points"] == "1" and any(v != value for v in stats.values()):
+        return False
+    lower, upper = stats.get("min", Decimal(0)), stats.get("max", Decimal(100))
+    return lower <= value <= upper and lower <= stats.get("median", value) <= upper
+
+
 def _water_assays(read, subs):
     # The sample's own moisture analysis shows the sampled commodity was
     # actually measured. Its moisture value is not a recipe quantity or yield.
@@ -150,7 +203,8 @@ def _water_assays(read, subs):
     methods = {
         r["lab_method_id"]
         for r in read("lab_method_nutrient.csv", "lab_method_id nutrient_id")
-        if r["nutrient_id"] == "1051"
+        if _ID.fullmatch(r["lab_method_id"])
+        and r["nutrient_id"] == "1051"
         and (m := method.get(r["lab_method_id"]))
         and (m["description"], m["technique"]) == ("AOAC 934.06 mod", "Vacuum oven")
     }
@@ -171,8 +225,7 @@ def _water_assays(read, subs):
             r
             and r["nutrient_name"].casefold() in {"water", "moisture"}
             and r["lab_method_id"] in methods
-            and _NUM.fullmatch(row["amount"])
-            and 0 < Decimal(row["amount"]) < 100
+            and _analytical_moisture(row)
             and _NUM.fullmatch(r["adjusted_amount"])
             and Decimal(r["adjusted_amount"]) == Decimal(row["amount"])
             and not row["footnote"]
@@ -192,7 +245,45 @@ def _matching_record(foods, fid, kinds, shape):
     )
 
 
-def _market_matches(record, shape):
+@lru_cache(maxsize=1)
+def _brand_titles():
+    raw = (
+        Path(__file__).resolve().parents[1]
+        / "data/curation/foodos-v7/foundation-grain-acquisition-brands.json"
+    ).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != _BRANDS_SHA:
+        raise ValueError("Нарушена целостность исходных обозначений поставщиков USDA.")
+    return json.loads(raw)
+
+
+def _verified_marks(foods, markets, release_sha256):
+    marks = {}
+    register = _brand_titles()
+    if release_sha256 != register["source_sha256"]:
+        return marks
+    for name, crop, locator in register["brands"]:
+        primary = markets.get(locator)
+        food = foods.get(locator)
+        if (
+            primary
+            and food
+            and food["fdc_id"] == locator
+            and food["data_type"] == "market_acquisition"
+            and food["food_category_id"] == "20"
+            and _shape(food["description"])
+            and primary["brand_description"].strip().casefold() == name
+            and primary["acquisition_date"].strip()
+            and any(
+                (primary.get(k) or "").strip()
+                for k in ("upc_code", "acquisition_number")
+            )
+            and (not crop or _shape(food["description"])[0] == crop)
+        ):
+            marks[name] = crop
+    return marks
+
+
+def _market_matches(record, shape, marks):
     if (
         not record
         or not all(record[k].strip() for k in ("brand_description", "acquisition_date"))
@@ -201,58 +292,25 @@ def _market_matches(record, shape):
         )
     ):
         return False
-    # brand_description is not a food name. Where it also explicitly identifies
-    # a different presentation or commodity, the acquisition contradicts the sample.
-    words = set(re.findall(r"[a-z]+", record["brand_description"].lower()))
+    title = " ".join(record["brand_description"].casefold().split())
     crop, form = shape
-    if words & {
-        "cooked",
-        "instant",
-        "quick",
-        "sweetened",
-        "salted",
-        "mixture",
-        "mix",
-        "flavoured",
-        "flavored",
-        "malted",
-        "puffed",
-        "toasted",
-        "roasted",
-        "bran",
-        "pearled",
-        "enriched",
-        "bleached",
-        "fortified",
-        "pregelatinized",
-    }:
-        return False
-    if (
-        "flour" in words
-        and "flour" not in form
-        or "rolled" in words
-        and form != "old fashioned"
-    ):
-        return False
-    if ("steel" in words or "cut" in words) and form != "steel cut":
-        return False
-    # The source glossary supplies terms of cereal species; unrelated parts of
-    # branded names need not be interpreted as process or ingredient claims.
-    crops = {
-        name.split()[0]
-        for _, name, _ in _terms()
-        if re.fullmatch(r"[a-z]+ (?:flour|seed)(?: \(dried\))?", name)
+    if title in marks:
+        return marks[title] in {"", crop}
+    # The complete field can itself describe the food. Unknown words, partial
+    # crops, extra ingredients and different milling grades remain unresolved.
+    if _shape(title) == shape:
+        return True
+    claims = {
+        "flour": f"{crop} flour",
+        "whole flour": f"whole grain {crop} flour",
+        "old fashioned": f"old fashioned whole grain rolled {crop}",
+        "steel cut": f"whole grain steel cut {crop}",
+        "whole grain": f"whole grain {crop}",
     }
-
-    def singular(word):
-        return word.removesuffix("s")
-
-    return all(
-        singular(word) == singular(crop) for word in words if singular(word) in crops
-    )
+    return title == claims[form]
 
 
-def grain_input_witnesses(read, foods, subjects, samples):
+def grain_input_witnesses(read, foods, subjects, samples, *, release_sha256):
     candidates = {}
     for fid, subject in subjects.items():
         food = foods.get(fid)
@@ -270,6 +328,7 @@ def grain_input_witnesses(read, foods, subjects, samples):
         return {}
     typed = _index(read("sample_food.csv", "fdc_id"), "fdc_id")
     market = _index(read("market_acquisition.csv", _MARKET), "fdc_id")
+    marks = _verified_marks(foods, market, release_sha256)
     components = {r["fdc_id"] for r in read("food_component.csv", _COMPONENTS)}
     subs, sub_owners = _links(
         read("sub_sample_food.csv", "fdc_id fdc_id_of_sample_food"),
@@ -285,9 +344,10 @@ def grain_input_witnesses(read, foods, subjects, samples):
         "fdc_id_of_acquisition_food",
     )
     assays = _water_assays(read, sub_owners)
-    sample_owners = Counter(
-        row["fdc_id"] for linked in samples.values() for row in linked
-    )
+    # Read the complete primary graph: unstaged parents are still owners.
+    source_parents = defaultdict(list)
+    for row in read("input_food.csv", INPUT_COLUMNS):
+        source_parents[row["fdc_of_input_food"]].append(row["fdc_id"])
     witnesses = {}
     for fid, (shape, ontology) in candidates.items():
         if fid in components:
@@ -299,7 +359,7 @@ def grain_input_witnesses(read, foods, subjects, samples):
             sid = sample["fdc_id"]
             if (
                 sid == fid
-                or sample_owners[sid] != 1
+                or source_parents[sid] != [fid]
                 or sid in seen
                 or not typed.get(sid)
                 or sid in components
@@ -333,7 +393,7 @@ def grain_input_witnesses(read, foods, subjects, samples):
                 or not _matching_record(
                     foods, aid, {("market_acquisition", "20")}, shape
                 )
-                or not _market_matches(market.get(aid), shape)
+                or not _market_matches(market.get(aid), shape, marks)
                 for aid in buys[sid]
             ):
                 break

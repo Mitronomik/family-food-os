@@ -14,7 +14,7 @@ from types import MappingProxyType
 from zipfile import ZipFile
 
 from scripts.foodos_batch_dairy import dairy_input_portions
-from scripts.foodos_batch_grain import grain_input_witnesses
+from scripts.foodos_batch_grain import INPUT_COLUMNS, grain_input_witnesses
 from scripts.foodos_batch_egg_portions import egg_input_portions
 from scripts.usda_release_observations import (
     _ID,
@@ -28,7 +28,6 @@ from scripts.usda_release_observations import (
 )
 
 _PORTION = "id fdc_id seq_num amount measure_unit_id portion_description modifier gram_weight data_points footnote min_year_acquired"
-_INPUT = "id fdc_id fdc_of_input_food seq_num amount ingredient_code ingredient_description unit portion_code portion_description gram_weight retention_code"
 
 
 def _auxiliary(archive, prefix, name, columns):
@@ -236,7 +235,9 @@ class PrimaryRelease:
         self.protocols = {}
         if dataset == "foundation":
             unresolved = set()
-            for row in _auxiliary(archive, self.prefix, "input_food.csv", _INPUT):
+            for row in _auxiliary(
+                archive, self.prefix, "input_food.csv", INPUT_COLUMNS
+            ):
                 fdc = row["fdc_id"]
                 if fdc not in cards:
                     continue
@@ -274,6 +275,7 @@ class PrimaryRelease:
                 foods,
                 self.taxonomy_subjects,
                 self.samples,
+                release_sha256=self.digest,
             )
             self.dairy_portions = dairy_input_portions(
                 partial(_auxiliary, archive, self.prefix),

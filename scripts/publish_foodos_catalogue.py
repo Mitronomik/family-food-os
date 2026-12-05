@@ -433,6 +433,7 @@ def run(
                 details=observation_trace is not None,
                 sr_ascii=sr_ascii,
                 direct_names=identities.direct_names,
+                grain_heads=identities.heads,
             )
             report = process_catalogue(
                 rows,

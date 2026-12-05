@@ -9,6 +9,20 @@ from scripts.foodos_batch_science_sources import PrimaryTaxonomySubject
 OBO = "http://purl.obolibrary.org/obo/"
 
 
+HEADS = {
+    en: {(ru, ())}
+    for en, ru in {
+        "oats": "овес",
+        "oat flour": "овсяная мука",
+        "millet": "просо",
+        "flour": "мука",
+        "rye flour": "ржаная мука",
+        "sorghum flour": "мука из сорго",
+        "buckwheat": "гречиха",
+    }.items()
+}
+
+
 def evidence():
     description = "Flour, rye"
     food = dict(
@@ -36,6 +50,7 @@ def evidence():
     )
     rows = {
         "sample_food.csv": [dict(fdc_id="2")],
+        "input_food.csv": [dict(fdc_id="1", fdc_of_input_food="2")],
         "sub_sample_food.csv": [dict(fdc_id="3", fdc_id_of_sample_food="2")],
         "acquisition_samples.csv": [
             dict(fdc_id_of_sample_food="2", fdc_id_of_acquisition_food="4")
@@ -43,14 +58,25 @@ def evidence():
         "market_acquisition.csv": [
             dict(
                 fdc_id="4",
-                brand_description="Grain Mill",
+                brand_description="Rye Flour",
                 acquisition_date="2022-10-28",
                 upc_code="123",
             )
         ],
         "food_component.csv": [],
         "food_nutrient.csv": [
-            dict(fdc_id="3", id="5", nutrient_id="1051", amount="10.9", footnote="")
+            dict(
+                fdc_id="3",
+                id="5",
+                nutrient_id="1051",
+                amount="10.9",
+                footnote="",
+                derivation_id="1",
+                data_points="1",
+                min="",
+                max="",
+                median="",
+            )
         ],
         "sub_sample_result.csv": [
             dict(
@@ -68,9 +94,17 @@ def evidence():
     return foods, {"1": s}, {"1": [dict(sample, qualified_input=False)]}, rows
 
 
-def witness(f):
+def witness(
+    f, release_sha256="c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a"
+):
     foods, subjects, samples, rows = f
-    return grain_input_witnesses(lambda t, _: iter(rows[t]), foods, subjects, samples)
+    return grain_input_witnesses(
+        lambda t, _: iter(rows[t]),
+        foods,
+        subjects,
+        samples,
+        release_sha256=release_sha256,
+    )
 
 
 @pytest.mark.parametrize(
@@ -174,9 +208,9 @@ def test_all_sample_branches_participate_and_no_portion_is_assumed():
         ),
         (
             "Flour, sorghum",
-            "Мука сорговая",
+            "Мука из сорго",
             "Мука",
-            "Мука сорговая",
+            "Мука из сорго",
             "broad_source_group",
             True,
         ),
@@ -247,9 +281,11 @@ def test_seed_and_scoped_vendor_translation(en, ru, family, canonical, group, ex
     seed = SimpleNamespace(
         canonical_name=canonical, category_code="grains", default_unit="g"
     )
-    assert vendor_grain_form(card, {ru}, (), seed) is expected
-    assert not vendor_grain_form(card, {ru, "Другая форма"}, (), seed)
-    assert not vendor_grain_form(card, {ru}, (("thermal", "cooked"),), seed)
+    assert vendor_grain_form(card, {ru}, (), seed, heads=HEADS) is expected
+    assert not vendor_grain_form(card, {ru, "Другая форма"}, (), seed, heads=HEADS)
+    assert not vendor_grain_form(
+        card, {ru}, (("thermal", "cooked"),), seed, heads=HEADS
+    )
 
 
 def test_registered_acquisition_can_identify_a_sample_without_a_retail_barcode():
@@ -272,4 +308,96 @@ def test_measured_moisture_has_the_same_usda_component_and_decimal_value():
     assay.update(nutrient_name="Moisture", adjusted_amount="10.900")
     assert witness(f)
     assay["adjusted_amount"] = "approx. 10.9"
+    assert not witness(f)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Brown Rice Flour",
+        "Whole Wheat Flour",
+        "100% corn flour",
+        "Rye flour with added sugar",
+        "pre-gelatinized rye flour",
+        "whole grain rye flour",
+        "prepared rye porridge",
+        "сухая смесь для блинов",
+        "Rice flour",
+        "Unverified producer",
+    ],
+)
+def test_unparsed_market_claims_cannot_prove_plain_rye_flour(title):
+    f = evidence()
+    f[-1]["market_acquisition.csv"][0]["brand_description"] = title
+    assert not witness(f)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("derivation_id", "49"),
+        ("data_points", "0"),
+        ("id", "broken"),
+        ("min", "11"),
+        ("max", "8"),
+        ("median", "29"),
+        ("min", "unreported"),
+    ],
+)
+def test_only_locatable_analytical_sample_results_with_supported_range(field, value):
+    f = evidence()
+    row = f[-1]["food_nutrient.csv"][0]
+    row.update(derivation_id="1", data_points="1", min="10", max="11", median="10.9")
+    row[field] = value
+    if field == "id":
+        f[-1]["sub_sample_result.csv"][0]["food_nutrient_id"] = value
+    assert not witness(f)
+
+
+def test_wrong_vendor_crop_family_cannot_authorize_rolled_oats():
+    card = dict(
+        description_en="Oats, whole grain, rolled, old fashioned",
+        name_ru="Овсяные хлопья цельнозерновые, плющеные традиционные (old-fashioned)",
+        data_type="foundation_food",
+        state_code="unspecified",
+        composition_basis="reported_edible_food",
+        family_method="source_head",
+        label_status="curated_full",
+        family_status="source_family",
+        unresolved_terms_en="",
+        source_family_ru="Рис",
+        family_evidence_en="Oats",
+    )
+    seed = SimpleNamespace(
+        canonical_name="Овсяные хлопья", category_code="grains", default_unit="g"
+    )
+    assert not vendor_grain_form(card, {card["name_ru"]}, (), seed, heads=HEADS)
+
+
+def test_sample_with_another_official_parent_is_held_even_if_its_parent_was_not_staged():
+    f = evidence()
+    link = dict(fdc_id="1", fdc_of_input_food="2")
+    f[-1]["input_food.csv"] = [link, dict(link, fdc_id="713")]
+    assert not witness(f)
+    f[2]["713"] = [dict(f[2]["1"][0])]
+    assert not witness(f)
+
+
+def test_registered_mark_requires_its_own_primary_anchor():
+    from scripts.foodos_batch_grain import _brand_titles
+
+    f = evidence()
+    purchase = f[-1]["market_acquisition.csv"][0]
+    purchase["brand_description"] = "King Arthur"
+    assert not witness(f)
+    locator = next(
+        ident for name, _, ident in _brand_titles()["brands"] if name == "king arthur"
+    )
+    f[0][locator] = dict(f[0]["4"], fdc_id=locator)
+    f[-1]["market_acquisition.csv"].append(dict(purchase, fdc_id=locator))
+    assert witness(f)
+    assert not witness(f, release_sha256="e" * 64)
+    f[-1]["market_acquisition.csv"][-1]["brand_description"] = (
+        "King Arthur, Brown Rice Flour"
+    )
     assert not witness(f)

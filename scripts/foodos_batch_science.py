@@ -712,6 +712,7 @@ def scan_science(
     details: bool = False,
     sr_ascii: Path | None = None,
     direct_names: Callable[[int], set[str]] | None = None,
+    grain_heads: dict | None = None,
 ) -> Iterator[dict]:
     """Project release-scoped nutrition from the caller's verified FoodOS snapshot, without writing."""
     cards = {r["fdc_id"]: r for r in food_records(connection) if r["kind"] == "food"}
@@ -801,7 +802,11 @@ def scan_science(
                 elif dairy and vendor_dairy_form(card, direct_names(fdc), facets):
                     mass_card = {**card, "measured_dairy_labels": True}
                 elif grain and vendor_grain_form(
-                    card, direct_names(fdc), facets, grain_seeds[str(fdc)]
+                    card,
+                    direct_names(fdc),
+                    facets,
+                    grain_seeds[str(fdc)],
+                    heads=grain_heads,
                 ):
                     mass_card = {**card, "measured_grain_labels": True}
             scientific = _project(
