@@ -7,11 +7,13 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from itertools import groupby
 from operator import itemgetter
 from types import MappingProxyType
 from zipfile import ZipFile
 
+from scripts.foodos_batch_egg_portions import egg_input_portions
 from scripts.usda_release_observations import (
     _ID,
     _NUM,
@@ -222,6 +224,7 @@ class PrimaryRelease:
                 for fdc, attrs in self.item_attributes.items()
             }
         )
+        self.egg_portions = {}
         self.samples = defaultdict(list)
         self.protocols = {}
         if dataset == "foundation":
@@ -251,6 +254,13 @@ class PrimaryRelease:
             for fdc in unresolved:
                 for sample in self.samples[fdc]:
                     sample["incomplete_input_set"] = True
+            self.egg_portions = egg_input_portions(
+                partial(_auxiliary, archive, self.prefix),
+                foods,
+                self.taxonomy_subjects,
+                self.samples,
+                self.portions,
+            )
             self.protocols = _sample_protocols(
                 archive,
                 self.prefix,
