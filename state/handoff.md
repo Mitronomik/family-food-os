@@ -5022,3 +5022,7 @@ schema, migration, Planner, API or UI change belongs to this PR.
 After DC1 review/merge, stop.
 
 Do not automatically start DC2, DC3, DC4, Gate1-CLOSE or PR9.
+
+## 2026-12-05 — Маршруты горячего выхода USDA
+
+Положительная запись по #362 ожидает доказательств связи строки исследования с протоколом и конкретным назначением. Для воспроизведения использовать режим --cooking-yields и отдельную неперсональную копию каталога. [Проверка и причины удержания](../docs/family-food/foodos-usda-cooking-yields-results.md)

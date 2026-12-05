@@ -1609,3 +1609,7 @@ The next implementation milestone after a successful DC4 + Gate1-CLOSE is:
 
 No runtime, schema, migration, Planner algorithm, Nutrition authority, API or UI
 change is authorized by this reconciliation operation.
+
+## 2026-12-05 — Маршруты горячего выхода USDA
+
+Источник массового выхода утверждён в #362. Реальные назначения для публикации нуждаются в проверяемых связях с исследованием и протоколом применения. [Проверка и причины удержания](../docs/family-food/foodos-usda-cooking-yields-results.md)
