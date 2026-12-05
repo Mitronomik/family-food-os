@@ -219,6 +219,7 @@ def _publish_route(
             cooked,
             applications.load_applications(evidence_directory),
             primary_pins,
+            proof["assignment"]["application_reference"],
         )
         return None if pending else verified
 
@@ -303,50 +304,68 @@ def assess_routes(
                 row, outcome = None, "ROUTE_DIRECTION_CONFLICT"
             if row:
                 outcome = "SOURCE_ROW_MATCHED"
-                reasons, proof = applications.qualify(
-                    route, row, raw, cooked, evidence, primary_pins
-                )
+                common_holds = []
                 if row["year"] == "1975":
-                    reasons.append("AH102_OUTSIDE_FIRST_CLASS")
+                    common_holds.append("AH102_OUTSIDE_FIRST_CLASS")
                 samples = row["samples"] or ""
                 if not samples.isascii() or not samples.isdigit() or int(samples) <= 1:
-                    reasons.append("REPEATED_SAMPLE_UNPROVEN")
+                    common_holds.append("REPEATED_SAMPLE_UNPROVEN")
                 if _method(row["method"]) not in _SINGLE_METHODS:
-                    reasons.append("SINGLE_METHOD_UNPROVEN")
+                    common_holds.append("SINGLE_METHOD_UNPROVEN")
                 if raw["mass_state"] != "RAW" or cooked["mass_state"] != "COOKED":
-                    reasons.append("ENDPOINT_MASS_UNPROVEN")
+                    common_holds.append("ENDPOINT_MASS_UNPROVEN")
                 if owners is None:
-                    reasons.append("CANONICAL_OWNER_NOT_CHECKED")
+                    common_holds.append("CANONICAL_OWNER_NOT_CHECKED")
                 elif (
                     len(owners.get(raw["card"]["fdc_id"], ())) != 1
                     or not owners[raw["card"]["fdc_id"]][0]["is_active"]
                 ):
-                    reasons.append("CANONICAL_OWNER_UNPROVEN")
-                if not reasons and proof is not None:
-                    if (
-                        owners[raw["card"]["fdc_id"]][0]["food_ingredient_id"]
-                        != proof["assignment"]["food_id"]
-                    ):
-                        reasons.append("APPLICATION_SUBJECT_UNPROVEN")
-                    elif writer is None:
-                        publication_outcomes["AWAITING_DATABASE_VERIFICATION"] += 1
-                    else:
-                        try:
-                            receipt = _publish_route(
-                                writer,
-                                row,
-                                route,
-                                raw,
-                                cooked,
-                                proof,
-                                evidence_directory,
-                                primary_pins,
-                            )
-                            publication_outcomes[receipt["outcome"]] += 1
-                            details_row["receipt"] = receipt
-                        except FoodOSPublicationConflict as exc:
-                            reasons.append(exc.reason)
-                holds.update(reasons)
+                    common_holds.append("CANONICAL_OWNER_UNPROVEN")
+                decisions_for_route = []
+                for reference in evidence[1].get(rid, {}) or ("",):
+                    reasons, proof = applications.qualify(
+                        route, row, raw, cooked, evidence, primary_pins, reference
+                    )
+                    reasons.extend(common_holds)
+                    decision = {
+                        "application_reference": reference or None,
+                        "holds": reasons,
+                    }
+                    if not reasons and proof is not None:
+                        if (
+                            owners[raw["card"]["fdc_id"]][0]["food_ingredient_id"]
+                            != proof["assignment"]["food_id"]
+                        ):
+                            reasons.append("APPLICATION_SUBJECT_UNPROVEN")
+                        elif writer is None:
+                            publication_outcomes["AWAITING_DATABASE_VERIFICATION"] += 1
+                        else:
+                            try:
+                                receipt = _publish_route(
+                                    writer,
+                                    row,
+                                    route,
+                                    raw,
+                                    cooked,
+                                    proof,
+                                    evidence_directory,
+                                    primary_pins,
+                                )
+                                publication_outcomes[receipt["outcome"]] += 1
+                                decision["receipt"] = receipt
+                            except FoodOSPublicationConflict as exc:
+                                reasons.append(exc.reason)
+                    holds.update(reasons)
+                    decisions_for_route.append(decision)
+                if len(decisions_for_route) == 1:
+                    details_row.update(decisions_for_route[0])
+                else:
+                    details_row["assignments"] = decisions_for_route
+                reasons = list(
+                    dict.fromkeys(
+                        r for decision in decisions_for_route for r in decision["holds"]
+                    )
+                )
                 details_row.update(
                     record_id=route["record_id"],
                     primary=row,

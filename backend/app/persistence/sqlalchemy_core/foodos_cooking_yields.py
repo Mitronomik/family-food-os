@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.domain.food_composition import (
     CompositionKind,
@@ -99,10 +100,18 @@ def apply_qualified(
             for f in fields
         ):
             raise FoodOSPublicationConflict("APPLICATION_SUBJECT_UNPROVEN")
-        # Reserve one deterministic result ID per route and raw immutable pin.
+        # Each versioned assignment has its own output on this route and RAW pin.
         # Allocate the integer revision under the same catalogue write lock.
         namespace = uuid5(
-            NAMESPACE_URL, f"familyfoodos/usda-release2/{atom_id}/{route['route_id']}"
+            NAMESPACE_URL,
+            canonical_json(
+                [
+                    "familyfoodos/usda-release2",
+                    str(atom_id),
+                    route["route_id"],
+                    assignment["application_reference"],
+                ]
+            ),
         )
         output_id = uuid5(namespace, "composition")
         try:
@@ -121,19 +130,33 @@ def apply_qualified(
             ).scalar_one()
             + 1
         )
+        # Exact rows and semantic source pins are immutable. If another
+        # assignment is added to a later reviewed extract, the existing seal
+        # retains the original package hashes for historical verification.
+        package_pins = {k: evidence[k] for k in ("study_sha256", "assignment_sha256")}
+        origin = canonical_json(
+            {
+                "contract": "docs/family-food/foodos-usda-cooking-yields-release-2.md",
+                **package_pins,
+            }
+        )
+        if existing:
+            origin = existing.provenance.review_reference
         provenance = CompositionProvenance(
             "USDA_COOKING_YIELDS_RELEASE_2",
             policy,
             canonical_json(
                 {
-                    "verified_inputs": evidence,
+                    "verified_inputs": {
+                        k: v for k, v in evidence.items() if k not in package_pins
+                    },
                     "route": route["route_id"],
                     "contract_sha256": contract_digest,
                     "release_row": row,
                     "source_doi": "10.15482/USDA.ADC/1409031",
                 }
             ),
-            "docs/family-food/foodos-usda-cooking-yields-release-2.md",
+            origin,
         )
         model = YieldModel(
             uuid5(namespace, "yield"),
@@ -144,7 +167,15 @@ def apply_qualified(
             provenance,
         )
         transform = FoodTransformation(
-            uuid5(namespace, "transform"),
+            uuid5(
+                NAMESPACE_URL,
+                canonical_json(
+                    [
+                        "familyfoodos/usda-release2/assignment",
+                        assignment["application_reference"],
+                    ]
+                ),
+            ),
             1,
             "USDA_HOT_MASS",
             MassState.RAW,
@@ -180,6 +211,13 @@ def apply_qualified(
             steps=(CompositionStep(uuid5(namespace, "step"), 0, transform.id),),
         )
         if existing is None:
+            try:
+                repo.transformation(transform.id)
+            except CompositionUnavailableError as exc:
+                if exc.issue_code != "COMPOSITION_DEPENDENCY_MISSING":
+                    raise
+            else:
+                raise FoodOSPublicationConflict("YIELD_VERSION_CONFLICT")
             repo.add_yield_model(model)
             repo.add_transformation(transform)
             repo.add_applicability(app)
@@ -209,6 +247,8 @@ def apply_qualified(
         )
     except CompositionUnavailableError as exc:
         raise FoodOSPublicationConflict(exc.issue_code) from exc
+    except IntegrityError as exc:
+        raise FoodOSPublicationConflict("YIELD_VERSION_CONFLICT") from exc
     with SqlAlchemyCompositionReadScope(engine) as read:
         if _output(read, output_id, season) != calculation:
             raise RuntimeError("Холодный расчёт расходится с записанной версией.")

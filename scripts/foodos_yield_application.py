@@ -49,18 +49,42 @@ def load_applications(directory):
     assignments, assignment_sha = _extract(directory, ASSIGNMENT_EXTRACT, "route_id")
     if study_sha and study_sha == assignment_sha:
         raise ValueError("Для назначения требуется независимое закреплённое основание.")
-    return studies, assignments, study_sha, assignment_sha
+    # A versioned assignment names exactly one operation across routes. Keep
+    # a conflicting version local while allowing other uses of the same cut.
+    by_reference = {}
+    references_by_route = {}
+    for route_id, entries in assignments.items():
+        references_by_route[route_id] = set()
+        for entry in entries:
+            value = entry.get("application_reference")
+            ref = (
+                value
+                if isinstance(value, str) and value.strip() == value and value
+                else ""
+            )
+            references_by_route[route_id].add(ref)
+            unique = by_reference.setdefault(ref, {})
+            unique[json.dumps(entry, sort_keys=True)] = entry
+    groups = {
+        rid: {ref: tuple(by_reference[ref].values()) for ref in sorted(refs)}
+        for rid, refs in references_by_route.items()
+    }
+    return studies, groups, study_sha, assignment_sha
 
 
-def qualify(route, row, raw, cooked, evidence, primary_pins):
+def qualify(route, row, raw, cooked, evidence, primary_pins, reference):
     studies, applications, study_sha, application_sha = evidence
     selected_studies = studies.get(row["csv_row"], ())
-    assignments = applications.get(route["route_id"], ())
+    assignments = applications.get(route["route_id"], {}).get(reference, ())
     reasons = []
     if len(selected_studies) != 1:
         reasons.append("STUDY_PROTOCOL_LINK_UNPROVEN")
     if len(assignments) != 1:
-        reasons.append("APPLICATION_PROTOCOL_UNPROVEN")
+        reasons.append(
+            "AMBIGUOUS_APPLICATION_VERSION"
+            if len(assignments) > 1
+            else "APPLICATION_PROTOCOL_UNPROVEN"
+        )
     if reasons:
         return reasons, None
     study, assignment = selected_studies[0], assignments[0]

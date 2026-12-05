@@ -36,7 +36,9 @@ make_bundle = batch.make_bundle
 
 
 def pinned_file(directory, name, record):
-    raw = json.dumps([record], sort_keys=True).encode()
+    raw = json.dumps(
+        record if isinstance(record, list) else [record], sort_keys=True
+    ).encode()
     (directory / name).write_bytes(raw)
     return name, len(raw), hashlib.sha256(raw).hexdigest()
 
@@ -247,7 +249,7 @@ def test_mismatched_application_and_changed_evidence(
         pinned_file(tmp_path, "assignment.fixture", wrong),
     )
     assert run()["application_holds"] == {"APPLICATION_PROTOCOL_UNPROVEN": 1}
-    changed = {**a, "application_reference": "different-qualified-version"}
+    changed = {**a, "input_mass_g": "96.0"}
     monkeypatch.setattr(
         applications,
         "ASSIGNMENT_EXTRACT",
@@ -279,14 +281,8 @@ def test_database_injected_rollback(case, table):
         )
         db.commit()
         baseline = tuple(db.iterdump())
-    from sqlalchemy.exc import IntegrityError
-
-    try:
-        result = run()
-    except IntegrityError as exc:
-        assert "fixture failure" in str(exc)
-    else:
-        assert result["application_holds"] == {"YIELD_VERSION_CONFLICT": 1}
+    result = run()
+    assert result["application_holds"] == {"YIELD_VERSION_CONFLICT": 1}
     with sqlite3.connect(config.path) as db:
         assert baseline == tuple(db.iterdump())
         db.execute("DROP TRIGGER injection")
@@ -314,3 +310,49 @@ def test_unpinned_local_assertions_and_wrong_profile_cannot_authorize(
     (tmp_path / "assignment.fixture").write_text("[]")
     with pytest.raises(ValueError, match="повреждена"):
         run()
+
+
+def test_sibling_assignments_keep_independent_receipts(case, tmp_path, monkeypatch):
+    run, first, *_ = case
+    second = {
+        **first,
+        "application_reference": "synthetic-extra-assignment/v1",
+        "input_mass_g": "120.0",
+        "input_mass_reference": "synthetic extra line weighed raw EP",
+    }
+
+    def select(assignments):
+        monkeypatch.setattr(
+            applications,
+            "ASSIGNMENT_EXTRACT",
+            pinned_file(tmp_path, "assignment.fixture", assignments),
+        )
+
+    original = run()["routes"][0]["receipt"]
+    select([second, first])
+    report = run()
+    assert report["publication_outcomes"] == {"REPLAY": 1, "CREATED": 1}
+    assignments = report["routes"][0]["assignments"]
+    by_ref = {r["application_reference"]: r["receipt"] for r in assignments}
+    assert by_ref[first["application_reference"]] == {**original, "outcome": "REPLAY"}
+    sibling = by_ref[second["application_reference"]]
+    assert sibling["composition_version_id"] != original["composition_version_id"]
+    assert Decimal(sibling["expected_hot_mass_g"]) == Decimal("87.00")
+    different = {**first, "input_mass_g": "120.0"}
+    for rows, reason in [
+        ([different, second], "YIELD_VERSION_CONFLICT"),
+        ([different, first, second], "AMBIGUOUS_APPLICATION_VERSION"),
+    ]:
+        select(rows)
+        report = run()
+        assert report["publication_outcomes"] == {"REPLAY": 1} and report[
+            "application_holds"
+        ] == {reason: 1}
+        item = next(
+            r
+            for r in report["routes"][0]["assignments"]
+            if r["application_reference"] == second["application_reference"]
+        )
+        assert item["receipt"] == {**sibling, "outcome": "REPLAY"}
+    select([second, first])
+    assert run()["publication_outcomes"] == {"REPLAY": 2}
