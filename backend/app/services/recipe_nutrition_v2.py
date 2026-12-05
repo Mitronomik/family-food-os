@@ -8,10 +8,6 @@ from decimal import Decimal, localcontext
 from enum import StrEnum
 from uuid import UUID
 
-from app.services.mr_prepared_mineral_decisions import (
-    is_mineral_decision,
-    matches_mineral_decision,
-)
 from app.domain.food_composition import (
     APPLICABILITY_CALCULATION_VERSION,
     CompositionKind,
@@ -49,6 +45,10 @@ from app.services.food_composition import ApplicabilityAwareCompositionCalculato
 from app.services.food_recipes import (
     TrustedRecipeSeed,
     trusted_recipe_seed_matches,
+)
+from app.services.mr_prepared_mineral_decisions import (
+    is_mineral_decision,
+    matches_mineral_decision,
 )
 from app.services.recipe_expected_hot_yield import (
     ExpectedHotYield,
