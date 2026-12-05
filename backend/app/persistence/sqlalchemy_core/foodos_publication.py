@@ -174,15 +174,13 @@ def linked_foods(engine: Engine, fdc_ids: tuple[int, ...]) -> dict[int, list[dic
                 .order_by(foods.c.canonical_code)
             )
             for fdc, uuid, code, active in conn.execute(query):
-                result.setdefault(int(fdc), []).append(
-                    {
-                        "food_ingredient_id": str(uuid),
-                        "canonical_code": code,
-                        "is_active": active,
-                    }
-                )
-        # A held counterpart has no profile of its own. Its identity link is
-        # recoverable from the admissible sibling's immutable evidence.
+                result.setdefault(int(fdc), {})[uuid] = {
+                    "food_ingredient_id": str(uuid),
+                    "canonical_code": code,
+                    "is_active": active,
+                }
+        # A held pin can share an FDC and owner with a historical profile.
+        # Its status belongs to the exact release recorded in the sibling's seal.
         if ids:
             pair = func.json_extract(
                 vector_seals.c.observations_json, "$[0].proven_pair"
@@ -207,19 +205,22 @@ def linked_foods(engine: Engine, fdc_ids: tuple[int, ...]) -> dict[int, list[dic
                         or member["profile_status"] in _PAIR_BUNDLE_STATUSES
                     ):
                         continue
-                    owners = result.setdefault(fdc, [])
-                    if not any(
-                        row["food_ingredient_id"] == str(uuid) for row in owners
-                    ):
-                        owners.append(
-                            {
-                                "food_ingredient_id": str(uuid),
-                                "canonical_code": code,
-                                "is_active": active,
-                                "pair_profile_status": member["profile_status"],
-                            }
-                        )
-    return result
+                    owner = result.setdefault(fdc, {}).setdefault(
+                        uuid,
+                        {
+                            "food_ingredient_id": str(uuid),
+                            "canonical_code": code,
+                            "is_active": active,
+                        },
+                    )
+                    owner["pair_profile_status"] = member["profile_status"]
+                    owner["pair_profile_pin"] = {
+                        "source_name": "USDA_FDC",
+                        "source_data_type": member["source_data_type"],
+                        "source_id": str(fdc),
+                        "source_version": f"{member['edition']}@sha256:{member['release_sha256']}",
+                    }
+    return {fdc: list(owners.values()) for fdc, owners in result.items()}
 
 
 def _source_owners():
@@ -604,6 +605,8 @@ def _check_pair_owners(
         ):
             raise FoodOSPublicationConflict("UNRESOLVED_SOURCE_EDITION")
         if version == f"{member['edition']}@sha256:{member['release_sha256']}":
+            if member["profile_status"] not in _PAIR_BUNDLE_STATUSES:
+                raise FoodOSPublicationConflict("PAIR_PIN_STATUS_CONFLICT")
             present_pins.add(member["fdc_id"])
         elif edition == member["edition"]:
             if (

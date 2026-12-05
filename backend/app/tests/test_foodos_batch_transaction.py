@@ -446,16 +446,24 @@ def test_exact_profile_without_unique_atomic_never_allocates_new_version(
     assert pilot._dump(catalogue) == before
 
 
-def _pair_fixture(make_bundle, *, statuses=("ELIGIBLE", "ELIGIBLE"), ingredient=None):
+def _pair_fixture(
+    make_bundle,
+    *,
+    statuses=("ELIGIBLE", "ELIGIBLE"),
+    ingredient=None,
+    foundation=(90000101, "2026-10-29"),
+):
     spec = ingredient or ReviewedIngredientSpec(
         "CREATE_REVIEWED", "PAIR_A", "Контрольная форма", "fruit", "g"
     )
     members = []
     ordinary = []
-    for i, (kind, edition, digest) in enumerate(
-        (("Foundation", "2026-10-29", "a" * 64), ("SR Legacy", "2018-04", "b" * 64))
+    for i, (kind, fdc, edition, digest) in enumerate(
+        (
+            ("Foundation", *foundation, "a" * 64),
+            ("SR Legacy", 90000102, "2018-04", "b" * 64),
+        )
     ):
-        fdc = 90000101 + i
         item_id = f"FI_TEST_PAIR_{i}"
         release_id = f"pinned-release-{i}"
         prior = f"independent/{kind}/same-form"
@@ -591,6 +599,13 @@ def test_pair_one_eligible_reserves_both_links_after_reopen(
         == str(created.ingredient_id)
     )
     assert both[90000101][0]["pair_profile_status"] == "UNPROVEN_ATOMIC_MASS_STATE"
+    assert both[90000101][0]["pair_profile_pin"] == {
+        "source_name": "USDA_FDC",
+        "source_data_type": "Foundation",
+        "source_id": "90000101",
+        "source_version": "2026-10-29@sha256:" + "a" * 64,
+    }
+    assert "pair_profile_status" not in both[90000102][0]
     before = pilot._dump(catalogue)
     with pytest.raises(FoodOSPublicationConflict, match="PAIR_PUBLICATION_REQUIRED"):
         _publish(engine, make_bundle(fdc=90000101))
@@ -723,6 +738,24 @@ def test_pair_preserves_separate_original_bundle_on_existing_owner(
         _publish_pair(engine, proof, bundles)
 
 
+@pytest.mark.parametrize("held_index", [0, 1])
+def test_existing_exact_individual_pin_cannot_be_recorded_as_held(
+    engine, catalogue, make_bundle, held_index
+):
+    statuses = ["ELIGIBLE", "ELIGIBLE"]
+    statuses[held_index] = "HISTORICAL_INDIVIDUAL"
+    _, original = _pair_fixture(make_bundle, statuses=statuses)
+    _publish(engine, original[held_index])
+    before = pilot._dump(catalogue)
+
+    statuses[held_index] = "UNPROVEN_ATOMIC_MASS_STATE"
+    proof, bundles = _pair_fixture(make_bundle, statuses=statuses)
+    for _ in range(2):
+        with pytest.raises(FoodOSPublicationConflict, match="PAIR_PIN_STATUS_CONFLICT"):
+            _publish_pair(engine, proof, bundles)
+        assert pilot._dump(catalogue) == before
+
+
 def test_second_owner_having_held_fdc_prevents_first_write(
     engine, catalogue, make_bundle
 ):
@@ -763,6 +796,48 @@ def test_pair_held_bare_release_must_exist(engine, catalogue, make_bundle):
     ):
         _publish_pair(engine, proof, bundles)
     assert pilot._dump(catalogue) == before
+
+
+def test_held_pair_pin_enriches_existing_link_without_shadowing_historical_profile(
+    engine, catalogue, make_bundle, artifact
+):
+    historic = pilot._old_profile(catalogue)
+    assert historic is not None
+    ingredient = build_bundle(resolve_profile_source(artifact)).ingredient
+    proof, bundles = _pair_fixture(
+        make_bundle,
+        statuses=("SEALED_SOURCE_EDITION", "ELIGIBLE"),
+        ingredient=ingredient,
+        foundation=(2346406, "2026-04-30"),
+    )
+    (sibling,) = _publish_pair(engine, proof, bundles)
+    engine.dispose()
+    both = linked_foods(engine, (2346406, 90000102))
+    (held,) = both[2346406]
+    assert held["food_ingredient_id"] == str(sibling.ingredient_id)
+    assert held["pair_profile_status"] == "SEALED_SOURCE_EDITION"
+    assert held["pair_profile_pin"] == {
+        "source_name": "USDA_FDC",
+        "source_data_type": "Foundation",
+        "source_id": "2346406",
+        "source_version": "2026-04-30@sha256:" + "a" * 64,
+    }
+    assert "pair_profile_status" not in both[90000102][0]
+    assert pilot._old_profile(catalogue) == historic
+    with SqlAlchemyNutritionPublicationUnitOfWork(engine) as scope:
+        profiles = scope.nutrition_profiles
+        assert profiles.get_by_provenance(
+            sibling.ingredient_id, "USDA_FDC", "2346406", "2026-04-30"
+        ).is_current
+        assert (
+            profiles.get_by_provenance(
+                sibling.ingredient_id,
+                "USDA_FDC",
+                "2346406",
+                held["pair_profile_pin"]["source_version"],
+            )
+            is None
+        )
 
 
 @pytest.mark.parametrize("which", ["name", "alias"])
