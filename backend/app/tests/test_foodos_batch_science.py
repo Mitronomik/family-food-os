@@ -1023,3 +1023,43 @@ def test_egg_witness_reaches_batch_projection_only_for_confirmed_forms(
     assert result["mass_state"] == expected
     assert result["mass_evidence"] == ("verified source portion" if expected else None)
     assert "PROTEIN" in result["fields"]
+
+
+def test_measured_dairy_requires_four_accepted_fields_and_independent_labels(
+    scientific_case,
+):
+    card, release, policy, primary, vendor = scientific_case
+    fdc = str(card["fdc_id"])
+    description = "Yogurt, Greek, plain, nonfat"
+    card.update(state_code="unspecified", description_en=description)
+    release.foods[fdc]["description"] = description
+    release.dairy_portions = {fdc: "verified source measure"}
+    policy.seed[fdc] = dict(
+        canonical_code="TEST_DAIRY",
+        source_id=fdc,
+        source_description=description,
+        source_data_type="Foundation",
+        energy_nutrient_id="2048",
+    )
+    measured = {**card, "measured_dairy_labels": True}
+    del primary["1079"], vendor["1079"]
+
+    def evaluate(mass_card):
+        return _project(
+            card,
+            release,
+            policy,
+            list(primary.values()),
+            list(vendor.values()),
+            mass_card=mass_card,
+        )
+
+    assert evaluate(None)["mass_state"] is None
+    result = evaluate(measured)
+    assert (
+        result["mass_state"] == "INPUT"
+        and result["mass_evidence"] == "verified source measure"
+    )
+    assert "FIBER_TOTAL_DIETARY" not in result["fields"]
+    del primary["1003"], vendor["1003"]
+    assert evaluate(measured)["mass_state"] is None
