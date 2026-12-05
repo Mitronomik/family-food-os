@@ -13,6 +13,7 @@ from app.services.nutrition_publication import (
 
 from scripts.foodos_batch_bundle import HeldProfile, build_batch_bundle
 from scripts.foodos_batch_identity import _key
+from scripts.foodos_batch_science_sources import PrimaryTaxonomySubject
 from scripts.foodos_v7_observations import _RELEASES
 from scripts.import_foodos_v7 import FOODOS_V7
 
@@ -140,6 +141,53 @@ def _plant_form(science, head):
     else:
         return None
     return category, part, {"item_id": item_id, "item_name": label, "taxon": taxon}
+
+
+def _source_taxon_consistent(science, ontology):
+    # The expected assertions come from the complete immutable primary index,
+    # never from other already-projected cards or the candidate itself.
+    subjects = science.get("primary_taxonomy")
+    fdc = str(science["card"]["fdc_id"])
+    own = subjects.get(fdc) if subjects is not None else None
+    if own is None or own != PrimaryTaxonomySubject.from_record(
+        science["food"], science["item_attributes"]
+    ):
+        return False
+    taxon = ontology["taxon"]
+    # Several separate food items may share a species (e.g. distinct plant
+    # parts). The scientific category, parent and plant role must still agree.
+    plant_classes = {
+        "9": {"plant fruit food product"},
+        "11": {
+            "plant food product",
+            "vegetable food product",
+            "plant leaf vegetable food product",
+            "cruciferous food product",
+        },
+    }
+    item_names = {_words(n) for n in own.item_names}
+    description = _words(own.description)
+    for peer_id, peer in subjects.items():
+        if peer_id == fdc:
+            continue
+        if taxon in peer.parents or own.item_ids & peer.item_ids:
+            return False
+        same_subject = description == _words(peer.description or "") or any(
+            _words(n) in item_names for n in peer.item_names
+        )
+        if same_subject and peer.taxa != own.taxa:
+            return False
+        if taxon in peer.taxa and (
+            peer.taxa != own.taxa
+            or peer.parents != own.parents
+            or peer.category != own.category
+            or not peer.source_classes
+            or not peer.source_classes <= plant_classes[own.category]
+            or len(peer.item_names) != 1
+            or len(peer.item_ids) != 1
+        ):
+            return False
+    return True
 
 
 @dataclass
@@ -375,6 +423,8 @@ class NdbPairResolver:
         category, part, ontology = form
         if self.ontology_owners[ontology["item_id"]] != {c["fdc_id"]}:
             return hold("NDB_PAIR_ITEM_SHARED")
+        if not _source_taxon_consistent(first, ontology):
+            return hold("NDB_PAIR_TAXON_UNPROVEN")
         slug = head.replace("-", " ").replace(" ", "_")
         key = f"plant-pair-v1/{category}/{slug}/{part}/raw/unpreserved/single/edible"
         code = f"{slug.upper()}_RAW"

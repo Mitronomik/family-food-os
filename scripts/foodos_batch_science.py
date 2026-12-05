@@ -417,6 +417,7 @@ def _classify(card, release, policy, source_rows, vendor_rows, issue_ids, reason
         "mass_evidence": None,
         "ndb": subtype.get("NDB_number"),
         "item_attributes": getattr(release, "item_attributes", {}).get(fdc, {}),
+        "primary_taxonomy": getattr(release, "taxonomy_subjects", None),
     }
     if (
         not food

@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from hashlib import sha256
+from types import MappingProxyType
 from zipfile import ZipFile
 
 import pytest
@@ -13,6 +14,7 @@ from app.tests.test_foodos_v7_publication import catalogue, seed  # noqa: F401
 
 from scripts import foodos_batch_identity as identity
 from scripts.foodos_batch_pairs import NdbPairResolver
+from scripts.foodos_batch_science_sources import PrimaryTaxonomySubject
 from scripts.foodos_v7_catalog import food_records
 from scripts.foodos_v7_observations import _RELEASES
 from scripts.publish_foodos_catalogue import process_catalogue
@@ -88,6 +90,14 @@ def pair_fixture(database, record, tmp_path, monkeypatch):  # noqa: F811
                 else {},
             }
         )
+
+    primary = science[0]
+    subject = PrimaryTaxonomySubject.from_record(
+        primary["food"], primary["item_attributes"]
+    )
+    primary["primary_taxonomy"] = MappingProxyType(
+        {str(primary["card"]["fdc_id"]): subject}
+    )
 
     def resolve():
         ids = identity.CatalogueIdentities(database, path)
@@ -291,3 +301,98 @@ def test_raw_peer_requires_affirmative_complete_processed_form(
         resolver.capture(r)
     (unit,) = resolver.decisions()
     assert unit.reason == expect
+
+
+@pytest.mark.parametrize(
+    "replacement", ["NCBITaxon_8023", "NCBITaxon_178616", "NCBITaxon_987654321"]
+)
+def test_taxon_substitution_against_the_fdc_pin(pair_fixture, replacement):
+    rows, make = pair_fixture
+    rows[0]["item_attributes"]["NCBI Taxon"] = {
+        "http://purl.obolibrary.org/obo/" + replacement
+    }
+    resolver = make()
+    for r in rows:
+        resolver.capture(r)
+    (decision,) = resolver.decisions()
+    assert decision.reason == "NDB_PAIR_TAXON_UNPROVEN" and not decision.bundles
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        "missing index",
+        "wrong fdc",
+        "other parent",
+        "other group",
+        "fish role",
+        "name",
+        "foodon role",
+        "unstaged item owner",
+        "parent taxon",
+        "mixed taxa",
+    ],
+)
+def test_contradiction_in_full_primary_index_holds_even_for_unstaged_peer(
+    pair_fixture, conflict
+):
+    rows, make = pair_fixture
+    candidate = rows[0]
+    fdc = candidate["food"]["fdc_id"]
+    subject = candidate["primary_taxonomy"][fdc]
+    distinct = replace(
+        subject,
+        description="Another crop, raw",
+        item_ids=frozenset({"different item"}),
+        item_names=frozenset({"another crop (raw)"}),
+    )
+    other = {"http://purl.obolibrary.org/obo/NCBITaxon_8023"}
+    if conflict == "missing index":
+        del candidate["primary_taxonomy"]
+    elif conflict == "wrong fdc":
+        candidate["primary_taxonomy"] = MappingProxyType({"900222": subject})
+    else:
+        peer = {
+            "other parent": replace(distinct, parents=frozenset(other)),
+            "other group": replace(distinct, category="9"),
+            "fish role": replace(
+                distinct, source_classes=frozenset({"fish food product"})
+            ),
+            "name": replace(
+                distinct, description=subject.description.upper(), taxa=frozenset(other)
+            ),
+            "foodon role": replace(
+                distinct, item_names=subject.item_names, taxa=frozenset(other)
+            ),
+            "unstaged item owner": replace(distinct, item_ids=subject.item_ids),
+            "parent taxon": replace(
+                distinct, parents=subject.taxa, taxa=frozenset(other)
+            ),
+            "mixed taxa": replace(distinct, taxa=subject.taxa.union(other)),
+        }[conflict]
+        # The peer need not have been staged or captured as a FoodOS row.
+        candidate["primary_taxonomy"] = MappingProxyType({fdc: subject, "900222": peer})
+    resolver = make()
+    for r in rows:
+        resolver.capture(r)
+    (decision,) = resolver.decisions()
+    assert decision.reason == "NDB_PAIR_TAXON_UNPROVEN" and not decision.bundles
+
+
+def test_related_distinct_primary_items_can_share_species(pair_fixture):
+    rows, make = pair_fixture
+    primary = rows[0]
+    fdc = primary["food"]["fdc_id"]
+    subject = primary["primary_taxonomy"][fdc]
+    peer = replace(
+        subject,
+        description="Another edible part, raw",
+        item_ids=frozenset({"http://purl.obolibrary.org/obo/FOODON_00000456"}),
+        item_names=frozenset({"another plant part (raw)"}),
+    )
+    primary["primary_taxonomy"] = MappingProxyType({fdc: subject, "900222": peer})
+    resolver = make()
+    for row in rows:
+        resolver.capture(row)
+    (unit,) = resolver.decisions()
+    assert unit.reason is None and len(unit.bundles) == 2

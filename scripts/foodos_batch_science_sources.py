@@ -5,9 +5,11 @@ import hashlib
 import io
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
 from operator import itemgetter
+from types import MappingProxyType
 from zipfile import ZipFile
 
 from scripts.usda_release_observations import (
@@ -138,6 +140,29 @@ def _sample_protocols(archive, prefix, samples):
     return evidence
 
 
+@dataclass(frozen=True)
+class PrimaryTaxonomySubject:
+    description: str | None
+    category: str | None
+    item_ids: frozenset[str]
+    item_names: frozenset[str]
+    taxa: frozenset[str]
+    parents: frozenset[str]
+    source_classes: frozenset[str]
+
+    @classmethod
+    def from_record(cls, food, attributes):
+        return cls(
+            food.get("description"),
+            food.get("food_category_id"),
+            frozenset(attributes.get("FoodOn Ontology ID For FDC Item", ())),
+            frozenset(attributes.get("FoodOn Ontology Name For FDC Item", ())),
+            frozenset(attributes.get("NCBI Taxon", ())),
+            frozenset(attributes.get("NCBI Taxon Parent", ())),
+            frozenset(attributes.get("Ontology Name For Source", ())),
+        )
+
+
 class PrimaryRelease:
     def __init__(self, stack, path, spec, cards):
         self.data_type, self.kind, self.edition, filename, self.digest = spec
@@ -179,7 +204,7 @@ class PrimaryRelease:
                 "food_attribute.csv",
                 "id fdc_id seq_num food_attribute_type_id name value",
             ):
-                if attribute["fdc_id"] in cards and attribute["name"] in {
+                if attribute["name"] in {
                     "FoodOn Ontology ID For FDC Item",
                     "FoodOn Ontology Name For FDC Item",
                     "NCBI Taxon",
@@ -189,6 +214,14 @@ class PrimaryRelease:
                     self.item_attributes[attribute["fdc_id"]][attribute["name"]].add(
                         attribute["value"]
                     )
+        # Freeze the complete official assertion set before exposing mutable
+        # projected card rows. Peers omitted by supplier staging still count.
+        self.taxonomy_subjects = MappingProxyType(
+            {
+                fdc: PrimaryTaxonomySubject.from_record(foods.get(fdc) or {}, attrs)
+                for fdc, attrs in self.item_attributes.items()
+            }
+        )
         self.samples = defaultdict(list)
         self.protocols = {}
         if dataset == "foundation":
