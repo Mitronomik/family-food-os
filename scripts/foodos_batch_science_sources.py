@@ -449,6 +449,65 @@ def _edible_portion(row, state, food):
     )
 
 
+def _fresh_raw_sample_evidence(card, food, terms, samples):
+    # A linked Foundation sample may spell out freshness for the same plain
+    # raw produce. The parent and every sample must agree on the entire head.
+    head = terms[0]
+    group = food.get("food_category_id")
+    if (
+        group not in {"9", "11"}
+        or food.get("data_type") != "foundation_food"
+        or card.get("data_type") != "foundation_food"
+        or card["state_code"] != "raw"
+        or card.get("family_status") != "catalog_family"
+        or card.get("family_method") != "source_head"
+        or card.get("unresolved_terms_en") != ""
+        or (card.get("family_evidence_en") or "").strip().casefold() != head
+        or terms[1:] != ["raw"]
+        or not re.fullmatch(r"[a-z]+", head)
+        or head
+        in {
+            "cocktail",
+            "concentrate",
+            "extract",
+            "juice",
+            "mix",
+            "mixture",
+            "nectar",
+            "powder",
+            "pulp",
+            "puree",
+            "sauce",
+            "soup",
+            "syrup",
+        }
+        or not samples
+    ):
+        return None
+    ids = set()
+    for sample in samples:
+        sample_id = sample["fdc_id"]
+        parts = [term.strip().casefold() for term in sample["description"].split(",")]
+        if (
+            sample.get("data_type") != "sample_food"
+            or sample.get("food_category_id") != group
+            or sample.get("qualified_input") is not False
+            or sample.get("incomplete_input_set")
+            or not _ID.fullmatch(sample_id)
+            or sample_id == food["fdc_id"]
+            or sample_id in ids
+            or parts != [head, "fresh", "raw"]
+        ):
+            return None
+        ids.add(sample_id)
+    sample_ids = ",".join(sorted(ids, key=int))
+    return (
+        f"USDA-EDIBLE-MASS-v2: food.csv/{food['fdc_id']}; "
+        f"input_food.csv/{food['fdc_id']}->sample_food/{sample_ids} "
+        "(all linked samples confirm the same fresh raw produce)"
+    )
+
+
 def measured_state(card, food, portions, samples):
     """The source descriptor identifies the sample. Independent weights or sample links establish its basis."""
     state = _primary_mass_state(card, food, samples)
@@ -492,4 +551,8 @@ def measured_state(card, food, portions, samples):
                 state,
                 f"USDA-EDIBLE-MASS-v1: food.csv/{fdc}; food_portion.csv/{row['id']} (gram_weight of the reported form){trait_proof}",
             )
+    if state == "RAW":
+        evidence = _fresh_raw_sample_evidence(card, food, terms, samples)
+        if evidence:
+            return state, evidence
     return None, None
