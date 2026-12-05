@@ -2,10 +2,11 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from decimal import Decimal, InvalidOperation, localcontext
 from uuid import UUID
 
+from app.domain import usda_cooking_yields_release2 as release
 from app.domain.food_composition import (
     CompositionKind,
     CompositionResult,
@@ -31,20 +32,7 @@ from app.services.food_composition import ApplicabilityAwareCompositionCalculato
 
 VERSION = "RECIPE_EXPECTED_HOT_LINE_V1"
 _SOURCE = "USDA_COOKING_YIELDS_RELEASE_2"
-_SOURCE_VERSION = "USDA_COOKING_YIELDS_RELEASE_2_V1"
-_PROTOCOL = frozenset(
-    (
-        "sample_size",
-        "pretreatment",
-        "heat_medium",
-        "equipment",
-        "endpoint",
-        "weighing_interval",
-        "liquid_disposition",
-        "Wcr_basis",
-        "Wch_basis",
-    )
-)
+_SOURCE_VERSION = release.POLICY
 _WHOLE = frozenset(
     (
         "complete_composition",
@@ -170,6 +158,9 @@ class ExpectedHotYield:
     binding_pin: str | None
     issue: str | None
     version: str = VERSION
+    requested_share_pin: str | None = None
+    recipe_source_verified: bool = False
+    prepared_pin: str | None = None
     binding: RecipeIngredientCompositionBinding | None = None
     composition: CompositionResult | None = None
     source: HotYieldSource | None = None
@@ -209,6 +200,40 @@ def _locator(value):
     )
 
 
+def _share_pin(k: Decimal | None) -> str:
+    if k is None:
+        return "ABSENT"
+    if not isinstance(k, Decimal):
+        # The API accepts only Decimal or absence. An unsupported input cannot
+        # replay a versioned numeric request, even with an identical rendering.
+        return "UNSUPPORTED_TYPE"
+    if not k.is_finite():
+        return str(k)
+    if k.is_zero():
+        return "0"
+    sign, digits, exponent = k.as_tuple()
+    coefficient = "".join(str(digit) for digit in digits)
+    significant = coefficient.rstrip("0")
+    return f"{sign}:{significant}:{exponent + len(coefficient) - len(significant)}"
+
+
+def prepared_authority_pin(authority: PreparedRecipeNutritionAuthority | None) -> str:
+    if authority is None:
+        return "ABSENT"
+    # Includes the sealed value-set digest and its denominator and source pins.
+    return snapshot_digest(
+        tuple(
+            (
+                field.name,
+                authority.created_at.isoformat()
+                if field.name == "created_at"
+                else getattr(authority, field.name),
+            )
+            for field in fields(authority)
+        )
+    )
+
+
 def _observed_limit(value: str | None) -> Decimal | None:
     # USDA Release 2 uses "n/a" when an observed limit was not published.
     if value in (None, "", "n/a"):
@@ -234,7 +259,7 @@ def _pin(binding):
     )
 
 
-def _recipe(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
+def _verified_recipe(scope, pins: HotYieldPins):
     detail = scope.versions.get_detail(pins.recipe_version_id)
     _require(detail is not None, "RECIPE_VERSION_UNAVAILABLE")
     version = detail.version
@@ -262,6 +287,11 @@ def _recipe(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
         ),
         "RECIPE_SOURCE_PIN_CONFLICT",
     )
+    return detail
+
+
+def _recipe(detail, pins: HotYieldPins, process: ReviewedRecipeProcess):
+    version = detail.version
     rows = [row for row in detail.ingredients if row.id == pins.row_id]
     _require(
         len(rows) == 1
@@ -292,7 +322,7 @@ def _recipe(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
         "RECIPE_STEPS_UNPROVEN",
     )
     _require(version.base_servings == process.base_servings, "RECIPE_SCALE_CONFLICT")
-    return detail, row
+    return row
 
 
 def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
@@ -457,8 +487,8 @@ def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
         and set(finding.step_positions) <= positions
     }
     _require(
-        len(process.findings) == len(_PROTOCOL)
-        and set(findings) == _PROTOCOL
+        len(process.findings) == len(release.PROCESS_CONDITIONS)
+        and set(findings) == release.PROCESS_CONDITIONS
         and findings == study["conditions"] == assignment["conditions"]
         and findings["Wcr_basis"] == "RAW_EDIBLE_AFTER_TRIM"
         and findings["Wch_basis"] == "HOT_EDIBLE_SEPARATED",
@@ -488,6 +518,8 @@ def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
             x.get("fdc_id") == pins.raw_fdc
             and x.get("item_id") == pins.raw_fi
             and x.get("ndb") == verified["raw_ndb"]
+            and x.get("foodos_zip_sha256") == verified["foodos_zip_sha256"]
+            and x.get("foodos_sqlite_sha256") == verified["foodos_sqlite_sha256"]
             and x.get("release_sha256") == assignment["raw_release_sha256"]
             and x.get("mass_state") == "RAW"
             for x in observations
@@ -500,8 +532,7 @@ def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
         review["contract"] == "docs/family-food/foodos-usda-cooking-yields-release-2.md"
         and review["study_sha256"] != review["assignment_sha256"]
         and assignment["csv_row"] == row["csv_row"]
-        and evidence["contract_sha256"]
-        == "2f47e3847dbcecab1fb3cf859276ffff17a95106310041e15cd45bf5feba2094"
+        and evidence["contract_sha256"] == release.CONTRACT_SHA256
         and study["study_id"] == assignment["study_id"]
         and study["primary"]
         == {
@@ -518,8 +549,21 @@ def _route(scope, pins: HotYieldPins, process: ReviewedRecipeProcess):
             )
         }
         and type(study["methodology_page"]) is int
-        and study["methodology_page"] > 0,
+        and study["source_sha256"]
+        == {name: pin[1] for name, pin in release.FILES.items()}
+        and 1
+        <= study["methodology_page"]
+        <= release.PDF_PAGE_COUNTS.get(release.FILES[release.METHODOLOGY][1], 0)
+        and re.fullmatch(r"[0-9]{1,5}", verified["hot_ndb"].strip())
+        and verified["hot_ndb"].strip().zfill(5) == row["ndb"],
         "SOURCE_EXTRACT_CONFLICT",
+    )
+    _require(
+        any(
+            pair.matches(review["study_sha256"], review["assignment_sha256"])
+            for pair in release.REVIEWED_EXTRACT_EDITIONS
+        ),
+        "SOURCE_EVIDENCE_EDITION_UNAVAILABLE",
     )
     hashes = (
         assignment["raw_release_sha256"],
@@ -630,17 +674,22 @@ def calculate_expected_hot_yield(
     """Resolve all dependent facts on one DB snapshot. No latest lookup or mutation."""
     binding = None
     binding_pin = None
+    share_pin = _share_pin(k)
+    verified_recipe = False
     revision = package.revision if package else None
     digest = snapshot_digest(package) if package else None
     try:
+        detail = _verified_recipe(scope, pins)
+        verified_recipe = True
+        accepted = {
+            trusted_digest
+            for trusted_revision, trusted_digest in _REVIEWED_PACKAGES
+            if trusted_revision == revision
+        }
         _require(
-            package is not None
-            and revision in {revision for revision, _ in _REVIEWED_PACKAGES},
-            "NO_REVIEWED_RECIPE_PROCESS_ASSIGNMENT",
+            package is not None and accepted, "NO_REVIEWED_RECIPE_PROCESS_ASSIGNMENT"
         )
-        _require(
-            (revision, digest) in _REVIEWED_PACKAGES, "REVIEWED_PACKAGE_DIGEST_CONFLICT"
-        )
+        _require(accepted == {digest}, "REVIEWED_PACKAGE_DIGEST_CONFLICT")
         matches = [process for process in package.assignments if process.pins == pins]
         _require(len(matches) == 1, "ASSIGNMENT_PIN_CONFLICT")
         process = matches[0]
@@ -654,10 +703,18 @@ def calculate_expected_hot_yield(
             "CALCULATION_VERSION_CONFLICT",
         )
         with localcontext(calculation_context()):
-            detail, row = _recipe(scope, pins, process)
+            row = _recipe(detail, pins, process)
             binding = scope.bindings.get(row.id)
             binding_pin = _pin(binding)
             if prior is not None:
+                # A conflict receipt records an attempt to switch pins. Only a
+                # new request may select a different binding, share, or package.
+                if prior.issue in {
+                    "STALE_BINDING",
+                    "REPLAY_SHARE_CONFLICT",
+                    "REPLAY_PIN_CONFLICT",
+                }:
+                    raise _Hold(prior.issue)
                 _require(
                     (
                         prior.version,
@@ -667,6 +724,11 @@ def calculate_expected_hot_yield(
                     )
                     == (VERSION, pins, revision, digest),
                     "REPLAY_PIN_CONFLICT",
+                )
+                _require(
+                    share_pin != "UNSUPPORTED_TYPE"
+                    and prior.requested_share_pin == share_pin,
+                    "REPLAY_SHARE_CONFLICT",
                 )
                 _require(prior.binding_pin == binding_pin, "STALE_BINDING")
             _binding_ok(scope, binding, pins, process)
@@ -742,6 +804,8 @@ def calculate_expected_hot_yield(
                 digest,
                 binding_pin,
                 None,
+                requested_share_pin=share_pin,
+                recipe_source_verified=verified_recipe,
                 composition=result,
                 source=source,
                 assignment=process,
@@ -771,5 +835,12 @@ def calculate_expected_hot_yield(
     except NutrientVectorUnavailableError:
         reason = "RAW_PROFILE_UNAVAILABLE"
     return ExpectedHotYield(
-        pins, revision, digest, binding_pin, reason, binding=binding
+        pins,
+        revision,
+        digest,
+        binding_pin,
+        reason,
+        requested_share_pin=share_pin,
+        recipe_source_verified=verified_recipe,
+        binding=binding,
     )

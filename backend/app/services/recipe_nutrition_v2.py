@@ -51,6 +51,7 @@ from app.services.recipe_expected_hot_yield import (
     HotYieldPins,
     ReviewedHotYieldPackage,
     calculate_expected_hot_yield,
+    prepared_authority_pin,
 )
 from app.services.recipe_nutrition_v2_contracts import (
     RecipeNutritionV2PersistenceConflictError,
@@ -289,18 +290,25 @@ class RecipeNutritionV2Service:
         k: Decimal | None = None,
         prior: ExpectedHotYield | None = None,
     ) -> ExpectedHotYield:
-        with self._read_scope_factory() as scope:
+        with self._read_scope_factory() as scope, localcontext(calculation_context()):
             result = calculate_expected_hot_yield(scope, pins, package, k, prior)
-            if result.expected_line_g is None:
+            if not result.recipe_source_verified:
                 return result
             prepared = scope.prepared.get_authority(pins.recipe_version_id)
+            current_pin = prepared_authority_pin(prepared)
+            if prior is not None and prior.prepared_pin != current_pin:
+                return replace(
+                    result,
+                    prepared_pin=prior.prepared_pin,
+                    independent_prepared_issue="STALE_PREPARED_AUTHORITY",
+                )
+            result = replace(result, prepared_pin=current_pin)
             if prepared is None:
                 return result
             try:
-                with localcontext(calculation_context()):
-                    nutrition = self.prepared_canonical_nutrition_in_scope(
-                        scope, pins.recipe_version_id
-                    )
+                nutrition = self.prepared_canonical_nutrition_in_scope(
+                    scope, pins.recipe_version_id
+                )
             except RecipeNutritionV2UnavailableError:
                 return replace(
                     result, independent_prepared_issue="PREPARED_OUTPUT_UNAVAILABLE"

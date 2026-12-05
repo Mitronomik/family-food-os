@@ -1,21 +1,14 @@
 """Recipe-line diagnostic, synthetic protocol through the real service/SQLite scopes."""
 
-import json
 import sqlite3
 from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal as D
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from app.domain.food_composition import (
-    CompositionNode,
-    CompositionProvenance,
-    CompositionStep,
     FoodCompositionVersion,
-    FoodTransformation,
-    TransformationApplicability,
-    YieldModel,
     snapshot_digest,
 )
 from app.domain.food_recipes import (
@@ -46,6 +39,10 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
 )
 from app.services import recipe_expected_hot_yield as hot
 from app.tests import test_foodos_batch_transaction as batch
+from app.tests import test_foodos_yield_composition as yield_source
+
+published_yield_case = yield_source.case
+make_yield_case = yield_source.make_yield_case
 
 seed = batch.seed
 artifact = batch.artifact
@@ -54,10 +51,79 @@ make_bundle = batch.make_bundle
 engine = batch.engine
 
 
-@pytest.fixture
-def case(catalogue, engine, make_bundle, monkeypatch):
+def _add_recipe(engine, food, quantity, base, optional=False, second=False):
     stamp = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    recipe = Recipe(
+        uuid4(),
+        "TEST_HOT_LINE",
+        "Рецепт проверки выхода",
+        "рецепт проверки выхода",
+        True,
+        stamp,
+        stamp,
+    )
+    version = RecipeVersion(
+        id=uuid4(),
+        recipe_id=recipe.id,
+        version_number=1,
+        base_servings=base,
+        meal_type_code="main",
+        prep_time_minutes=None,
+        cook_time_minutes=None,
+        total_time_minutes=None,
+        difficulty_code=None,
+        batch_friendly=None,
+        freezable=None,
+        storage_days_fridge=None,
+        storage_days_freezer=None,
+        verification_status="SOURCE_VERIFIED",
+        verified_at=stamp,
+        source_name="SYNTHETIC",
+        source_recipe_id="TEST-CUT",
+        source_url="https://example.test/fixture",
+        source_version="test1",
+        source_retrieved_at=stamp,
+        source_document_sha256="8" * 64,
+        source_original_servings=base,
+        rights_review_status="REVIEWED",
+        rights_basis="Synthetic test only",
+        created_from_version_id=None,
+        change_note="test only",
+        created_at=stamp,
+    )
+    row = RecipeIngredient(
+        uuid4(),
+        version.id,
+        food,
+        1,
+        quantity,
+        "g",
+        f"{quantity} g trimmed raw sample",
+        "raw edible grams",
+        None,
+        optional,
+        stamp,
+    )
+    step = RecipeStep(
+        uuid4(),
+        version.id,
+        1,
+        "Synthetic measured preparation and endpoint",
+        None,
+        stamp,
+    )
+    rows = (
+        (row, replace(row, id=uuid4(), position=2, optional=True)) if second else (row,)
+    )
+    detail = RecipeVersionDetail(recipe, version, rows, (step,), ())
+    with engine.begin() as conn:
+        SqlAlchemyRecipeRepository(conn).add(recipe)
+        SqlAlchemyRecipeVersionRepository(conn).add_detail(detail)
+    return version, row, step
 
+
+@pytest.fixture
+def case(engine, make_yield_case, monkeypatch):
     def create(
         *,
         quantity=D("250"),
@@ -66,203 +132,25 @@ def case(catalogue, engine, make_bundle, monkeypatch):
         second=False,
         limits=("65.5", "80"),
     ):
-        result = batch._publish(
-            engine,
-            make_bundle(
-                fdc=101, item="FI_RAW_TEST", ndb="01234", release_sha256="b" * 64
-            ),
-        )
-        food = result.ingredient_id
-        aid = result.composition_version_id
-        pid = result.profile_id
-        root_id = uuid4()
-        model_id = uuid4()
-        tid = uuid4()
-        recipe = Recipe(
-            uuid4(),
-            "TEST_HOT_LINE",
-            "Рецепт проверки выхода",
-            "рецепт проверки выхода",
-            True,
-            stamp,
-            stamp,
-        )
-        version = RecipeVersion(
-            id=uuid4(),
-            recipe_id=recipe.id,
-            version_number=1,
-            base_servings=base,
-            meal_type_code="main",
-            prep_time_minutes=None,
-            cook_time_minutes=None,
-            total_time_minutes=None,
-            difficulty_code=None,
-            batch_friendly=None,
-            freezable=None,
-            storage_days_fridge=None,
-            storage_days_freezer=None,
-            verification_status="SOURCE_VERIFIED",
-            verified_at=stamp,
-            source_name="SYNTHETIC",
-            source_recipe_id="TEST-CUT",
-            source_url="https://example.test/fixture",
-            source_version="test1",
-            source_retrieved_at=stamp,
-            source_document_sha256="8" * 64,
-            source_original_servings=base,
-            rights_review_status="REVIEWED",
-            rights_basis="Synthetic test only",
-            created_from_version_id=None,
-            change_note="test only",
-            created_at=stamp,
-        )
-        row = RecipeIngredient(
-            uuid4(),
-            version.id,
-            food,
-            1,
-            quantity,
-            "g",
-            "250 g trimmed raw sample",
-            "raw edible grams",
-            None,
-            optional,
-            stamp,
-        )
-        step = RecipeStep(
-            uuid4(),
-            version.id,
-            1,
-            "Synthetic measured preparation and endpoint",
-            None,
-            stamp,
-        )
-        rows = (
-            (row, replace(row, id=uuid4(), position=2, optional=True))
-            if second
-            else (row,)
-        )
-        detail = RecipeVersionDetail(recipe, version, rows, (step,), ())
-        with engine.begin() as conn:
-            SqlAlchemyRecipeRepository(conn).add(recipe)
-            SqlAlchemyRecipeVersionRepository(conn).add_detail(detail)
-        cond = {name: f"fixture {name}" for name in hot._PROTOCOL}
-        cond.update(Wcr_basis="RAW_EDIBLE_AFTER_TRIM", Wch_basis="HOT_EDIBLE_SEPARATED")
-        primary = dict(
-            csv_row=2,
-            xlsx_row=8,
-            ndb="01234",
-            description="fictional trimmed boneless cut, test grade",
-            method="Braised",
+        run, assignment, initial, _, _, _ = make_yield_case(
+            input_g="250.0",
+            table_percent="73.00",
+            workbook_percent="73.00",
             samples="20",
-            percent="73.00",
-            year="2014",
+            limits=limits,
         )
-        assign = dict(
-            route_id="synthetic-hot-route",
-            application_reference="synthetic-use/v1",
-            study_id="study-1",
-            csv_row=2,
-            raw_fdc_id=101,
-            hot_fdc_id=102,
-            raw_edition="2026-10-29",
-            raw_release_sha256="b" * 64,
-            hot_edition="2018-04",
-            hot_release_sha256="f" * 64,
-            food_id=str(food),
-            atomic_id=str(aid),
-            profile_id=str(pid),
-            method=primary["method"],
-            description=primary["description"],
-            input_mass_g="250.0",
-            input_mass_reference="fixture:raw/g",
-            season_scope="ALL_SEASONS",
-            season_evidence_reference="fixture:assignment/season",
-            season_reference=None,
-            conditions=cond,
-        )
-        verified = dict(
-            raw_fi="FI_RAW_TEST",
-            hot_fi="FI_HOT_TEST",
-            raw_ndb="01234",
-            hot_ndb="01235",
-            foodos_sqlite_sha256="3" * 64,
-            foodos_zip_sha256="4" * 64,
-            study=dict(
-                primary=primary,
-                season_scope="ALL_SEASONS",
-                season_reference=None,
-                season_evidence_reference="fixture:study/season",
-                study_id="study-1",
-                methodology_page=2,
-                source_sha256={
-                    file: "a" * 64
-                    for file in (
-                        "synthetic.csv",
-                        "synthetic.xlsx",
-                        "synthetic.pdf",
-                        "synthetic.dd.csv",
-                    )
-                },
-                conditions=cond,
-            ),
-            assignment=assign,
-        )
-        prov = CompositionProvenance(
-            hot._SOURCE,
-            hot._SOURCE_VERSION,
-            json.dumps(
-                dict(
-                    route=assign["route_id"],
-                    source_doi="10.15482/USDA.ADC/1409031",
-                    contract_sha256="2f47e3847dbcecab1fb3cf859276ffff17a95106310041e15cd45bf5feba2094",
-                    verified_inputs=verified,
-                    release_row=dict(primary, minimum=limits[0], maximum=limits[1]),
-                )
-            ),
-            json.dumps(
-                dict(
-                    contract="docs/family-food/foodos-usda-cooking-yields-release-2.md",
-                    study_sha256="1" * 64,
-                    assignment_sha256="2" * 64,
-                )
-            ),
-        )
-        node = CompositionNode(uuid4(), 0, aid, D("250"), "RAW")
-        root = FoodCompositionVersion(
-            root_id,
-            food,
-            2,
-            "COMPOSITE",
-            "RAW",
-            prov,
-            nodes=(node,),
-            steps=(CompositionStep(uuid4(), 0, tid),),
-        )
-        with SqlAlchemyCompositionUnitOfWork(engine) as uow:
-            repo = uow.compositions
-            repo.add_yield_model(
-                YieldModel(model_id, 1, D("0.73"), "RAW", "COOKED", prov)
+        receipt = run()["routes"][0]["receipt"]
+        with SqlAlchemyCompositionUnitOfWork(engine) as scope:
+            root = scope.compositions.get(UUID(receipt["composition_version_id"]))
+            atomic = scope.compositions.get(initial.composition_version_id)
+            transformation = scope.compositions.transformation(
+                root.steps[0].transformation_id
             )
-            repo.add_transformation(
-                FoodTransformation(
-                    tid, 1, "USDA_HOT_MASS", "RAW", "COOKED", prov, model_id
-                )
-            )
-            repo.add_applicability(
-                TransformationApplicability(
-                    tid,
-                    food,
-                    None,
-                    "ALL_SEASONS",
-                    None,
-                    "USDA_COOKING_YIELDS_RELEASE_2/row/2",
-                    prov,
-                )
-            )
-            repo.add_versions_for_registry((root,), REGISTRY_VERSION)
-            uow.commit()
-        p = hot.HotYieldPins(
+            model = scope.compositions.yield_model(transformation.yield_model_id)
+        version, row, step = _add_recipe(
+            engine, initial.ingredient_id, quantity, base, optional, second
+        )
+        pins = hot.HotYieldPins(
             version.id,
             1,
             version.source_name,
@@ -271,45 +159,45 @@ def case(catalogue, engine, make_bundle, monkeypatch):
             version.source_document_sha256,
             row.id,
             1,
-            food,
-            root_id,
-            2,
-            aid,
-            1,
-            pid,
-            tid,
-            1,
-            model_id,
-            1,
-            "FI_RAW_TEST",
+            initial.ingredient_id,
+            root.id,
+            root.version,
+            atomic.id,
+            atomic.version,
+            initial.profile_id,
+            transformation.id,
+            transformation.version,
+            model.id,
+            model.version,
+            "TEST-101",
             101,
-            "FI_HOT_TEST",
+            "TEST-102",
             102,
-            assign["route_id"],
-            assign["application_reference"],
-            snapshot_digest(prov),
+            "TEST",
+            "synthetic-assignment/v1",
+            snapshot_digest(root.provenance),
         )
-        a = hot.ReviewedRecipeProcess(
-            p,
+        process = hot.ReviewedRecipeProcess(
+            pins,
             D("250"),
             row.source_amount_text,
             row.normalization_note,
             row.prep_note,
             "recipe p1 line1",
-            primary["description"],
-            "recipe p1 ingredients",
-            primary["method"],
+            "Synthetic cut, trimmed",
+            "recipe p1 product",
+            "Braised",
             ((1, step.instruction),),
             tuple(
-                hot.ProcessFinding(k, v, "recipe p1 step1", (1,))
-                for k, v in sorted(cond.items())
+                hot.ProcessFinding(k, v, "recipe p2 operation 1", (1,))
+                for k, v in sorted(assignment["conditions"].items())
             ),
-            None,
+            "fixture-observation-period",
             base,
-            "recipe p1 two equal portions",
+            "recipe p1 equal servings",
             tuple((k, "recipe p1") for k in sorted(hot._WHOLE)),
         )
-        return a, root
+        return process, root
 
     def approve(a):
         package = hot.ReviewedHotYieldPackage("fixture/version-1", (a,))
@@ -681,9 +569,7 @@ def test_receipt_independent_of_ambient_precision_and_rounding(case):
     assert repeated.individual_portion.grams == D("112.65431997376543199625")
 
 
-def test_independent_prepared_authority_keeps_its_own_denominator_and_value(
-    case, engine, catalogue
-):
+def _publish_prepared(engine, pins):
     from app.domain.nutrient_vector_backfill_v1 import value_set_digest
     from app.domain.recipe_nutrition_v2 import (
         PREPARED_RECIPE_CALCULATION_VERSION,
@@ -691,17 +577,6 @@ def test_independent_prepared_authority_keeps_its_own_denominator_and_value(
         PreparedRecipeNutritionAuthority,
     )
 
-    create, approve, svc = case
-    process, _ = create()
-    pins = process.pins
-    package = approve(process)
-    # Verify a legacy ordinary read before and after the diagnostic.
-    legacy = svc.neutral_consumption_projection(pins.recipe_version_id)
-    before = _logical_snapshot(catalogue.path)
-    assert svc.expected_hot_yield(pins, package).independent_prepared_nutrition is None
-    engine.dispose()
-    assert svc.neutral_consumption_projection(pins.recipe_version_id) == legacy
-    assert _logical_snapshot(catalogue.path) == before
     value = PreparedRecipeNutrientValue(
         pins.recipe_version_id,
         REGISTRY_VERSION,
@@ -741,6 +616,23 @@ def test_independent_prepared_authority_keeps_its_own_denominator_and_value(
         uow.prepared.add_values((value,))
         uow.prepared.add_authority(prepared)
         uow.commit()
+
+
+def test_independent_prepared_authority_keeps_its_own_denominator_and_value(
+    case, engine, catalogue
+):
+    create, approve, svc = case
+    process, _ = create()
+    pins = process.pins
+    package = approve(process)
+    # Verify a legacy ordinary read before and after the diagnostic.
+    legacy = svc.neutral_consumption_projection(pins.recipe_version_id)
+    before = _logical_snapshot(catalogue.path)
+    assert svc.expected_hot_yield(pins, package).independent_prepared_nutrition is None
+    engine.dispose()
+    assert svc.neutral_consumption_projection(pins.recipe_version_id) == legacy
+    assert _logical_snapshot(catalogue.path) == before
+    _publish_prepared(engine, pins)
     before = _logical_snapshot(catalogue.path)
     ordinary = svc.neutral_consumption_projection(pins.recipe_version_id)
     r = svc.expected_hot_yield(pins, package)
@@ -769,30 +661,6 @@ def test_missing_observed_limits_are_not_zero_or_a_failed_yield(case):
         result.source.observed_minimum_percent
         is result.source.observed_maximum_percent
         is None
-    )
-
-
-def test_source_replay_preserves_the_original_atomic_receipt_after_terminal(
-    case, engine, make_bundle
-):
-    create, approve, svc = case
-    process, _ = create()
-    pkg = approve(process)
-    before = svc.expected_hot_yield(process.pins, pkg)
-    receipt = batch._publish(
-        engine,
-        make_bundle(fdc=101, item="FI_RAW_TEST", ndb="01234", release_sha256="b" * 64),
-    )
-    assert (
-        not receipt.bundle_created
-        and receipt.composition_version_id == process.pins.atomic_id
-    )
-    engine.dispose()
-    assert (
-        create_recipe_nutrition_v2_service(engine).expected_hot_yield(
-            process.pins, pkg, prior=before
-        )
-        == before
     )
 
 
@@ -829,5 +697,302 @@ def test_newer_recipe_version_does_not_redirect_a_pinned_recipe_or_row(case, eng
     assert svc.expected_hot_yield(pins, package, prior=before) == before
     assert (
         svc.expected_hot_yield(replace(pins, recipe_version_id=new.id), package).issue
-        == "ASSIGNMENT_PIN_CONFLICT"
+        == "RECIPE_SOURCE_PIN_CONFLICT"
+    )
+
+
+def test_real_source_writer_and_cold_recipe_operator_share_the_same_contract(
+    published_yield_case, monkeypatch
+):
+    run, assignment, initial, bundle, engine, database = published_yield_case
+    report = run()
+    assert report["published_transformations"] == 1
+    receipt = report["routes"][0]["receipt"]
+    engine.dispose()
+    with SqlAlchemyCompositionUnitOfWork(engine) as scope:
+        root = scope.compositions.get(UUID(receipt["composition_version_id"]))
+        atomic = scope.compositions.get(initial.composition_version_id)
+        transformation = scope.compositions.transformation(
+            root.steps[0].transformation_id
+        )
+        model = scope.compositions.yield_model(transformation.yield_model_id)
+    version, row, step = _add_recipe(engine, initial.ingredient_id, D("80"), D("2"))
+    pins = hot.HotYieldPins(
+        version.id,
+        1,
+        version.source_name,
+        version.source_recipe_id,
+        version.source_version,
+        version.source_document_sha256,
+        row.id,
+        1,
+        initial.ingredient_id,
+        root.id,
+        root.version,
+        atomic.id,
+        atomic.version,
+        initial.profile_id,
+        transformation.id,
+        transformation.version,
+        model.id,
+        model.version,
+        "TEST-101",
+        101,
+        "TEST-102",
+        102,
+        "TEST",
+        "synthetic-assignment/v1",
+        snapshot_digest(root.provenance),
+    )
+    conditions = {
+        "sample_size": "20 mm trimmed boneless slice",
+        "pretreatment": "unmarinated",
+        "heat_medium": "water",
+        "equipment": "synthetic covered vessel",
+        "endpoint": "synthetic measured endpoint A",
+        "weighing_interval": "5 minutes",
+        "liquid_disposition": "drain all cooking liquid",
+        "Wcr_basis": "RAW_EDIBLE_AFTER_TRIM",
+        "Wch_basis": "HOT_EDIBLE_SEPARATED",
+    }
+    process = hot.ReviewedRecipeProcess(
+        pins,
+        D("80"),
+        row.source_amount_text,
+        row.normalization_note,
+        row.prep_note,
+        "synthetic recipe p1 line1",
+        "Synthetic cut, trimmed",
+        "synthetic recipe p1 products",
+        "Braised",
+        ((1, step.instruction),),
+        tuple(
+            hot.ProcessFinding(k, val, "synthetic recipe p2 operation 1", (1,))
+            for k, val in sorted(conditions.items())
+        ),
+        "fixture-observation-period",
+        D("2"),
+        "synthetic recipe p1 equal servings",
+    )
+    package = hot.ReviewedHotYieldPackage("synthetic-recipe-process-1", (process,))
+    monkeypatch.setattr(
+        hot,
+        "_REVIEWED_PACKAGES",
+        frozenset(((package.revision, snapshot_digest(package)),)),
+    )
+    svc = create_recipe_nutrition_v2_service(engine)
+    before = _logical_snapshot(database.path)
+    result = svc.expected_hot_yield(pins, package, k=D("1.5"))
+    assert not result.issue, result.issue
+    assert (
+        result.expected_line_g,
+        result.mean_portion.grams,
+        result.individual_portion.grams,
+    ) == (D("58"), D("29"), D("43.5"))
+    assert result.whole_dish_g is None and all(
+        n.amount is None for n in result.composition.nutrients
+    )
+    assert run()["routes"][0]["receipt"]["outcome"] == "REPLAY"
+    assert (
+        batch._publish(engine, bundle).composition_version_id
+        == initial.composition_version_id
+    )
+    engine.dispose()
+    assert (
+        create_recipe_nutrition_v2_service(engine).expected_hot_yield(
+            pins, package, k=D("1.5"), prior=result
+        )
+        == result
+    )
+    assert _logical_snapshot(database.path) == before
+
+
+@pytest.mark.parametrize(
+    "damage",
+    (
+        "hot_ndb",
+        "four_other_files",
+        "unreviewed_hash",
+        "PDF_page",
+        "other_study",
+        "other_assignment",
+        "foreign_foodos",
+    ),
+)
+def test_reviewed_recipe_cannot_vouch_for_an_unapproved_source(case, engine, damage):
+    import json
+
+    create, approve, svc = case
+    process, original = create()
+    with SqlAlchemyCompositionUnitOfWork(engine) as scope:
+        repo = scope.compositions
+        transform = repo.transformation(process.pins.transformation_id)
+        model = repo.yield_model(process.pins.yield_model_id)
+        app = repo.applicability(transform.id)
+        proof = json.loads(original.provenance.evidence_reference)
+        verified = proof["verified_inputs"]
+        study = verified["study"]
+        if damage == "foreign_foodos":
+            verified["foodos_zip_sha256"] = "6" * 64
+        elif damage == "hot_ndb":
+            verified["hot_ndb"] = "99999"
+        elif damage == "four_other_files":
+            study["source_sha256"] = {f"invented-{i}": "1" * 64 for i in range(4)}
+        elif damage == "unreviewed_hash":
+            study["source_sha256"][next(iter(study["source_sha256"]))] = "0" * 64
+        elif damage == "PDF_page":
+            study["methodology_page"] = 31
+        prov = replace(original.provenance, evidence_reference=json.dumps(proof))
+        if damage in {"other_study", "other_assignment"}:
+            review = json.loads(prov.review_reference)
+            review[damage.removeprefix("other_") + "_sha256"] = "9" * 64
+            prov = replace(prov, review_reference=json.dumps(review))
+        model = replace(model, id=uuid4(), provenance=prov)
+        transform = replace(
+            transform, id=uuid4(), provenance=prov, yield_model_id=model.id
+        )
+        app = replace(app, transformation_id=transform.id, provenance=prov)
+        root = replace(
+            original,
+            id=uuid4(),
+            version=4,
+            provenance=prov,
+            nodes=(replace(original.nodes[0], id=uuid4()),),
+            steps=(
+                replace(original.steps[0], id=uuid4(), transformation_id=transform.id),
+            ),
+        )
+        repo.add_yield_model(model)
+        repo.add_transformation(transform)
+        repo.add_applicability(app)
+        repo.add_versions_for_registry((root,), REGISTRY_VERSION)
+        scope.commit()
+    pins = replace(
+        process.pins,
+        terminal_id=root.id,
+        terminal_version=root.version,
+        yield_model_id=model.id,
+        transformation_id=transform.id,
+        provenance_sha256=snapshot_digest(prov),
+    )
+    result = svc.expected_hot_yield(pins, approve(replace(process, pins=pins)))
+    assert (
+        result.issue
+        == (
+            "SOURCE_EVIDENCE_EDITION_UNAVAILABLE"
+            if damage in {"other_study", "other_assignment"}
+            else (
+                "RAW_PROFILE_BASIS_CONFLICT"
+                if damage == "foreign_foodos"
+                else "SOURCE_EXTRACT_CONFLICT"
+            )
+        )
+        and result.expected_line_g is None
+    )
+
+
+def test_overlapping_package_revisions_do_not_block_other_reviewed_editions(
+    case, monkeypatch
+):
+    create, approve, svc = case
+    process, _ = create()
+    first = approve(process)
+    fork = replace(first, assignments=(replace(process, equal_division_locator=None),))
+    neighbor = replace(first, revision="another-edition")
+    monkeypatch.setattr(
+        hot,
+        "_REVIEWED_PACKAGES",
+        frozenset((p.revision, snapshot_digest(p)) for p in (first, fork, neighbor)),
+    )
+    assert svc.expected_hot_yield(process.pins, neighbor).expected_line_g == D("182.5")
+    for p in (first, fork):
+        assert (
+            svc.expected_hot_yield(process.pins, p).issue
+            == "REVIEWED_PACKAGE_DIGEST_CONFLICT"
+        )
+
+
+@pytest.mark.parametrize(
+    "old_k,new_k", [(D("2"), D("1")), (None, D("1")), (D("NaN"), D("1")), ("1", D("1"))]
+)
+def test_replay_does_not_change_requested_share(case, old_k, new_k):
+    create, approve, svc = case
+    process, _ = create()
+    package = approve(process)
+    prior = svc.expected_hot_yield(process.pins, package, k=old_k)
+    stale = svc.expected_hot_yield(process.pins, package, k=new_k, prior=prior)
+    assert stale.issue == "REPLAY_SHARE_CONFLICT"
+    assert (
+        svc.expected_hot_yield(process.pins, package, k=new_k, prior=stale).issue
+        == "REPLAY_SHARE_CONFLICT"
+    )
+    assert svc.expected_hot_yield(
+        process.pins, package, k=new_k
+    ).individual_portion.grams == D("91.25")
+
+
+def test_prepared_first_publication_keeps_old_receipt_and_fresh_reads_coherent(
+    case, catalogue, engine, monkeypatch
+):
+    create, approve, svc = case
+    process, _ = create()
+    package = approve(process)
+    pins = process.pins
+    with sqlite3.connect(catalogue.path, autocommit=True) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+    with monkeypatch.context() as m:
+        read_recipe = hot._recipe
+
+        def interleaved(*args):
+            row = read_recipe(*args)
+            _publish_prepared(engine, pins)
+            return row
+
+        m.setattr(hot, "_recipe", interleaved)
+        prior = svc.expected_hot_yield(pins, package)
+    assert prior.independent_prepared_authority is None
+    again = svc.expected_hot_yield(pins, package, prior=prior)
+    assert again.expected_line_g == prior.expected_line_g == D("182.5")
+    assert (
+        again.independent_prepared_issue == "STALE_PREPARED_AUTHORITY"
+        and again.independent_prepared_nutrition is None
+    )
+    assert svc.expected_hot_yield(
+        pins, package
+    ).independent_prepared_nutrition.total_amount("ENERGY_KCAL") == D("123")
+    mismatch = replace(process, method="other process")
+    held = svc.expected_hot_yield(pins, approve(mismatch))
+    assert (
+        held.issue == "SOURCE_PROCESS_CONFLICT"
+        and held.independent_prepared_authority.output_mass_g == D("199")
+    )
+    assert held.independent_prepared_nutrition.total_amount("ENERGY_KCAL") == D("123")
+
+
+def test_source_extract_rotation_preserves_only_the_original_pair(case, monkeypatch):
+    from app.domain import usda_cooking_yields_release2 as release
+
+    create, approve, svc = case
+    process, _ = create()
+    package = approve(process)
+    before = svc.expected_hot_yield(process.pins, package)
+    original = release.current_extracts()
+    other = release.EvidenceEdition(
+        ("other.study", 1, "1" * 64), ("other.assignment", 1, "2" * 64)
+    )
+    monkeypatch.setattr(release, "REVIEWED_EXTRACT_EDITIONS", (original, other))
+    assert svc.expected_hot_yield(process.pins, package, prior=before) == before
+    # Both hashes are still present separately in known editions but this pair is not.
+    monkeypatch.setattr(
+        release,
+        "REVIEWED_EXTRACT_EDITIONS",
+        (
+            release.EvidenceEdition(original.study, other.assignment),
+            release.EvidenceEdition(other.study, original.assignment),
+        ),
+    )
+    unavailable = svc.expected_hot_yield(process.pins, package, prior=before)
+    assert (
+        unavailable.issue == "SOURCE_EVIDENCE_EDITION_UNAVAILABLE"
+        and unavailable.expected_line_g is None
     )

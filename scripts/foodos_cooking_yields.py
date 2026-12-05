@@ -10,7 +10,18 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from app.domain import usda_cooking_yields_release2 as release
 from app.domain.food_composition import exact_product
+from app.domain.usda_cooking_yields_release2 import (
+    CONTRACT_SHA256,
+    DICTIONARY,
+    FILES,
+    METHODOLOGY as METHODOLOGY,
+    POLICY,
+    SOURCE,
+    TABLE,
+    WORKBOOK,
+)
 from app.persistence.sqlalchemy_core.foodos_cooking_yields import apply_qualified
 from app.persistence.sqlalchemy_core.foodos_publication import FoodOSPublicationConflict
 
@@ -18,33 +29,6 @@ from scripts import foodos_yield_application as applications
 from scripts.foodos_v7_catalog import ENDPOINT, LINKS, ROUTES
 from scripts.import_foodos_v7 import FOODOS_V7
 
-POLICY = "USDA_COOKING_YIELDS_RELEASE_2_V1"
-CONTRACT_SHA256 = "2f47e3847dbcecab1fb3cf859276ffff17a95106310041e15cd45bf5feba2094"
-SOURCE = (
-    "https://catalog.data.gov/dataset/usda-table-of-cooking-yields-for-meat-and-poultry"
-)
-TABLE = "USDA_CookingYields_MeatPoultry02_0.csv"
-DICTIONARY = "USDA_CookingYields_MeatPoultry02_DD.csv"
-METHODOLOGY = applications.METHODOLOGY
-WORKBOOK = "USDA_CookingYields_MeatPoultry02.xlsx"
-FILES = {
-    TABLE: (
-        21559,
-        "e6144d36488781c3eab2428bd4fd576d85092a93fc709aa05868d20fe6ba1f4f",
-    ),
-    DICTIONARY: (
-        1677,
-        "a58e2eaca6ea1ebd2d8f24ef8130f0bc02d6621459b267278ade96e891f18870",
-    ),
-    METHODOLOGY: (
-        100996,
-        applications.METHODOLOGY_SHA256,
-    ),
-    WORKBOOK: (
-        35078,
-        "13bd2cec633841867bf8532ed57114c81f3791b9bcd35a396dec6a1b960773ff",
-    ),
-}
 _NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _FIELDS = (
     "group",
@@ -249,7 +233,9 @@ def assess_routes(
     evidence = applications.load_applications(evidence_directory)
     primary_pins = {name: pin[1] for name, pin in FILES.items()}
     policy_digest = hashlib.sha256(
-        Path(__file__).read_bytes() + Path(applications.__file__).read_bytes()
+        Path(__file__).read_bytes()
+        + Path(applications.__file__).read_bytes()
+        + Path(release.__file__).read_bytes()
     ).hexdigest()
     publication_outcomes = Counter()
     routes = {}

@@ -84,10 +84,15 @@ on:
       - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2_tables.py'
       - 'backend/app/services/recipe_nutrition_v2.py'
       - 'backend/app/services/recipe_expected_hot_yield.py'
+      - 'backend/app/domain/usda_cooking_yields_release2.py'
+      - 'scripts/foodos_cooking_yields.py'
+      - 'scripts/foodos_yield_application.py'
       - 'backend/app/services/recipe_nutrition_v2_contracts.py'
       - 'backend/app/seed/ru_school2022_step10a_binding.py'
       - 'backend/app/tests/test_recipe_nutrition_v2.py'
       - 'backend/app/tests/test_recipe_expected_hot_yield.py'
+      - 'backend/app/tests/test_foodos_cooking_yields.py'
+      - 'backend/app/tests/test_foodos_yield_composition.py'
       - 'backend/app/tests/test_recipe_nutrition_v2_migration.py'
       - 'backend/app/tests/test_ru_school2022_step10a_binding.py'
       - 'backend/app/tests/test_transactional_nutrition_publication.py'
@@ -191,10 +196,15 @@ on:
       - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2_tables.py'
       - 'backend/app/services/recipe_nutrition_v2.py'
       - 'backend/app/services/recipe_expected_hot_yield.py'
+      - 'backend/app/domain/usda_cooking_yields_release2.py'
+      - 'scripts/foodos_cooking_yields.py'
+      - 'scripts/foodos_yield_application.py'
       - 'backend/app/services/recipe_nutrition_v2_contracts.py'
       - 'backend/app/seed/ru_school2022_step10a_binding.py'
       - 'backend/app/tests/test_recipe_nutrition_v2.py'
       - 'backend/app/tests/test_recipe_expected_hot_yield.py'
+      - 'backend/app/tests/test_foodos_cooking_yields.py'
+      - 'backend/app/tests/test_foodos_yield_composition.py'
       - 'backend/app/tests/test_recipe_nutrition_v2_migration.py'
       - 'backend/app/tests/test_ru_school2022_step10a_binding.py'
       - 'backend/app/tests/test_nutrient_registry_v2.py'
@@ -245,6 +255,8 @@ jobs:
           backend/app/tests/test_ru_school2022_step9_recipe_publication.py
           backend/app/tests/test_recipe_nutrition_v2.py
           backend/app/tests/test_recipe_expected_hot_yield.py
+          backend/app/tests/test_foodos_cooking_yields.py
+          backend/app/tests/test_foodos_yield_composition.py
           backend/app/tests/test_recipe_nutrition_v2_migration.py
           backend/app/tests/test_ru_school2022_step10a_binding.py
           backend/app/tests/test_recipe_source_output.py
