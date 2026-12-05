@@ -565,7 +565,11 @@ def _dry_input_evidence(card, food, samples):
         return None
     description = food["description"]
     head, *terms = description.casefold().split(", ")
-    if terms not in (["dry"], ["dry", "raw"]):
+    if (
+        terms not in (["dry"], ["dry", "raw"])
+        or _GROSS.search(description.casefold())
+        or _FORM_IN_NAME.search(head)
+    ):
         return None
     raw = terms == ["dry", "raw"]
     family = card.get("source_family_ru") or ""

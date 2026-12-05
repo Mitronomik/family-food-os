@@ -909,6 +909,10 @@ def test_dry_seed_input_never_infers_mass_from_unqualified_or_altered_card():
         "Puffed rice",
         "Ground rice",
         "Rice blend",
+        "Rice as purchased",
+        "Rice with shells",
+        "Roasted rice",
+        "Rice dry matter",
     ):
         desc = head + ", dry, raw"
         assert measured_state(
@@ -964,6 +968,7 @@ def test_dry_evidence_preserves_the_pinned_supplier_card(scientific_case, monkey
         connection.executemany(
             "INSERT INTO v7_item_facet VALUES ('test-item', ?, ?, ?)", facets
         )
+        direct_names = {fdc: {card["name_ru"]}}.__getitem__
         for pin in (
             {},
             {
@@ -974,9 +979,19 @@ def test_dry_evidence_preserves_the_pinned_supplier_card(scientific_case, monkey
             },
             {str(fdc): {"source_description": text, "source_data_type": "SR Legacy"}},
         ):
-            assert not _dry_seed_mass_cards(connection, {fdc: card}, pin)
+            assert not _dry_seed_mass_cards(connection, {fdc: card}, pin, direct_names)
         pin = {str(fdc): {"source_description": text, "source_data_type": "Foundation"}}
-        evidence = _dry_seed_mass_cards(connection, {fdc: card}, pin)[fdc]
+        swapped = {
+            **card,
+            "source_family_ru": "Горох",
+            "name_ru": "Горох, сухой, сырой",
+        }
+        assert not _dry_seed_mass_cards(connection, {fdc: swapped}, pin, direct_names)
+        for names in (set(), {card["name_ru"], swapped["name_ru"]}):
+            assert not _dry_seed_mass_cards(
+                connection, {fdc: card}, pin, {fdc: names}.__getitem__
+            )
+        evidence = _dry_seed_mass_cards(connection, {fdc: card}, pin, direct_names)[fdc]
     assert card == unchanged and evidence is not card
     result = _project(
         card, release, policy, primary.values(), vendor.values(), mass_card=evidence

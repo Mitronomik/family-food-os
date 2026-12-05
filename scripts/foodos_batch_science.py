@@ -4,7 +4,7 @@ import csv
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from decimal import Decimal
 from pathlib import Path
@@ -631,7 +631,7 @@ def _staged_rows(connection, details=False):
         yield row
 
 
-def _dry_seed_mass_cards(connection, cards, seed_profiles):
+def _dry_seed_mass_cards(connection, cards, seed_profiles, direct_names):
     result = {}
     # This evidence is available only to previously identified Foundation foods.
     # Include every vendor facet so an additional treatment cannot be filtered out.
@@ -654,6 +654,7 @@ def _dry_seed_mass_cards(connection, cards, seed_profiles):
             or not pin
             or pin["source_description"] != card["description_en"]
             or pin["source_data_type"] != "Foundation"
+            or direct_names(card["fdc_id"]) != {card["name_ru"]}
         ):
             continue
         facets = tuple(
@@ -678,6 +679,7 @@ def scan_science(
     *,
     details: bool = False,
     sr_ascii: Path | None = None,
+    direct_names: Callable[[int], set[str]] | None = None,
 ) -> Iterator[dict]:
     """Project release-scoped nutrition from the caller's verified FoodOS snapshot, without writing."""
     cards = {r["fdc_id"]: r for r in food_records(connection) if r["kind"] == "food"}
@@ -687,7 +689,11 @@ def scan_science(
     ):
         unresolved_issues[fdc].add(row_id)
     policy = _Policy()
-    mass_cards = _dry_seed_mass_cards(connection, cards, policy.seed)
+    mass_cards = (
+        _dry_seed_mass_cards(connection, cards, policy.seed, direct_names)
+        if direct_names is not None
+        else {}
+    )
     with ExitStack() as stack:
         releases = {
             key: PrimaryRelease(
