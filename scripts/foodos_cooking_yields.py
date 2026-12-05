@@ -1,16 +1,30 @@
 """Read the approved Release 2 hot-mass source and screen FoodOS route candidates."""
 
-import csv
 import hashlib
-import io
-import re
 from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
-from xml.etree import ElementTree as ET
-from zipfile import ZipFile
 
+from app.domain import usda_cooking_yields_release2 as release
 from app.domain.food_composition import exact_product
+from app.domain.usda_cooking_yields_release2 import (
+    CONTRACT_SHA256,
+    FILES,
+    POLICY,
+    SOURCE,
+)
+from app.domain.usda_cooking_yields_release2 import (
+    DICTIONARY as DICTIONARY,
+)
+from app.domain.usda_cooking_yields_release2 import (
+    METHODOLOGY as METHODOLOGY,
+)
+from app.domain.usda_cooking_yields_release2 import (
+    TABLE as TABLE,
+)
+from app.domain.usda_cooking_yields_release2 import (
+    WORKBOOK as WORKBOOK,
+)
 from app.persistence.sqlalchemy_core.foodos_cooking_yields import apply_qualified
 from app.persistence.sqlalchemy_core.foodos_publication import FoodOSPublicationConflict
 
@@ -18,48 +32,8 @@ from scripts import foodos_yield_application as applications
 from scripts.foodos_v7_catalog import ENDPOINT, LINKS, ROUTES
 from scripts.import_foodos_v7 import FOODOS_V7
 
-POLICY = "USDA_COOKING_YIELDS_RELEASE_2_V1"
-CONTRACT_SHA256 = "2f47e3847dbcecab1fb3cf859276ffff17a95106310041e15cd45bf5feba2094"
-SOURCE = (
-    "https://catalog.data.gov/dataset/usda-table-of-cooking-yields-for-meat-and-poultry"
-)
-TABLE = "USDA_CookingYields_MeatPoultry02_0.csv"
-DICTIONARY = "USDA_CookingYields_MeatPoultry02_DD.csv"
-METHODOLOGY = applications.METHODOLOGY
-WORKBOOK = "USDA_CookingYields_MeatPoultry02.xlsx"
-FILES = {
-    TABLE: (
-        21559,
-        "e6144d36488781c3eab2428bd4fd576d85092a93fc709aa05868d20fe6ba1f4f",
-    ),
-    DICTIONARY: (
-        1677,
-        "a58e2eaca6ea1ebd2d8f24ef8130f0bc02d6621459b267278ade96e891f18870",
-    ),
-    METHODOLOGY: (
-        100996,
-        applications.METHODOLOGY_SHA256,
-    ),
-    WORKBOOK: (
-        35078,
-        "13bd2cec633841867bf8532ed57114c81f3791b9bcd35a396dec6a1b960773ff",
-    ),
-}
-_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-_FIELDS = (
-    "group",
-    "ndb",
-    "description",
-    "method",
-    "percent",
-    "samples",
-    "sd",
-    "minimum",
-    "maximum",
-    "moisture_change",
-    "fat_change",
-    "year",
-)
+# Synthetic primary workbook fixtures use the same XML namespace.
+_NS = release.XML_NAMESPACE
 _SINGLE_METHODS = {
     "braised",
     "broiled",
@@ -70,93 +44,20 @@ _SINGLE_METHODS = {
 }
 
 
-def _words(value):
-    return " ".join(value.split()).casefold()
+_words = release.normalized_words
+_ndb = release.normalized_ndb
 
 
 def _method(value):
     return _words(value).replace("pan broiled", "pan-broiled")
 
 
-def _ndb(value):
-    if value and re.fullmatch(r"[0-9]{1,5}", value.strip()):
-        return value.strip().zfill(5)
-    return None
-
-
-def _sheet_rows(content):
-    # Bytes are hash-checked before the pinned workbook's XML is opened.
-    with ZipFile(io.BytesIO(content)) as archive:
-        strings = [
-            "".join(node.itertext())
-            for node in ET.fromstring(archive.read("xl/sharedStrings.xml"))
-        ]
-        sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
-        for row in sheet.iter(_NS + "row"):
-            cells = {}
-            for cell in row.findall(_NS + "c"):
-                value = cell.findtext(_NS + "v")
-                if value is not None:
-                    col = cell.attrib["r"].rstrip("0123456789")
-                    cells[col] = strings[int(value)] if cell.get("t") == "s" else value
-            if cells.get("L", "").strip().isdigit():
-                yield (
-                    int(row.attrib["r"]),
-                    dict(
-                        zip(
-                            _FIELDS, (cells.get(c) for c in "ABCDEFGHIJKL"), strict=True
-                        )
-                    ),
-                )
-
-
 def load_release(directory):
     content = {}
-    for name, (size, digest) in FILES.items():
+    for name, (size, _) in FILES.items():
         with (directory / name).open("rb") as source:
-            data = source.read(size + 1)
-        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError(
-                f"Файл {name} не соответствует закреплённому выпуску USDA."
-            )
-        content[name] = data
-    dictionary_rows = csv.DictReader(
-        io.StringIO(content[DICTIONARY].decode("utf-8-sig"))
-    )
-    headers = [r["Element or value display name"].strip() for r in dictionary_rows]
-    csv_rows = csv.reader(io.StringIO(content[TABLE].decode("utf-8-sig")))
-    if [v.strip() for v in next(csv_rows)] != headers:
-        raise ValueError("Колонки первичной таблицы USDA расходятся со словарём.")
-    sheets = defaultdict(list)
-    for locator, row in _sheet_rows(content[WORKBOOK]):
-        sheets[_ndb(row["ndb"])].append((locator, row))
-    result = defaultdict(list)
-    for number, values in enumerate(csv_rows, start=2):
-        row = dict(zip(_FIELDS, (v.strip() or None for v in values), strict=True))
-        key = _ndb(row["ndb"])
-        matches = [
-            (loc, other)
-            for loc, other in sheets[key]
-            if all(
-                _words(row[k] or "") == _words(other[k] or "")
-                for k in ("group", "description", "method", "year", "samples")
-            )
-            and Decimal(row["percent"]) == Decimal(other["percent"])
-        ]
-        result[key].append(
-            {
-                **row,
-                "ndb": key,
-                "csv_row": number,
-                "xlsx_row": matches[0][0] if len(matches) == 1 else None,
-                "xlsx_statistics": {
-                    k: matches[0][1][k] for k in ("sd", "minimum", "maximum")
-                }
-                if len(matches) == 1
-                else None,
-            }
-        )
-    return result
+            content[name] = source.read(size + 1)
+    return release.release_rows(content)
 
 
 def _source_row(route, raw, cooked, rows):
@@ -249,7 +150,9 @@ def assess_routes(
     evidence = applications.load_applications(evidence_directory)
     primary_pins = {name: pin[1] for name, pin in FILES.items()}
     policy_digest = hashlib.sha256(
-        Path(__file__).read_bytes() + Path(applications.__file__).read_bytes()
+        Path(__file__).read_bytes()
+        + Path(applications.__file__).read_bytes()
+        + Path(release.__file__).read_bytes()
     ).hexdigest()
     publication_outcomes = Counter()
     routes = {}

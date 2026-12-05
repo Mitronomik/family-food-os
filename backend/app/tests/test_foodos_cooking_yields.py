@@ -40,7 +40,15 @@ def _fixture_pdf(page_count):
     return bytes(data)
 
 
-def fixture_package(directory, monkeypatch, *, workbook_percent="72.50"):
+def fixture_package(
+    directory,
+    monkeypatch,
+    *,
+    workbook_percent="72.50",
+    table_percent="72.50",
+    samples="4",
+    limits=("70", "75"),
+):
     labels = [
         "Group",
         "NDB",
@@ -60,11 +68,10 @@ def fixture_package(directory, monkeypatch, *, workbook_percent="72.50"):
         "01234",
         "Synthetic cut, trimmed",
         "Braised",
-        "72.50",
-        "4",
+        table_percent,
+        samples,
         "1.5",
-        "70",
-        "75",
+        *limits,
         "",
         "",
         "2012",
@@ -94,7 +101,8 @@ def fixture_package(directory, monkeypatch, *, workbook_percent="72.50"):
     for name in yields.FILES:
         content = (directory / name).read_bytes()
         pins[name] = len(content), hashlib.sha256(content).hexdigest()
-    monkeypatch.setattr(yields, "FILES", pins)
+    for name, pin in pins.items():
+        monkeypatch.setitem(yields.FILES, name, pin)
     monkeypatch.setitem(
         yields.applications.PDF_PAGE_COUNTS, pins[yields.METHODOLOGY][1], 30
     )
@@ -167,7 +175,10 @@ def test_screen_exact_link_and_unknown_assignment(tmp_path, monkeypatch):
     rows = yields.load_release(tmp_path)
     route, links, source = synthetic_route()
     foreign = dict(route, route_id="OTHER", source_id="OTHER_SOURCE")
-    owners = lambda _: {101: [{"is_active": True}]}
+
+    def owners(_):
+        return {101: [{"is_active": True}]}
+
     result = yields.assess_routes(
         [route, foreign, *links], source, rows, owners, details=True
     )

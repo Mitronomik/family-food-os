@@ -3,6 +3,7 @@
 import json
 from copy import deepcopy
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +26,12 @@ def test_materialization_is_pre_generation_and_caller_pin_is_required(
     destination = tmp_path / "proposals"
     result = inputs.materialize_pre_generation(destination)
     assert result["planner_generation_performed"] == "NO"
+    fixed = (
+        Path(__file__).resolve().parents[3]
+        / "docs/family-food/evidence/pr10-ff-forward-input-v1"
+    )
+    for filename in ("publication-A-PROPOSED.json", "planner-B-PROPOSED.json"):
+        assert (destination / filename).read_bytes() == (fixed / filename).read_bytes()
     a = json.loads((destination / "publication-A-PROPOSED.json").read_text())
     b = json.loads((destination / "planner-B-PROPOSED.json").read_text())
     assert len(a["publications"]) == 58
@@ -130,7 +137,11 @@ def test_exact_planner_boundary_compatibility_keeps_original_source_pin(monkeypa
                 "c6a59ba3d6dd5eca0ddf02eb05999eebdc4c23dd",
                 "33f8ceccd45c7135e1b9932af32727da744b998b",
             }
-        )
+        ),
+        (
+            "backend/app/services/recipe_nutrition_v2.py",
+            "239f487b6d0af47a0b5ee79ea7e7c969069be267",
+        ): frozenset({"7d754da44852e673c147b002a088fbd397e58f45"}),
     }
     # Check the *real current* blob with full non-optional source coverage.
     inputs._assert_source_integrity()
@@ -247,3 +258,21 @@ def test_mutated_source_manifest_with_self_pinned_new_a_sha_fails(
 def test_semantic_decimal_truth_rejects_nonfinite():
     with pytest.raises(inputs.PreflightNoGo, match="nonfinite"):
         inputs._decimal(Decimal("Infinity"))
+
+
+def test_recipe_diagnostic_allowance_rejects_another_normal_reader_blob(monkeypatch):
+    recipe = "backend/app/services/recipe_nutrition_v2.py"
+    assert (
+        inputs.PINNED_SOURCE_BLOBS[recipe] == "239f487b6d0af47a0b5ee79ea7e7c969069be267"
+    )
+    original = Path.read_bytes
+
+    def changed(path):
+        raw = original(path)
+        if path.as_posix().endswith(recipe):
+            return raw + b"\n# a different source tree"
+        return raw
+
+    monkeypatch.setattr(Path, "read_bytes", changed)
+    with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):
+        inputs._assert_source_integrity()
