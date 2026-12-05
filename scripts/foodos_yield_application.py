@@ -127,6 +127,20 @@ def qualify(route, row, raw, cooked, evidence, primary_pins, reference):
         or context["Wch_basis"] != "HOT_EDIBLE_SEPARATED"
     ):
         return ["STUDY_PROTOCOL_LINK_UNPROVEN"], None
+    # Historical #366 extracts only asserted the FDC pair. Preserve their
+    # source-level behavior; new FI assertions must match both actual FoodOS
+    # card-route roles, already verified by the operator on this same route.
+    if (
+        "raw_fi" in assignment or "hot_fi" in assignment
+    ) and not release.assignment_matches_route(
+        assignment,
+        route["route_id"],
+        raw["card"]["item_id"],
+        raw["card"]["fdc_id"],
+        cooked["card"]["item_id"],
+        cooked["card"]["fdc_id"],
+    ):
+        return ["APPLICATION_ENDPOINT_ROLE_CONFLICT"], None
     identity = {
         "study_id": study["study_id"],
         "csv_row": row["csv_row"],

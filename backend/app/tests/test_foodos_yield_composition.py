@@ -61,6 +61,7 @@ def _prepare_yield_case(
     request,
     *,
     input_g="80.0",
+    claimed_fi=True,
     **source_values,
 ):
     fixture_package(tmp_path, monkeypatch, **source_values)
@@ -151,6 +152,8 @@ def _prepare_yield_case(
             "Wch_basis": "HOT_EDIBLE_SEPARATED",
         },
     }
+    if claimed_fi:
+        assignment.update(raw_fi="TEST-101", hot_fi="TEST-102")
     _pin_extract(monkeypatch, study=pinned_file(tmp_path, "study.fixture", study))
     _pin_extract(
         monkeypatch, assignment=pinned_file(tmp_path, "assignment.fixture", assignment)
@@ -439,6 +442,11 @@ def test_explicit_all_seasons_has_its_own_study_and_application_evidence(
         ("application_reference", True),
         ("application_reference", " bad-v1 "),
         ("food_id", []),
+        ("hot_fi", "TEST-101"),
+        ("raw_fi", "TEST-102"),
+        ("hot_fi", None),
+        ("raw_fdc_id", 102),
+        ("hot_fdc_id", 101),
     ],
 )
 def test_bad_proof_reference_keeps_valid_neighbor(
@@ -552,6 +560,7 @@ def test_invalid_study_page_is_local_to_its_primary_row(case, tmp_path, monkeypa
         "application_reference": "fixture-separate-application",
         "route_id": "NEXT",
         "hot_fdc_id": 103,
+        "hot_fi": new_hot["card"]["item_id"],
     }
     bad_study = {**first, "methodology_page": 10000}
     _pin_extract(
@@ -587,3 +596,35 @@ def test_other_locators_follow_the_verified_source(
     assert report["published_transformations"] == 0 and report["application_holds"] == {
         "STUDY_PROTOCOL_LINK_UNPROVEN": 1
     }
+
+
+def test_historical_assignment_without_fi_keeps_its_source_receipt(make_yield_case):
+    run, old, _, _, engine, _ = make_yield_case(claimed_fi=False)
+    assert "raw_fi" not in old and "hot_fi" not in old
+    first = run()["routes"][0]["receipt"]
+    engine.dispose()
+    again = run()["routes"][0]["receipt"]
+    assert first == {**again, "outcome": "CREATED"} and again["outcome"] == "REPLAY"
+
+
+def test_partial_or_reversed_fi_assertion_is_local_to_the_new_use(
+    case, tmp_path, monkeypatch
+):
+    run, valid, *_ = case
+    partial = dict(valid, application_reference="partial")
+    del partial["raw_fi"]
+    reverse = dict(
+        valid,
+        application_reference="wrong-direction",
+        hot_fi=valid["raw_fi"],
+        raw_fi=valid["hot_fi"],
+    )
+    _pin_extract(
+        monkeypatch,
+        assignment=pinned_file(
+            tmp_path, "assignment.fixture", [valid, partial, reverse]
+        ),
+    )
+    result = run()
+    assert result["application_holds"] == {"APPLICATION_ENDPOINT_ROLE_CONFLICT": 2}
+    assert result["published_transformations"] == 1

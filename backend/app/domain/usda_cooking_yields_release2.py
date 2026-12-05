@@ -224,6 +224,36 @@ class SourceMaterial:
     assignments: bytes = field(repr=False)
 
 
+def assignment_matches_route(
+    assignment, route_id, raw_fi, raw_fdc, hot_fi, hot_fdc
+) -> bool:
+    """Compare the whole directed input_composition -> output_composition source assertion."""
+    return (
+        isinstance(route_id, str)
+        and bool(route_id.strip())
+        and type(assignment.get("raw_fdc_id")) is int
+        and type(assignment.get("hot_fdc_id")) is int
+        and isinstance(raw_fi, str)
+        and bool(raw_fi.strip())
+        and isinstance(hot_fi, str)
+        and bool(hot_fi.strip())
+        and raw_fi != hot_fi
+        and type(raw_fdc) is int
+        and type(hot_fdc) is int
+        and raw_fdc > 0
+        and hot_fdc > 0
+        and raw_fdc != hot_fdc
+        and (
+            assignment.get("route_id"),
+            assignment.get("raw_fi"),
+            assignment.get("raw_fdc_id"),
+            assignment.get("hot_fi"),
+            assignment.get("hot_fdc_id"),
+        )
+        == (route_id, raw_fi, raw_fdc, hot_fi, hot_fdc)
+    )
+
+
 @dataclass(frozen=True)
 class PublishedIds:
     composition: UUID

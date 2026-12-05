@@ -611,6 +611,17 @@ def _route(
     ]
     _require(bool(editions), "SOURCE_EVIDENCE_EDITION_UNAVAILABLE")
     _verify_published_inputs(sources, editions[0], row, study, assignment, pins)
+    _require(
+        release.assignment_matches_route(
+            assignment,
+            pins.route_id,
+            pins.raw_fi,
+            pins.raw_fdc,
+            pins.hot_fi,
+            pins.hot_fdc,
+        ),
+        "RECIPE_ROUTE_ENDPOINTS_UNPROVEN",
+    )
     ids = release.published_ids(atom.id, pins.route_id, pins.application_reference)
     _require(
         (root.id, model.id, transformation.id, node.id, step.id)

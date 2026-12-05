@@ -142,9 +142,11 @@ def case(engine, make_yield_case, monkeypatch, tmp_path):
         optional=False,
         second=False,
         limits=("65.5", "80"),
+        claimed_fi=True,
     ):
         run, assignment, initial, _, _, _ = make_yield_case(
             input_g="250.0",
+            claimed_fi=claimed_fi,
             table_percent="73.00",
             workbook_percent="73.00",
             samples="20",
@@ -1023,8 +1025,15 @@ def test_source_extract_rotation_preserves_only_the_original_pair(case, monkeypa
     )
 
 
-def test_receipt_shaped_graph_with_correct_ids_cannot_invent_a_new_primary_percentage(
-    case, monkeypatch
+@pytest.mark.parametrize(
+    "damage,reason",
+    (
+        ("percent", "SOURCE_PRIMARY_ROW_CONFLICT"),
+        ("hot_fi", "RECIPE_ROUTE_ENDPOINTS_UNPROVEN"),
+    ),
+)
+def test_receipt_shaped_graph_with_correct_ids_cannot_invent_primary_or_route_facts(
+    case, monkeypatch, damage, reason
 ):
     # A legitimate percent, all four source file pins and both extract pins exist.
     # An independently reviewed recipe package cannot authorize a different percent.
@@ -1037,8 +1046,11 @@ def test_receipt_shaped_graph_with_correct_ids_cannot_invent_a_new_primary_perce
     create, approve, svc = case
     process, original = create()
     evidence = json.loads(original.provenance.evidence_reference)
-    evidence["release_row"]["percent"] = "94"
-    evidence["verified_inputs"]["study"]["primary"]["percent"] = "94"
+    if damage == "percent":
+        evidence["release_row"]["percent"] = "94"
+        evidence["verified_inputs"]["study"]["primary"]["percent"] = "94"
+    else:
+        evidence["verified_inputs"]["hot_fi"] = "UNRELATED_FI"
     fake = replace(original.provenance, evidence_reference=json.dumps(evidence))
     original_read = Repo.get
 
@@ -1056,16 +1068,21 @@ def test_receipt_shaped_graph_with_correct_ids_cannot_invent_a_new_primary_perce
 
         monkeypatch.setattr(Repo, method, changed)
 
-    replace_facts("yield_model", factor=D("0.94"))
+    replace_facts(
+        "yield_model", **({"factor": D("0.94")} if damage == "percent" else {})
+    )
     replace_facts("transformation")
     replace_facts("applicability")
     forged = replace(
-        process, pins=replace(process.pins, provenance_sha256=snapshot_digest(fake))
+        process,
+        pins=replace(
+            process.pins,
+            provenance_sha256=snapshot_digest(fake),
+            hot_fi=evidence["verified_inputs"]["hot_fi"],
+        ),
     )
     result = svc.expected_hot_yield(forged.pins, approve(forged))
-    assert (
-        result.issue == "SOURCE_PRIMARY_ROW_CONFLICT" and result.expected_line_g is None
-    )
+    assert result.issue == reason and result.expected_line_g is None
 
 
 @pytest.mark.parametrize(
@@ -1097,3 +1114,12 @@ def test_historical_material_must_exist_and_match_its_independent_edition(
         material = replace(material, assignments=material.assignments + b" ")
     result = svc.expected_hot_yield(process.pins, replace(package, sources=material))
     assert result.issue == reason and result.expected_line_g is None
+
+
+def test_legacy_source_without_the_fi_pair_does_not_authorize_recipe_mass(case):
+    create, approve, svc = case
+    process, _ = create(claimed_fi=False)
+    out = svc.expected_hot_yield(process.pins, approve(process))
+    assert (
+        out.issue == "RECIPE_ROUTE_ENDPOINTS_UNPROVEN" and out.expected_line_g is None
+    )
