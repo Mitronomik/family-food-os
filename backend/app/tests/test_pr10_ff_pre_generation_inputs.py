@@ -141,7 +141,21 @@ def test_exact_planner_boundary_compatibility_keeps_original_source_pin(monkeypa
         (
             "backend/app/services/recipe_nutrition_v2.py",
             "239f487b6d0af47a0b5ee79ea7e7c969069be267",
-        ): frozenset({"7d754da44852e673c147b002a088fbd397e58f45"}),
+        ): frozenset(
+            {
+                "7d754da44852e673c147b002a088fbd397e58f45",
+                "3e50e94e4457e6f72c14aa416c32824f15f3ee00",
+            }
+        ),
+        # #369 preserves the historical v1 publication receipt after a successor.
+        (
+            "backend/app/seed/r1f_prepared_output.py",
+            "ad984ba43b73f5abb1e9ec1721ae5c3af4aac5f8",
+        ): frozenset({"c93b231db417a2701aa8ab1a8f1ba6fc86fb7006"}),
+        (
+            "backend/app/seed/r3d_final_dc3_batch.py",
+            "c07e9c99c058c21f5f950b6e228b688e274742db",
+        ): frozenset({"3fc99f81f6e17b55b4213933330fac0c3aee2cab"}),
     }
     # Check the *real current* blob with full non-optional source coverage.
     inputs._assert_source_integrity()
@@ -272,6 +286,19 @@ def test_recipe_diagnostic_allowance_rejects_another_normal_reader_blob(monkeypa
         if path.as_posix().endswith(recipe):
             return raw + b"\n# a different source tree"
         return raw
+
+    monkeypatch.setattr(Path, "read_bytes", changed)
+    with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):
+        inputs._assert_source_integrity()
+
+
+@pytest.mark.parametrize("seed", ["r1f_prepared_output.py", "r3d_final_dc3_batch.py"])
+def test_mr_historical_seed_drift_has_no_compatibility_allowance(monkeypatch, seed):
+    original = Path.read_bytes
+
+    def changed(path):
+        content = original(path)
+        return content + b"\n" if path.name == seed else content
 
     monkeypatch.setattr(Path, "read_bytes", changed)
     with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):

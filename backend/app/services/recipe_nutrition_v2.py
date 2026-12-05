@@ -8,6 +8,7 @@ from decimal import Decimal, localcontext
 from enum import StrEnum
 from uuid import UUID
 
+from app.domain.mr_prepared_mineral_policy import permits_reference
 from app.domain.food_composition import (
     APPLICABILITY_CALCULATION_VERSION,
     CompositionKind,
@@ -662,6 +663,14 @@ class RecipeNutritionV2Service:
         detail,
         prepared: PreparedRecipeNutritionAuthority,
     ) -> CanonicalPreparedRecipeVersionNutrition:
+        if not permits_reference(
+            prepared.review_reference,
+            prepared.source_name,
+            prepared.source_document_sha256,
+        ):
+            raise RecipeNutritionV2UnavailableError(
+                "Разрешение источника для минерального профиля отсутствует."
+            )
         values = scope.prepared.list_values(detail.version.id)
         if len(values) != prepared.value_count:
             raise RecipeNutritionV2UnavailableError(
