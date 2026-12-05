@@ -1,6 +1,5 @@
 """Acceptance and failure probes for the bounded MR prepared-mineral source."""
 
-import json
 import shutil
 import sqlite3
 from collections import Counter
@@ -86,7 +85,7 @@ def test_source_and_predecessor_fail_closed(subjects, damage):
         for c in bundle["cards"]
         if (c["source_section_code"], c["source_card_code"]) == ("APPENDIX_5", "6.9")
     )
-    pack = json.loads((mr.REPOSITORY_ROOT / policy.MANIFEST).read_bytes())
+    pack = mr.source_manifest()
     rec = pack["cards"]["6.9"].copy()
     spec = subjects["6.9"].original
     assert mr._decision(card, rec, spec) == subjects["6.9"]
@@ -239,5 +238,220 @@ def test_concurrent_replay_later_head_and_revocation(database, subjects, monkeyp
             == 63
         )
         assert before == _rows(database)
+    finally:
+        eng.dispose()
+
+
+def _direct_spec(d):
+    original = d.original
+    version = replace(
+        original.trusted_recipe_seed.version, change_note=f"{policy.RULE} {d.reference}"
+    )
+    seed = replace(original.trusted_recipe_seed, version=version)
+    amounts = original.expected_available_amounts + d.admitted
+    return replace(
+        original,
+        trusted_recipe_seed=seed,
+        recipe_version_number=2,
+        require_recipe_inactive=False,
+        review_reference=d.reference,
+        expected_available_amounts=amounts,
+        expected_unknown_codes=tuple(
+            k for k in mr.NUTRIENT_CODES if k not in dict(amounts)
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "withdrawn",
+        "another_card",
+        "invented_digest",
+        "different_amount",
+        "ordinary_reference",
+        "stripped_fields",
+        "changed_structure",
+        "unmarked_revision",
+    ],
+)
+def test_normal_writer_cannot_publish_outside_the_exact_mr_decision(
+    database, subjects, monkeypatch, damage
+):
+    d = subjects["4.1"]
+    spec = _direct_spec(d)
+    if damage == "changed_structure":
+        spec = replace(
+            spec,
+            trusted_recipe_seed=replace(
+                spec.trusted_recipe_seed,
+                version=replace(
+                    spec.trusted_recipe_seed.version,
+                    steps=("Совсем другая технология",),
+                ),
+            ),
+        )
+    if damage == "unmarked_revision":
+        spec = replace(
+            spec,
+            review_reference=d.original.review_reference,
+            trusted_recipe_seed=replace(
+                spec.trusted_recipe_seed,
+                version=replace(
+                    spec.trusted_recipe_seed.version, change_note="Another revision"
+                ),
+            ),
+        )
+    eng = mr.create_sqlite_engine(database)
+    try:
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        rid = cat.get_by_code(d.original.recipe_code).id
+        cat.append_trusted_version(rid, spec.trusted_recipe_seed.version)
+        if damage == "withdrawn":
+            monkeypatch.setattr(policy, "ACTIVE_EDITIONS", frozenset())
+        elif damage == "another_card":
+            spec = replace(spec, review_reference=subjects["6.9"].reference)
+        elif damage == "invented_digest":
+            spec = replace(
+                spec, review_reference=spec.review_reference[:-64] + "0" * 64
+            )
+        elif damage == "different_amount":
+            spec = replace(
+                spec,
+                expected_available_amounts=tuple(
+                    (k, v + 1 if k == "IRON" else v)
+                    for k, v in spec.expected_available_amounts
+                ),
+            )
+        elif damage == "ordinary_reference":
+            spec = replace(spec, review_reference=d.original.review_reference)
+        elif damage == "stripped_fields":
+            spec = replace(
+                spec,
+                expected_available_amounts=spec.expected_available_amounts[:-1],
+                expected_unknown_codes=spec.expected_unknown_codes + ("IRON",),
+            )
+        before = _rows(database)
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            mr.create_recipe_nutrition_v2_service(eng).publish_prepared(spec)
+        assert before == _rows(database)
+    finally:
+        eng.dispose()
+
+
+def test_held_card_checks_current_head_and_leaves_valid_siblings_available(
+    database, subjects
+):
+    eng = mr.create_sqlite_engine(database)
+    try:
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        d = subjects["2.9"]
+        assert mr._publish(eng, d).status == "HELD"
+        v = cat.append_trusted_version(
+            cat.get_by_code(d.original.recipe_code).id,
+            replace(
+                d.original.trusted_recipe_seed.version,
+                change_note="Independent recipe revision",
+            ),
+        )
+        before = _rows(database)
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            mr._publish(eng, d)
+        assert before == _rows(database)
+        results = mr.publish_mr_prepared_minerals(database)
+        r = next(r for r in results if r.recipe_code == d.original.recipe_code)
+        assert (
+            r.status == "CONFLICT"
+            and cat.get_latest_verified(v.recipe.id).version.id == v.version.id
+        )
+        assert sum(r.status == "FRESH" for r in results) == 6
+    finally:
+        eng.dispose()
+
+
+def test_inactive_ingredient_blocks_only_its_recipe(database, subjects):
+    from app.persistence.sqlalchemy_core.food_ingredient_composition import (
+        create_food_catalogue_service,
+    )
+
+    eng = mr.create_sqlite_engine(database)
+    try:
+        food = create_food_catalogue_service(eng)
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        food.deactivate(food.get_by_code("CABBAGE_GREEN").id)
+        code = subjects["1.2а"].original.recipe_code
+        rid = cat.get_by_code(code).id
+        old = cat.list_versions(rid)
+        rows = mr.publish_mr_prepared_minerals(database)
+        assert Counter(r.status for r in rows) == {"FRESH": 5, "HELD": 5, "CONFLICT": 1}
+        assert next(
+            r for r in rows if r.recipe_code == code
+        ).status == "CONFLICT" and old == cat.list_versions(rid)
+    finally:
+        eng.dispose()
+
+
+def test_exact_historical_receipt_remains_distinct_from_current_permission(
+    database, subjects, monkeypatch
+):
+    eng = mr.create_sqlite_engine(database)
+    try:
+        d = subjects["4.1"]
+        r = mr._publish(eng, d)
+        svc = mr.create_recipe_nutrition_v2_service(eng)
+        spec = _direct_spec(d)
+        before = _rows(database)
+        monkeypatch.setattr(policy, "ACTIVE_EDITIONS", frozenset())
+        assert svc.publish_prepared(spec).disposition.value == "EXACT_REPLAY"
+        assert svc.prepared_historical_canonical_nutrition(
+            r.version_id
+        ).per_serving_amount("IRON") == Decimal("1")
+        with pytest.raises(RecipeNutritionV2UnavailableError):
+            svc.neutral_consumption_projection(r.version_id)
+        monkeypatch.setattr(policy, "HISTORICAL_READABLE_EDITIONS", frozenset())
+        with pytest.raises(RecipeNutritionV2UnavailableError):
+            svc.prepared_historical_canonical_nutrition(r.version_id)
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            svc.publish_prepared(spec)
+        assert before == _rows(database)
+    finally:
+        eng.dispose()
+
+
+def test_stored_well_sealed_but_unqualified_values_are_unusable_cold(
+    database, subjects, monkeypatch
+):
+    import app.services.recipe_nutrition_v2 as owning
+
+    eng = mr.create_sqlite_engine(database)
+    try:
+        d = subjects["2.15"]
+        spec = _direct_spec(d)
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        detail = cat.append_trusted_version(
+            cat.get_by_code(d.original.recipe_code).id, spec.trusted_recipe_seed.version
+        )
+        wrong = replace(
+            spec,
+            expected_available_amounts=tuple(
+                (k, v + 1 if k == "IRON" else v)
+                for k, v in spec.expected_available_amounts
+            ),
+        )
+        # Simulate the former writer: it creates a valid storage seal for a wrong figure.
+        with monkeypatch.context() as legacy:
+            legacy.setattr(owning, "matches_mineral_decision", lambda *a, **kw: True)
+            mr.create_recipe_nutrition_v2_service(eng).publish_prepared(wrong)
+    finally:
+        eng.dispose()
+    eng = mr.create_sqlite_engine(database)
+    try:
+        svc = mr.create_recipe_nutrition_v2_service(eng)
+        with pytest.raises(RecipeNutritionV2UnavailableError):
+            svc.prepared_canonical_nutrition(detail.version.id)
+        with pytest.raises(RecipeNutritionV2UnavailableError):
+            svc.prepared_historical_canonical_nutrition(detail.version.id)
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            svc.publish_prepared(wrong)
     finally:
         eng.dispose()

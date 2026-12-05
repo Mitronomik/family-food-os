@@ -8,7 +8,7 @@ from decimal import Decimal, localcontext
 from enum import StrEnum
 from uuid import UUID
 
-from app.domain.mr_prepared_mineral_policy import permits_reference
+from app.services.mr_prepared_mineral_decisions import matches_mineral_decision
 from app.domain.food_composition import (
     APPLICABILITY_CALCULATION_VERSION,
     CompositionKind,
@@ -490,6 +490,12 @@ class RecipeNutritionV2Service:
             )
         )
         existing = uow.prepared.get_authority(version.id)
+        if not matches_mineral_decision(
+            uow, detail, spec, amounts, historical=existing is not None
+        ):
+            raise RecipeNutritionV2ConflictError(
+                "Данные не соответствуют действующему решению по минеральному составу МР."
+            )
         existing_values = uow.prepared.list_values(version.id)
         if existing is not None:
             expected = PreparedRecipeNutritionAuthority(
@@ -629,10 +635,21 @@ class RecipeNutritionV2Service:
         with self._read_scope_factory() as scope:
             return self.prepared_canonical_nutrition_in_scope(scope, recipe_version_id)
 
+    def prepared_historical_canonical_nutrition(
+        self, recipe_version_id: UUID
+    ) -> CanonicalPreparedRecipeVersionNutrition:
+        """Read an immutable receipt when historical access is still permitted."""
+        with self._read_scope_factory() as scope:
+            return self.prepared_canonical_nutrition_in_scope(
+                scope, recipe_version_id, historical=True
+            )
+
     def prepared_canonical_nutrition_in_scope(
         self,
         scope: RecipeNutritionV2ReadScope,
         recipe_version_id: UUID,
+        *,
+        historical: bool = False,
     ) -> CanonicalPreparedRecipeVersionNutrition:
         detail = scope.versions.get_detail(recipe_version_id)
         if detail is None:
@@ -647,7 +664,7 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Prepared Recipe Nutrition authority отсутствует."
             )
-        return self._calculate_prepared(scope, detail, prepared)
+        return self._calculate_prepared(scope, detail, prepared, historical=historical)
 
     def prepared_consumption_projection_in_scope(
         self,
@@ -662,15 +679,9 @@ class RecipeNutritionV2Service:
         scope,
         detail,
         prepared: PreparedRecipeNutritionAuthority,
+        *,
+        historical: bool = False,
     ) -> CanonicalPreparedRecipeVersionNutrition:
-        if not permits_reference(
-            prepared.review_reference,
-            prepared.source_name,
-            prepared.source_document_sha256,
-        ):
-            raise RecipeNutritionV2UnavailableError(
-                "Разрешение источника для минерального профиля отсутствует."
-            )
         values = scope.prepared.list_values(detail.version.id)
         if len(values) != prepared.value_count:
             raise RecipeNutritionV2UnavailableError(
@@ -697,6 +708,12 @@ class RecipeNutritionV2Service:
                 "Prepared RecipeVersion base_servings должен быть положительным."
             )
 
+        if not matches_mineral_decision(
+            scope, detail, prepared, by_code, historical=historical
+        ):
+            raise RecipeNutritionV2UnavailableError(
+                "Отсутствует применимое решение по минеральному составу МР."
+            )
         required_total = tuple(
             CanonicalNutrientAmount(code, by_code.get(code)) for code in NUTRIENT_CODES
         )

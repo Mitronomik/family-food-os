@@ -129,7 +129,7 @@ COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS = {
     ): frozenset(
         {
             "7d754da44852e673c147b002a088fbd397e58f45",
-            "3e50e94e4457e6f72c14aa416c32824f15f3ee00",
+            "7e63eed5cfc359b4996ec82e9f5b6774732409a5",
         }
     ),
     # #369 preserves the historical v1 publication receipt after a successor.

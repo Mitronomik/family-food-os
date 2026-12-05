@@ -1,13 +1,12 @@
 """Publish the bounded #369 prepared-portion mineral decisions on immutable successors."""
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
 
-from app.db.config import REPOSITORY_ROOT, DatabaseConfig
+from app.db.config import DatabaseConfig
 from app.domain import mr_prepared_mineral_policy as policy
 from app.domain.recipe_nutrition_v2 import NUTRIENT_CODES
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
@@ -22,7 +21,15 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     create_recipe_nutrition_v2_service,
 )
 from app.seed import r1f_prepared_output as r1f, r3d_final_dc3_batch as r3d
-from app.services.food_recipes import trusted_recipe_seed_matches
+from app.services.mr_prepared_mineral_decisions import (
+    decision_reference,
+    seed_digest,
+    source_manifest,
+)
+from app.services.food_recipes import (
+    FoodIngredientResolutionError,
+    trusted_recipe_seed_matches,
+)
 from app.services.recipe_nutrition_v2 import (
     PreparedPublicationDisposition,
     RecipeNutritionV2ConflictError,
@@ -122,6 +129,9 @@ def _decision(card, record, original):
         or digest != record["source_card_sha256"]
         or original.source_locator != card["source_page_url"]
         or original.recipe_code != record["recipe_code"]
+        or seed_digest(original.trusted_recipe_seed.version)
+        != record["predecessor_seed_sha256"]
+        or original.review_reference != record["predecessor_review_reference"]
         or original.rights_review_status != "REVIEWED"
         or original.source_document_sha256 != policy.EDITION_SHA256
         or original.trusted_recipe_seed.version.base_servings != 1
@@ -145,23 +155,17 @@ def _decision(card, record, original):
         if value <= 0:
             raise ValueError("Неподтверждённое нулевое значение.")
         admitted.append((code, value))
-    digest = r3d._canonical_sha256(
-        {"rule": policy.RULE, "policy_sha256": policy.MANIFEST_SHA256, "card": record}
-    )
     return Decision(
         card_id,
         original,
         tuple(admitted),
         tuple(held),
-        f"{policy.MANIFEST}#cards.{card_id}@sha256:{digest}",
+        decision_reference(card_id, record),
     )
 
 
 def decisions():
-    raw = (REPOSITORY_ROOT / policy.MANIFEST).read_bytes()
-    if hashlib.sha256(raw).hexdigest() != policy.MANIFEST_SHA256:
-        raise ValueError("Изменился закреплённый набор решений по МР.")
-    pack = json.loads(raw)
+    pack = source_manifest()
     if (
         pack["policy"] != policy.RULE
         or pack["document_sha256"] not in policy.ACTIVE_EDITIONS
@@ -234,11 +238,11 @@ def _publish(engine, decision):
                 "Исходная квитанция не воспроизводится."
             )
         if not decision.admitted:
+            if len(versions) != 1:
+                raise RecipeNutritionV2ConflictError(
+                    "У удержанной карты изменена голова рецепта."
+                )
             return Receipt(original.recipe_code, "HELD", old.id, (), decision.held)
-        if not policy.permits_reference(
-            decision.reference, original.source_name, original.source_document_sha256
-        ):
-            raise RecipeNutritionV2ConflictError("Полномочие источника отозвано.")
         version_seed = replace(
             original.trusted_recipe_seed.version,
             change_note=f"{policy.RULE} {decision.reference}",
@@ -306,7 +310,10 @@ def publish_mr_prepared_minerals(config: DatabaseConfig):
         for decision in decisions():
             try:
                 results.append(_publish(engine, decision))
-            except RecipeNutritionV2ConflictError as exc:
+            except (
+                RecipeNutritionV2ConflictError,
+                FoodIngredientResolutionError,
+            ) as exc:
                 results.append(
                     Receipt(
                         decision.original.recipe_code,
