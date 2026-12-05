@@ -1,5 +1,6 @@
 """Acceptance and failure probes for the bounded MR prepared-mineral source."""
 
+import json
 import shutil
 import sqlite3
 from collections import Counter
@@ -14,6 +15,7 @@ import pytest
 from app.db.config import DatabaseConfig
 from app.domain import mr_prepared_mineral_policy as policy
 from app.domain.composite_lunch_selection import _member_nutrients
+from app.domain.nutrient_vector_backfill_v1 import value_set_digest
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyPreparedRecipeNutritionRepository,
 )
@@ -464,6 +466,112 @@ def test_stored_well_sealed_but_unqualified_values_are_unusable_cold(
             svc.prepared_historical_canonical_nutrition(detail.version.id)
         with pytest.raises(RecipeNutritionV2ConflictError):
             svc.publish_prepared(wrong)
+    finally:
+        eng.dispose()
+
+
+@pytest.mark.parametrize("code", ["IRON", "ENERGY_KCAL"])
+def test_well_sealed_mr_row_with_wrong_provenance_is_rejected_cold(
+    database, subjects, monkeypatch, code
+):
+    repository = SqlAlchemyPreparedRecipeNutritionRepository
+    original_add_values = repository.add_values
+    original_add_authority = repository.add_authority
+    damaged_values = ()
+
+    def digest(values):
+        return value_set_digest(
+            tuple(
+                {
+                    "nutrient_code": value.nutrient_code,
+                    "amount": value.amount,
+                    "provenance_json": value.provenance_json,
+                }
+                for value in values
+            )
+        )
+
+    def add_damaged_values(self, values):
+        nonlocal damaged_values
+        rows = []
+        for value in values:
+            if value.nutrient_code == code:
+                provenance = json.loads(value.provenance_json)
+                provenance["source_locator"] = "https://example.invalid/another-card"
+                value = replace(
+                    value,
+                    provenance_json=json.dumps(
+                        provenance,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                )
+            rows.append(value)
+        damaged_values = tuple(rows)
+        original_add_values(self, damaged_values)
+
+    def add_resealed_authority(self, authority):
+        assert len(damaged_values) == authority.value_count
+        original_add_authority(
+            self, replace(authority, value_sha256=digest(damaged_values))
+        )
+
+    spec = _direct_spec(subjects["4.1"])
+    eng = mr.create_sqlite_engine(database)
+    try:
+        cat = mr.create_food_recipe_catalogue_service(eng)
+        rid = cat.get_by_code(spec.recipe_code).id
+        # Simulate a defective writer that persists a valid seal for one wrong
+        # source reference, without altering the amounts or the decision.
+        with monkeypatch.context() as legacy, mr.SqlAlchemyRecipeNutritionV2UnitOfWork(
+            eng
+        ) as u:
+            legacy.setattr(repository, "add_values", add_damaged_values)
+            legacy.setattr(repository, "add_authority", add_resealed_authority)
+            detail = cat.append_trusted_version_in_scope(
+                u, rid, spec.trusted_recipe_seed.version
+            )
+            result = mr.create_recipe_nutrition_v2_service(eng).publish_prepared_in_scope(
+                u, spec
+            )
+            u.commit()
+    finally:
+        eng.dispose()
+
+    eng = mr.create_sqlite_engine(database)
+    try:
+        vid = detail.version.id
+        with mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+            authority = u.prepared.get_authority(vid)
+            stored = u.prepared.list_values(vid)
+            assert authority is not None
+            assert authority.value_sha256 == digest(stored)
+            assert authority.value_count == len(stored)
+            assert authority.review_reference == result.authority.review_reference
+            assert {v.nutrient_code: v.amount for v in stored} == dict(
+                spec.expected_available_amounts
+            )
+            expected = {v.nutrient_code: v.provenance_json for v in result.values}
+            assert {
+                v.nutrient_code
+                for v in stored
+                if v.provenance_json != expected[v.nutrient_code]
+            } == {code}
+        svc = mr.create_recipe_nutrition_v2_service(eng)
+        before = _rows(database)
+        for read in (
+            svc.prepared_canonical_nutrition,
+            svc.prepared_historical_canonical_nutrition,
+            svc.neutral_consumption_projection,
+        ):
+            with pytest.raises(
+                RecipeNutritionV2UnavailableError, match="row provenance mismatch"
+            ):
+                read(vid)
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            svc.publish_prepared(spec)
+        assert before == _rows(database)
     finally:
         eng.dispose()
 

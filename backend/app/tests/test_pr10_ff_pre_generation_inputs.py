@@ -145,6 +145,7 @@ def test_exact_planner_boundary_compatibility_keeps_original_source_pin(monkeypa
             {
                 "7d754da44852e673c147b002a088fbd397e58f45",
                 "83010336d879257eb504310a06b9e25c8f65fa93",
+                "cc6ab616af631ab367c5b23477e765d55316bca7",
             }
         ),
         (

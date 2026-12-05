@@ -145,6 +145,29 @@ class PreparedPublicationResult:
     values: tuple[PreparedRecipeNutrientValue, ...]
 
 
+def _prepared_value_provenance(
+    recipe_code: str,
+    source: ReviewedPreparedRecipeNutritionSpec | PreparedRecipeNutritionAuthority,
+    source_id: str,
+) -> str:
+    """Canonical row provenance shared by publication and MR decision readback."""
+    return json.dumps(
+        {
+            "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
+            "recipe_code": recipe_code,
+            "source_name": source.source_name,
+            "source_id": source_id,
+            "source_version": source.source_version,
+            "source_locator": source.source_locator,
+            "source_document_sha256": source.source_document_sha256,
+            "review_reference": source.review_reference,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def _round(value: Decimal | None) -> Decimal | None:
     if value is None:
         return None
@@ -457,20 +480,8 @@ class RecipeNutritionV2Service:
                 "Prepared and Composition authority cannot coexist."
             )
 
-        provenance = json.dumps(
-            {
-                "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
-                "recipe_code": spec.recipe_code,
-                "source_name": spec.source_name,
-                "source_id": spec.source_recipe_id,
-                "source_version": spec.source_version,
-                "source_locator": spec.source_locator,
-                "source_document_sha256": spec.source_document_sha256,
-                "review_reference": spec.review_reference,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
+        provenance = _prepared_value_provenance(
+            spec.recipe_code, spec, spec.source_recipe_id
         )
         values = tuple(
             PreparedRecipeNutrientValue(
@@ -723,6 +734,14 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Отсутствует применимое решение по минеральному составу МР."
             )
+        if is_mineral_decision(detail.version, prepared.review_reference, by_code):
+            expected_provenance = _prepared_value_provenance(
+                detail.recipe.canonical_code, prepared, prepared.source_id
+            )
+            if any(value.provenance_json != expected_provenance for value in values):
+                raise RecipeNutritionV2UnavailableError(
+                    "MR prepared nutrient row provenance mismatch."
+                )
         required_total = tuple(
             CanonicalNutrientAmount(code, by_code.get(code)) for code in NUTRIENT_CODES
         )
