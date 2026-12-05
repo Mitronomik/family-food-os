@@ -30,6 +30,7 @@ from app.services.nutrition_publication import (
 from scripts.foodos_batch_bundle import HeldProfile, build_batch_bundle
 from scripts.foodos_batch_identity import CatalogueIdentities
 from scripts.foodos_batch_science import scan_science
+from scripts.foodos_batch_sr_origin import ASCII_SHA256, ORIGIN_POLICY
 from scripts.foodos_publication_bundle import PROFILE_FIELDS, REGISTRY_V2
 from scripts.import_foodos_v7 import FOODOS_V7, _snapshot
 
@@ -112,6 +113,8 @@ def process_catalogue(
     cohort_outcomes = Counter()
     accepted_codes = Counter()
     published_codes = Counter()
+    origin_fields = Counter()
+    vector_holds = Counter()
     receipts = []
     remaining = []
     classifications = {}
@@ -167,6 +170,17 @@ def process_catalogue(
         counts["numeric_observations"] += science["numeric_observations"]
         numeric_outcomes.update(science["numeric_outcomes"])
         accepted_codes.update(science["fields"].keys())
+        recovered = [
+            code
+            for code, field in science["fields"].items()
+            if field.get("method_evidence", {}).get("policy") == ORIGIN_POLICY
+        ]
+        if recovered:
+            counts["cards_with_sr_origin"] += 1
+            origin_fields.update(recovered)
+        for field in science["fields"].values():
+            if conversion := field.get("unit_conversion"):
+                vector_holds[conversion["publication_hold"]] += 1
         fields_by_reason.update(science["field_exceptions"])
         if science["source_issue"]:
             source_issues[science["source_issue"]] += 1
@@ -235,7 +249,9 @@ def process_catalogue(
         publish(bundle, False)
     return {
         "mode": "APPLY" if writer is not None else "PREVIEW",
-        "science_policy": "FOODOS_V7_BATCH_SCIENCE_1",
+        "science_policy": "FOODOS_V7_BATCH_SCIENCE_2",
+        "accepted_sr_origin_by_nutrient": origin_fields,
+        "scientific_fields_held_from_v2": vector_holds,
         "foodos_zip_sha256": FOODOS_V7.zip_sha256,
         "counts": counts,
         "accepted_science_by_nutrient": accepted_codes,
@@ -261,6 +277,7 @@ def run(
     database=None,
     foundation=None,
     sr_legacy=None,
+    sr_ascii=None,
     search=None,
     apply=False,
     observation_trace=None,
@@ -277,7 +294,7 @@ def run(
             database = database.resolve(strict=True)
             if not database.is_file() or any(
                 database.samefile(path)
-                for path in (archive, foundation, sr_legacy)
+                for path in (archive, foundation, sr_legacy, sr_ascii)
                 if path is not None
             ):
                 raise ValueError(
@@ -307,15 +324,22 @@ def run(
                     ]
                 }
             rows = scan_science(
-                connection, foundation, sr_legacy, details=observation_trace is not None
+                connection,
+                foundation,
+                sr_legacy,
+                details=observation_trace is not None,
+                sr_ascii=sr_ascii,
             )
-            return process_catalogue(
+            report = process_catalogue(
                 rows,
                 identities,
                 writer=writer,
                 reader=reader if apply else None,
                 observation_trace=observation_trace,
             )
+            if sr_ascii is not None:
+                report["sr_ascii_sha256"] = ASCII_SHA256
+            return report
     finally:
         if writer is not None:
             writer.dispose()
@@ -330,6 +354,11 @@ def main():
     parser.add_argument("--foodos-zip", dest="archive", type=Path, required=True)
     parser.add_argument("--foundation", type=Path)
     parser.add_argument("--sr-legacy", type=Path)
+    parser.add_argument(
+        "--sr-ascii",
+        type=Path,
+        help="Закреплённый оригинальный архив SR Legacy ASCII для восстановления класса происхождения.",
+    )
     parser.add_argument(
         "--database",
         type=Path,

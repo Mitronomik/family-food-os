@@ -96,7 +96,7 @@ def _value(code, field, profile):
             "source_unit": field["unit"],
             "source_value": literal,
             "source_observation_id": field["source_row_id"],
-            "source_derivation_id": field["derivation_id"],
+            "source_derivation_id": field["derivation_id"] or None,
             "source_locator": field["source_locator"],
             "uncertainty": None,
         },
