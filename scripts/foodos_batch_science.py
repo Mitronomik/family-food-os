@@ -14,6 +14,7 @@ from app.domain.nutrient_method_adapters import REGISTRY_V2, binding_for_code
 from app.domain.nutrition_methodology import ObservationMethod
 from app.seed.food_ingredients import load_seed_entries
 
+from scripts.foodos_batch_egg_portions import vendor_egg_form
 from scripts.foodos_batch_science_sources import (
     GroupCursor,
     PrimaryRelease,
@@ -524,6 +525,13 @@ def _classify(
     base["mass_state"], base["mass_evidence"] = measured_state(
         mass_card or card, food, portions, release.samples.get(fdc, [])
     )
+    if (
+        base["mass_state"] is None
+        and mass_card
+        and mass_card.get("measured_egg_labels")
+        and (witness := getattr(release, "egg_portions", {}).get(fdc))
+    ):
+        base["mass_state"], base["mass_evidence"] = "INPUT", witness
     raw, vendor = defaultdict(list), defaultdict(list)
     for row in source_rows:
         raw[row["nutrient_id"]].append(row)
@@ -740,6 +748,18 @@ def scan_science(
                 }
                 yield _account(base, vendor, (), {}, details)
                 continue
+            mass_card = mass_cards.get(fdc)
+            if direct_names is not None and str(fdc) in getattr(
+                release, "egg_portions", {}
+            ):
+                facets = tuple(
+                    connection.execute(
+                        "SELECT axis, code FROM v7_item_facet WHERE item_id = ?",
+                        (card["item_id"],),
+                    )
+                )
+                if vendor_egg_form(card, direct_names(fdc), facets):
+                    mass_card = {**card, "measured_egg_labels": True}
             scientific = _project(
                 card,
                 release,
@@ -748,7 +768,7 @@ def scan_science(
                 vendor,
                 unresolved_issues[fdc],
                 details=details,
-                mass_card=mass_cards.get(fdc),
+                mass_card=mass_card,
             )
             ndb = scientific["ndb"]
             primary_refs = primary_cohorts.get(ndb, set())
