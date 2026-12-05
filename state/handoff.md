@@ -1,6 +1,8 @@
 # 2026-12-05 — Категории FoodOS и методы USDA (#320)
 
-Исходный допуск #362 принят. Следующий шаг — независимые ревью docs-only контракта потребления и CI; после его merge доступен отдельный runtime-срез. [Контракт потребления ожидаемого выхода](../docs/family-food/recipe-expected-hot-yield-contract.md) · [Контракт USDA Release 2](../docs/family-food/foodos-usda-cooking-yields-release-2.md)
+Для воспроизведения сухих INPUT использовать две отдельные копии после публикации #361 с ASCII. Сверить четыре свежих профиля, 43 квитанции replay и диагностическое расхождение энергии в карте табуле. [Результаты по сухим продуктам](../docs/family-food/foodos-batch-catalogue-results-2026-12-04.md#сухие-крупы-и-бобовые-как-измеренный-вход-рецепта)
+
+Исходный допуск #362 принят. Следующий шаг — независимые ревью docs-only контракта потребления и CI; после его merge доступен отдельный runtime-срез. [Контракт потребления ожидаемого выхода](../docs/family-food/recipe-expected-hot-yield-contract.md) · [Контракт USDA Release 2](../docs/family-food/foodos-usda-cooking-yields-release-2.md) · [Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7438840545)
 
 База реализации 005794ec (#359). Использовать утверждённые в #358 таблицы категорий и методологии вместе с полномочиями #356. Пробная ветка узкого правила варёных овощей сохранена без публикации. [Границы и приёмка](../docs/family-food/foodos-category-methods-2026-12-05.md)
 

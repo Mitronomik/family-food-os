@@ -4,7 +4,7 @@ import csv
 import hashlib
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from decimal import Decimal
 from pathlib import Path
@@ -12,6 +12,7 @@ from sqlite3 import Connection
 
 from app.domain.nutrient_method_adapters import REGISTRY_V2, binding_for_code
 from app.domain.nutrition_methodology import ObservationMethod
+from app.seed.food_ingredients import load_seed_entries
 
 from scripts.foodos_batch_science_sources import (
     GroupCursor,
@@ -461,16 +462,26 @@ def _affected_components(note):
 
 
 def _project(
-    card, release, policy, source_rows, vendor_rows, issue_ids=(), *, details=False
+    card,
+    release,
+    policy,
+    source_rows,
+    vendor_rows,
+    issue_ids=(),
+    *,
+    details=False,
+    mass_card=None,
 ):
     reasons = {}
     base = _classify(
-        card, release, policy, source_rows, vendor_rows, issue_ids, reasons
+        card, release, policy, source_rows, vendor_rows, issue_ids, reasons, mass_card
     )
     return _account(base, vendor_rows, source_rows, reasons, details)
 
 
-def _classify(card, release, policy, source_rows, vendor_rows, issue_ids, reasons):
+def _classify(
+    card, release, policy, source_rows, vendor_rows, issue_ids, reasons, mass_card=None
+):
     fdc = str(card["fdc_id"])
     food = release.foods.get(fdc) or {}
     subtype = release.subtypes.get(fdc) or {}
@@ -511,7 +522,7 @@ def _classify(card, release, policy, source_rows, vendor_rows, issue_ids, reason
     if card["composition_basis"] != "reported_edible_food" or affected is None:
         return _hold_card(base, "EDIBLE_BASIS_OR_SOURCE_NOTE_UNRESOLVED")
     base["mass_state"], base["mass_evidence"] = measured_state(
-        card, food, portions, release.samples.get(fdc, [])
+        mass_card or card, food, portions, release.samples.get(fdc, [])
     )
     raw, vendor = defaultdict(list), defaultdict(list)
     for row in source_rows:
@@ -620,6 +631,47 @@ def _staged_rows(connection, details=False):
         yield row
 
 
+def _dry_seed_mass_cards(connection, cards, seed_profiles, direct_names):
+    result = {}
+    # This evidence is available only to previously identified Foundation foods.
+    # Include every vendor facet so an additional treatment cannot be filtered out.
+    for seed in load_seed_entries():
+        source = seed.nutrition
+        if (
+            seed.category_code not in {"grains", "legumes"}
+            or seed.default_unit != "g"
+            or source.source_name != "USDA_FDC"
+            or source.source_data_type != "Foundation"
+            or seed.canonical_name.casefold().split()[-1]
+            not in {"сухая", "сухие", "сухой", "сухое"}
+        ):
+            continue
+        card = cards.get(int(source.source_id))
+        pin = seed_profiles.get(source.source_id)
+        if (
+            not card
+            or card.get("data_type") != "foundation_food"
+            or not pin
+            or pin["source_description"] != card["description_en"]
+            or pin["source_data_type"] != "Foundation"
+            or direct_names(card["fdc_id"]) != {card["name_ru"]}
+        ):
+            continue
+        facets = tuple(
+            tuple(row)
+            for row in connection.execute(
+                "SELECT axis, code, evidence_en FROM v7_item_facet WHERE item_id = ? ORDER BY axis, code",
+                (card["item_id"],),
+            )
+        )
+        result[card["fdc_id"]] = {
+            **card,
+            "dry_seed_category": seed.category_code,
+            "dry_seed_facets": facets,
+        }
+    return result
+
+
 def scan_science(
     connection: Connection,
     foundation: Path,
@@ -627,6 +679,7 @@ def scan_science(
     *,
     details: bool = False,
     sr_ascii: Path | None = None,
+    direct_names: Callable[[int], set[str]] | None = None,
 ) -> Iterator[dict]:
     """Project release-scoped nutrition from the caller's verified FoodOS snapshot, without writing."""
     cards = {r["fdc_id"]: r for r in food_records(connection) if r["kind"] == "food"}
@@ -636,6 +689,11 @@ def scan_science(
     ):
         unresolved_issues[fdc].add(row_id)
     policy = _Policy()
+    mass_cards = (
+        _dry_seed_mass_cards(connection, cards, policy.seed, direct_names)
+        if direct_names is not None
+        else {}
+    )
     with ExitStack() as stack:
         releases = {
             key: PrimaryRelease(
@@ -690,6 +748,7 @@ def scan_science(
                 vendor,
                 unresolved_issues[fdc],
                 details=details,
+                mass_card=mass_cards.get(fdc),
             )
             ndb = scientific["ndb"]
             primary_refs = primary_cohorts.get(ndb, set())

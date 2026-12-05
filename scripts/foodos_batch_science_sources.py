@@ -559,10 +559,87 @@ def _fresh_raw_sample_evidence(card, food, terms, samples):
     )
 
 
+def _dry_input_evidence(card, food, samples):
+    group = {"grains": "20", "legumes": "16"}.get(card.get("dry_seed_category"))
+    if not group or group != food.get("food_category_id") or not samples:
+        return None
+    description = food["description"]
+    head, *terms = description.casefold().split(", ")
+    if (
+        terms not in (["dry"], ["dry", "raw"])
+        or _GROSS.search(description.casefold())
+        or _FORM_IN_NAME.search(head)
+    ):
+        return None
+    raw = terms == ["dry", "raw"]
+    family = card.get("source_family_ru") or ""
+    suffix = r"сух(?:ая|ие|ой|ое)"
+    if raw:
+        suffix += r", (?:без приготовления|сыр(?:ая|ые|ой|ое))"
+    facets = [("form", "dry", "dry")]
+    if raw:
+        facets.append(("thermal", "raw", "raw"))
+    if (
+        food.get("data_type") != "foundation_food"
+        or card.get("data_type") != "foundation_food"
+        or card.get("description_en") != description
+        or card.get("composition_basis") != "reported_edible_food"
+        or card.get("state_code") != ("raw" if raw else "dry")
+        or card.get("family_status") not in {"source_family", "catalog_family"}
+        or card.get("family_method") != "source_head"
+        or card.get("label_status") != "curated_full"
+        or card.get("unresolved_terms_en") != ""
+        or (card.get("family_evidence_en") or "").casefold() != head
+        or not re.fullmatch(r"[a-z]+(?: [a-z]+)*", head)
+        or re.search(
+            r"\b(?:flour|meal|powder|milled|ground|puffed|flaked|soaked|salted|cooked|mix|blend)\b",
+            head,
+        )
+        or not family
+        or not re.fullmatch(
+            re.escape(family) + r",? " + suffix,
+            card.get("name_ru") or "",
+            re.IGNORECASE,
+        )
+        or card.get("dry_seed_facets") != tuple(facets)
+    ):
+        return None
+    sample_ids = set()
+    exact = False
+    for sample in samples:
+        sample_id = sample["fdc_id"]
+        parts = sample["description"].casefold().split(", ")
+        # A brown pulse subsample can corroborate the dry state of its parent
+        # only alongside an exact unqualified sample. Preserve all linked IDs.
+        same = parts == [head, *terms]
+        if (
+            sample.get("data_type") != "sample_food"
+            or sample.get("food_category_id") != group
+            or sample.get("qualified_input") is not False
+            or sample.get("incomplete_input_set")
+            or not _ID.fullmatch(sample_id)
+            or sample_id == food["fdc_id"]
+            or sample_id in sample_ids
+            or not (same or (group == "16" and parts == [head, "brown", *terms]))
+        ):
+            return None
+        sample_ids.add(sample_id)
+        exact |= same
+    if not exact:
+        return None
+    return (
+        f"USDA-EDIBLE-MASS-v3: food.csv/{food['fdc_id']}; "
+        f"input_food.csv/{food['fdc_id']}->sample_food/{','.join(sorted(sample_ids, key=int))} "
+        "(same dry input form; all linked samples checked)"
+    )
+
+
 def measured_state(card, food, portions, samples):
     """The source descriptor identifies the sample. Independent weights or sample links establish its basis."""
     state = _primary_mass_state(card, food, samples)
     if not state:
+        if evidence := _dry_input_evidence(card, food, samples):
+            return "INPUT", evidence
         return None, None
     name = food["description"].strip().casefold()
     fdc = food["fdc_id"]
