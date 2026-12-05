@@ -482,3 +482,102 @@ def test_study_id_must_be_a_normalized_primary_reference(
         pinned_file(tmp_path, "assignment.fixture", assignment),
     )
     assert run()["application_holds"] == {"STUDY_PROTOCOL_LINK_UNPROVEN": 1}
+
+
+@pytest.mark.parametrize(
+    ("page", "valid"), [(0, False), (1, True), (30, True), (31, False), (10000, False)]
+)
+def test_pdf_page_is_a_physical_locator(case, tmp_path, monkeypatch, page, valid):
+    run, *_ = case
+    (study,) = json.loads((tmp_path / "study.fixture").read_text())
+    study["methodology_page"] = page
+    monkeypatch.setattr(
+        applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
+    )
+    report = run()
+    assert report["published_transformations"] == int(valid)
+    if not valid:
+        assert report["application_holds"] == {"STUDY_PROTOCOL_LINK_UNPROVEN": 1}
+
+
+def test_invalid_study_page_is_local_to_its_primary_row(case, tmp_path, monkeypatch):
+    run, assignment, *_ = case
+    (first,) = json.loads((tmp_path / "study.fixture").read_text())
+    route, links, source = synthetic_route()
+    hot = source[1]
+    new_hot = {
+        **hot,
+        "ndb": "01235",
+        "card": {
+            **hot["card"],
+            "fdc_id": 103,
+            "ndb_code": "01235",
+            "item_id": "TEST-103",
+        },
+    }
+    science = [{**entry, "edition": "2026-10-29"} for entry in [*source, new_hot]]
+    second_route = {
+        **route,
+        "route_id": "NEXT",
+        "record_id": "second-test-row",
+        "output_fdc_id": 103,
+    }
+    records = [
+        route,
+        *links,
+        second_route,
+        {**links[0], "route_id": "NEXT"},
+        {**links[1], "route_id": "NEXT", "item_id": "TEST-103"},
+    ]
+    monkeypatch.setattr(publisher, "catalog_records", lambda _: records)
+    monkeypatch.setattr(publisher, "scan_science", lambda *_, **kw: iter(science))
+    valid_study = {
+        **first,
+        "csv_row": 3,
+        "study_id": "fixture-independent-study",
+        "primary": {**first["primary"], "ndb": "01235", "csv_row": 3, "xlsx_row": 9},
+    }
+    valid_assignment = {
+        **assignment,
+        "csv_row": 3,
+        "study_id": "fixture-independent-study",
+        "application_reference": "fixture-separate-application",
+        "route_id": "NEXT",
+        "hot_fdc_id": 103,
+    }
+    bad_study = {**first, "methodology_page": 10000}
+    monkeypatch.setattr(
+        applications,
+        "STUDY_EXTRACT",
+        pinned_file(tmp_path, "study.fixture", [bad_study, valid_study]),
+    )
+    monkeypatch.setattr(
+        applications,
+        "ASSIGNMENT_EXTRACT",
+        pinned_file(tmp_path, "assignment.fixture", [assignment, valid_assignment]),
+    )
+    report = run()
+    assert report["application_holds"] == {"STUDY_PROTOCOL_LINK_UNPROVEN": 1}
+    assert report["publication_outcomes"] == {"CREATED": 1}
+    assert run()["publication_outcomes"] == {"REPLAY": 1}
+
+
+@pytest.mark.parametrize("locator", ["csv_row", "xlsx_row", "unknown_pdf_digest"])
+def test_other_locators_follow_the_verified_source(
+    case, tmp_path, monkeypatch, locator
+):
+    run, *_ = case
+    if locator == "unknown_pdf_digest":
+        monkeypatch.delitem(
+            applications.PDF_PAGE_COUNTS, yields.FILES[yields.METHODOLOGY][1]
+        )
+    else:
+        (study,) = json.loads((tmp_path / "study.fixture").read_text())
+        study["primary"][locator] = 10000
+        monkeypatch.setattr(
+            applications, "STUDY_EXTRACT", pinned_file(tmp_path, "study.fixture", study)
+        )
+    report = run()
+    assert report["published_transformations"] == 0 and report["application_holds"] == {
+        "STUDY_PROTOCOL_LINK_UNPROVEN": 1
+    }

@@ -25,7 +25,7 @@ SOURCE = (
 )
 TABLE = "USDA_CookingYields_MeatPoultry02_0.csv"
 DICTIONARY = "USDA_CookingYields_MeatPoultry02_DD.csv"
-METHODOLOGY = "USDA_CookingYields_MeatPoultry02.pdf"
+METHODOLOGY = applications.METHODOLOGY
 WORKBOOK = "USDA_CookingYields_MeatPoultry02.xlsx"
 FILES = {
     TABLE: (
@@ -38,7 +38,7 @@ FILES = {
     ),
     METHODOLOGY: (
         100996,
-        "69492fdf8334e8fbcf4a9204e70d685cbca5cf32f6e99a6648976db833e53765",
+        applications.METHODOLOGY_SHA256,
     ),
     WORKBOOK: (
         35078,

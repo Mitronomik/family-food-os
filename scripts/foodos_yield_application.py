@@ -10,6 +10,12 @@ from app.domain.food_composition import decimal_value
 
 from scripts.import_foodos_v7 import FOODOS_V7
 
+METHODOLOGY = "USDA_CookingYields_MeatPoultry02.pdf"
+METHODOLOGY_SHA256 = "69492fdf8334e8fbcf4a9204e70d685cbca5cf32f6e99a6648976db833e53765"
+# Physical (one-based) PDF pages, independently checked on these exact bytes.
+PDF_PAGE_COUNTS = {METHODOLOGY_SHA256: 30}
+
+
 # A reviewed extract must be pinned in code with exact name, size and digest.
 # Neither the 2014 table nor the available recipe versions provide these links.
 STUDY_EXTRACT = None
@@ -133,12 +139,13 @@ def qualify(route, row, raw, cooked, evidence, primary_pins, reference):
         )
     }
     context = study.get("conditions")
+    last_page = PDF_PAGE_COUNTS.get(primary_pins.get(METHODOLOGY), 0)
     if (
         study.get("primary") != primary
         or study.get("source_sha256") != primary_pins
         or not _text(study.get("study_id"))
         or type(study.get("methodology_page")) is not int
-        or study["methodology_page"] < 1
+        or not 1 <= study["methodology_page"] <= last_page
         or not isinstance(context, dict)
         or set(context) != _PROTOCOL_FIELDS
         or any(not _text(v) for v in context.values())

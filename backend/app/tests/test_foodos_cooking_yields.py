@@ -13,6 +13,33 @@ from scripts import foodos_cooking_yields as yields
 from scripts.publish_foodos_catalogue import run
 
 
+def _fixture_pdf(page_count):
+    # A small, valid page tree exercises the same one-based physical locator.
+    kids = " ".join(f"{n} 0 R" for n in range(3, 3 + page_count))
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Count {page_count} /Kids [{kids}] >>",
+    ]
+    objects.extend(
+        ["<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>"]
+        * page_count
+    )
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(data))
+        data.extend(f"{number} 0 obj\n{body}\nendobj\n".encode())
+    xref = len(data)
+    count = len(objects) + 1
+    data.extend(f"xref\n0 {count}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        data.extend(f"{offset:010d} 00000 n \n".encode())
+    data.extend(
+        f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    )
+    return bytes(data)
+
+
 def fixture_package(directory, monkeypatch, *, workbook_percent="72.50"):
     labels = [
         "Group",
@@ -50,14 +77,16 @@ def fixture_package(directory, monkeypatch, *, workbook_percent="72.50"):
         writer = csv.writer(f)
         writer.writerow(labels)
         writer.writerow(values)
-    (directory / yields.METHODOLOGY).write_bytes(b"synthetic methodology")
+        writer.writerow([values[0], "01235", *values[2:]])
+    (directory / yields.METHODOLOGY).write_bytes(_fixture_pdf(30))
     sheet = ET.Element(yields._NS + "worksheet")
-    row = ET.SubElement(sheet, yields._NS + "row", r="8")
-    values[4] = workbook_percent
-    for col, value in zip("ABCDEFGHIJKL", values, strict=True):
-        if value:
-            cell = ET.SubElement(row, yields._NS + "c", r=f"{col}8")
-            ET.SubElement(cell, yields._NS + "v").text = value
+    for number, ndb in enumerate(("01234", "01235"), 8):
+        row = ET.SubElement(sheet, yields._NS + "row", r=str(number))
+        values[1], values[4] = ndb, workbook_percent
+        for col, value in zip("ABCDEFGHIJKL", values, strict=True):
+            if value:
+                cell = ET.SubElement(row, yields._NS + "c", r=f"{col}{number}")
+                ET.SubElement(cell, yields._NS + "v").text = value
     with ZipFile(directory / yields.WORKBOOK, "w") as archive:
         archive.writestr("xl/sharedStrings.xml", "<sst/>")
         archive.writestr("xl/worksheets/sheet1.xml", ET.tostring(sheet))
@@ -66,6 +95,9 @@ def fixture_package(directory, monkeypatch, *, workbook_percent="72.50"):
         content = (directory / name).read_bytes()
         pins[name] = len(content), hashlib.sha256(content).hexdigest()
     monkeypatch.setattr(yields, "FILES", pins)
+    monkeypatch.setitem(
+        yields.applications.PDF_PAGE_COUNTS, pins[yields.METHODOLOGY][1], 30
+    )
 
 
 @pytest.mark.parametrize("name", list(yields.FILES))
