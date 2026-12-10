@@ -40,7 +40,7 @@ def _pinned_reference(name):
     return f"{file.relative_to(_ROOT)}@sha256:{hashlib.sha256(file.read_bytes()).hexdigest()}"
 
 
-def raw_science_bundle(fdc_id, ingredient_seed):
+def raw_science_bundle(fdc_id, ingredient_seed, *, item_id=None):
     """Sparse public FDC fixtures. The supplier search ID is synthetic and unused by science."""
     with (
         Path(__file__).parent / "fixtures/usda_foundation_raw_rows_2026_10_29.csv"
@@ -93,7 +93,7 @@ def raw_science_bundle(fdc_id, ingredient_seed):
     science = {
         "card": {
             "fdc_id": fdc_id,
-            "item_id": f"synthetic-fdc-{fdc_id}",
+            "item_id": item_id if item_id is not None else f"synthetic-fdc-{fdc_id}",
             "release_id": RELEASE_ID,
             "source_url": f"https://fdc.nal.usda.gov/food-details/{fdc_id}/nutrients",
             "composition_basis": "reported_edible_food",
@@ -114,6 +114,34 @@ def raw_science_bundle(fdc_id, ingredient_seed):
     return build_batch_bundle(science, _reuse(ingredient_seed), key)
 
 
+# Only the supplier identifiers are synthetic in the public fixture. These
+# independent, fixed commitments cover their full expected publication context.
+@pytest.fixture
+def public_supplier_pins(monkeypatch):
+    publications = {
+        2258586: "54cac61efd4950ea82a9d4174113ba86bd16e0103f9b045ff0054204bf160e65",
+        2258590: "6c73ad65c52afd8e4d2c41e7b39b2f9f529c4e0c199d5abb0d7fbac0f26473ad",
+        2346407: "fe500a380557f27567acf3b4afea709ccab2deeca6de9d707b8c14b53f256c62",
+        2346408: "0523a46e153c9d39ea8f6d46eb7ee768d45ff4b83b8d4893d1ace2362cb00163",
+    }
+    for fdc, digest in publications.items():
+        monkeypatch.setitem(PINS, fdc, replace(PINS[fdc], publication=digest))
+
+
+def test_real_supplier_authority_holds_synthetic_card_with_exact_science(case):
+    engine, seeds = case
+    receipt = publish_foodos_bundle(
+        engine, raw_science_bundle(2258586, seeds["CARROT"])
+    )
+    with (
+        SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope,
+        pytest.raises(RawScienceUnavailable),
+    ):
+        verified_raw_vector(
+            scope, receipt.composition_version_id, receipt.ingredient_id, 2258586
+        )
+
+
 @pytest.fixture
 def case(catalogue):  # noqa: F811
     engine = create_sqlite_engine(catalogue)
@@ -125,7 +153,9 @@ def case(catalogue):  # noqa: F811
 
 
 @pytest.mark.parametrize("fdc_id", sorted(PINS))
-def test_four_public_scientific_fixtures_pass_with_the_real_writer(case, fdc_id):
+def test_four_public_scientific_fixtures_pass_with_the_real_writer(
+    case, fdc_id, public_supplier_pins
+):
     engine, seeds = case
     bundle = raw_science_bundle(fdc_id, seeds[PINS[fdc_id].food_code])
     receipt = publish_foodos_bundle(engine, bundle)
@@ -168,7 +198,9 @@ def resealed_amount(bundle, nutrient_code, changed_amount: str):
     )
 
 
-def test_separate_publication_pin_rejects_resealed_scientific_value(case):
+def test_separate_publication_pin_rejects_resealed_scientific_value(
+    case, public_supplier_pins
+):
     engine, seeds = case
     bundle = raw_science_bundle(2258586, seeds["CARROT"])
     corrupt = resealed_amount(bundle, "CALCIUM", "30.49")
@@ -182,7 +214,9 @@ def test_separate_publication_pin_rejects_resealed_scientific_value(case):
             )
 
 
-def test_absent_code_still_requires_the_accepted_registry_definition(case):
+def test_absent_code_still_requires_the_accepted_registry_definition(
+    case, public_supplier_pins
+):
     engine, seeds = case
     receipt = publish_foodos_bundle(
         engine, raw_science_bundle(2258586, seeds["CARROT"])
@@ -209,7 +243,9 @@ def test_absent_code_still_requires_the_accepted_registry_definition(case):
             )
 
 
-def test_local_value_envelope_must_match_the_external_method_and_locator(case):
+def test_local_value_envelope_must_match_the_external_method_and_locator(
+    case, public_supplier_pins
+):
     engine, seeds = case
     bundle = raw_science_bundle(2258586, seeds["CARROT"])
     values = []

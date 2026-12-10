@@ -68,25 +68,25 @@ PINS = {
         food_code="CARROT",
         science="0745dd097be7f53fddef38454b9f9ceece05229ab4079b6fcf4221e17a5b47af",
         values="89018cfc73e1aed65f228c07d7884efba8ee0b805c59766c297b748f5478c8c7",
-        publication="c58f6c18e21f3fb52dc001cf29c8562ccef793f2750d56979f28d6a44000144d",
+        publication="47abbb9b4f7122e7c691ba68d58c4e885578e7cc61b4048b530570efbae4dd49",
     ),
     2258590: SciencePin(
         food_code="BELL_PEPPER_RED",
         science="5520651a0190175790d2d28d4a7383e1f4e5e2c0cf14bee907bf3d84104d68da",
         values="98c62ae57afd68f1ade5b83319793a4b3e2a36efd6bc94ea13e595c2e9de76dc",
-        publication="79cc6a0a904897ef0bda2d4f0529324f5f1e51dbe502562d00ad0579a033cbac",
+        publication="1a0e2b23140d923543677b42270b6ba338bf4d3757d1f2a6357027e5728a59e3",
     ),
     2346407: SciencePin(
         food_code="CABBAGE_GREEN",
         science="fc3da321831ebd5e6cfbb574d8ac3ae5e12a05f931a4eae869eb898c52de4a79",
         values="0cad0287dcbef8f9536fddb5d553b81a2906c66a92106bfc7163cbc9f244f58d",
-        publication="fa7529c16b2923cf906111d546832dfeb4826faf731df8f995b405a7039118d5",
+        publication="ffd0544ca55698597d67d5c18fda2933db1d7d0c8d8343925928fd42e63e0dc3",
     ),
     2346408: SciencePin(
         food_code="CABBAGE_RED",
         science="4c9214e0341565cfaec00fabd6c28936fbcd65d8bfc8b6a36a0f19ee6a0d9467",
         values="b25ef4d8438560d14856f90bb88055d492b9ee22521e15169082f9c1fcb5ecbd",
-        publication="037f1901fa0212d06d709de8e2cd91c21d51ec056f682e18574d7386aa209900",
+        publication="1cfd4010713c4904fc5104342eb379e08d61e98423cae034d084db06ca294323",
     ),
 }
 
@@ -162,20 +162,14 @@ def projection_digest(fdc_id, fields):
 
 
 def publication_digest(rows):
-    # The supplier's private search ID is not a scientific identifier. Hash the
-    # publisher policy, mass evidence, canonical identity, releases and source
-    # classification. All observations must belong to this same publication.
-    excluded = {*_FIELD_KEYS, "unit", "nutrient_code", "item_id"}
+    # Bind the supplier item to its FDC and release independently of the USDA
+    # science projection. Only the digest of that publication leaves this scope.
+    excluded = {*_FIELD_KEYS, "unit", "nutrient_code"}
     contexts = {
         canonical_json({k: v for k, v in row.items() if k not in excluded})
         for row in rows
     }
-    item_ids = {row["item_id"] for row in rows}
-    _require(
-        len(contexts) == 1
-        and len(item_ids) == 1
-        and all(isinstance(i, str) and i for i in item_ids)
-    )
+    _require(len(contexts) == 1)
     return hashlib.sha256(contexts.pop().encode()).hexdigest()
 
 

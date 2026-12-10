@@ -38,7 +38,11 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
 from app.seed.food_ingredients import load_seed_entries
 from app.services.recipe_raw_input_contributions import RawInputPin
 from app.tests.test_foodos_v7_publication import _dump
-from app.tests.test_recipe_raw_input_science import raw_science_bundle, resealed_amount
+from app.tests.test_recipe_raw_input_science import (
+    public_supplier_pins,  # noqa: F401
+    raw_science_bundle,
+    resealed_amount,
+)
 from sqlalchemy import event
 
 from scripts.audit_pr6_ru_food_data import seed_baseline
@@ -95,7 +99,7 @@ def published(tmp_path_factory):
 
 
 @pytest.fixture
-def case(published, tmp_path):
+def case(published, tmp_path, public_supplier_pins):  # noqa: F811
     base, pins = published
     config = DatabaseConfig(path=tmp_path / "copy.sqlite")
     shutil.copyfile(base.path, config.path)
@@ -215,6 +219,7 @@ def test_aliases_foreign_pins_and_duplicate_conflicts_are_local(case):
     assert _dump(config) == before
 
 
+@pytest.mark.usefixtures("public_supplier_pins")
 def test_changed_pepper_biotin_holds_unrelated_request_after_cold_reopen(tmp_path):
     config = DatabaseConfig(path=tmp_path / "resealed.sqlite")
     seed_baseline(config)
@@ -380,3 +385,42 @@ def test_concurrent_authority_change_uses_one_snapshot_then_holds_only_affected_
     )
     assert unaffected == before[1]
     assert _dump(config) == after_writer
+
+
+@pytest.mark.usefixtures("public_supplier_pins")
+def test_reused_supplier_card_holds_only_wrong_cabbage_after_reopen(tmp_path):
+    config = DatabaseConfig(path=tmp_path / "duplicate-supplier.sqlite")
+    seed_baseline(config)
+    engine = create_sqlite_engine(config)
+    try:
+        seeds = {s.canonical_code: s for s in load_seed_entries()}
+        writer = create_nutrition_publication_service(engine)
+        green = writer.publish(raw_science_bundle(2346407, seeds["CABBAGE_GREEN"]))
+        red = writer.publish(
+            raw_science_bundle(
+                2346408,
+                seeds["CABBAGE_RED"],
+                item_id="synthetic-fdc-2346407",
+            )
+        )
+        with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
+            pins = [
+                _recipe_pin(scope, COLESLAW, 7, green),
+                _recipe_pin(scope, COLESLAW, 8, red),
+            ]
+    finally:
+        engine.dispose()
+
+    before = _dump(config)
+    cold = create_sqlite_engine(config)
+    try:
+        good, bad = create_recipe_nutrition_v2_service(cold).raw_input_contributions(
+            pins,
+            nutrient_codes=("POTASSIUM",),
+        )
+        assert good.status == "CONFIRMED"
+        assert good.nutrients[0].amount == Decimal("352.271174869")
+        _reject(bad, "RAW_SCIENCE_UNAVAILABLE")
+    finally:
+        cold.dispose()
+    assert _dump(config) == before
