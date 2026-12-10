@@ -331,7 +331,9 @@ def _publish(engine, decision):
         if not decision.admitted:
             return held_receipt(decision, versions)
         if len(versions) == 1 and policy.EDITION_SHA256 not in policy.ACTIVE_EDITIONS:
-            raise ValueError("Действующее разрешение на это издание отсутствует.")
+            raise RecipeNutritionV2ConflictError(
+                "Действующее разрешение на это издание отсутствует."
+            )
         if len(versions) == 3 and not sealed_portion_successor_matches(
             uow, versions[1].id, versions[2].id
         ):

@@ -230,8 +230,16 @@ def test_concurrent_replay_later_head_and_revocation(database, subjects, monkeyp
         assert mr._publish(eng, subjects["6.9"]).status == "FRESH"
         monkeypatch.setattr(policy, "ACTIVE_EDITIONS", frozenset())
         before = _rows(database)
-        with pytest.raises(ValueError):
-            mr.publish_mr_prepared_minerals(database)
+        # A revoked fresh write is local. The unaffected historical v2 still replays.
+        batch = mr.publish_mr_prepared_minerals(database)
+        assert Counter(r.status for r in batch) == {
+            "CONFLICT": 5,
+            "HELD": 5,
+            "EXACT_REPLAY": 1,
+        }
+        (replayed,) = (r for r in batch if r.status == "EXACT_REPLAY")
+        assert replayed.recipe_code == subjects["6.9"].original.recipe_code
+        assert all(r.version_id is None for r in batch if r.status == "CONFLICT")
         with pytest.raises(RecipeNutritionV2UnavailableError):
             nut.prepared_canonical_nutrition(receipts[0].version_id)
         assert (
