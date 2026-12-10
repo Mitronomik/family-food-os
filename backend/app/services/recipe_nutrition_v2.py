@@ -46,6 +46,10 @@ from app.services.food_recipes import (
     TrustedRecipeSeed,
     trusted_recipe_seed_matches,
 )
+from app.services.mr_prepared_mineral_decisions import (
+    is_mineral_decision,
+    matches_mineral_decision,
+)
 from app.services.recipe_expected_hot_yield import (
     ExpectedHotYield,
     HotYieldPins,
@@ -139,6 +143,29 @@ class PreparedPublicationResult:
     disposition: PreparedPublicationDisposition
     authority: PreparedRecipeNutritionAuthority
     values: tuple[PreparedRecipeNutrientValue, ...]
+
+
+def _prepared_value_provenance(
+    recipe_code: str,
+    source: ReviewedPreparedRecipeNutritionSpec | PreparedRecipeNutritionAuthority,
+    source_id: str,
+) -> str:
+    """Canonical row provenance shared by publication and MR decision readback."""
+    return json.dumps(
+        {
+            "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
+            "recipe_code": recipe_code,
+            "source_name": source.source_name,
+            "source_id": source_id,
+            "source_version": source.source_version,
+            "source_locator": source.source_locator,
+            "source_document_sha256": source.source_document_sha256,
+            "review_reference": source.review_reference,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
 
 
 def _round(value: Decimal | None) -> Decimal | None:
@@ -453,20 +480,8 @@ class RecipeNutritionV2Service:
                 "Prepared and Composition authority cannot coexist."
             )
 
-        provenance = json.dumps(
-            {
-                "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
-                "recipe_code": spec.recipe_code,
-                "source_name": spec.source_name,
-                "source_id": spec.source_recipe_id,
-                "source_version": spec.source_version,
-                "source_locator": spec.source_locator,
-                "source_document_sha256": spec.source_document_sha256,
-                "review_reference": spec.review_reference,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
+        provenance = _prepared_value_provenance(
+            spec.recipe_code, spec, spec.source_recipe_id
         )
         values = tuple(
             PreparedRecipeNutrientValue(
@@ -489,6 +504,12 @@ class RecipeNutritionV2Service:
             )
         )
         existing = uow.prepared.get_authority(version.id)
+        if not matches_mineral_decision(
+            uow, detail, spec, amounts, historical=existing is not None
+        ):
+            raise RecipeNutritionV2ConflictError(
+                "Данные не соответствуют действующему решению по минеральному составу МР."
+            )
         existing_values = uow.prepared.list_values(version.id)
         if existing is not None:
             expected = PreparedRecipeNutritionAuthority(
@@ -516,6 +537,12 @@ class RecipeNutritionV2Service:
                 )
             return PreparedPublicationResult(
                 PreparedPublicationDisposition.EXACT_REPLAY, existing, existing_values
+            )
+        if is_mineral_decision(version, spec.review_reference, amounts) and (
+            not recipe.is_active or not uow.is_fresh_recipe_head(recipe.id, version.id)
+        ):
+            raise RecipeNutritionV2ConflictError(
+                "Расширенный профиль МР требует активной версии, только что созданной в этой же транзакции."
             )
         if existing_values:
             raise RecipeNutritionV2ConflictError(
@@ -628,10 +655,21 @@ class RecipeNutritionV2Service:
         with self._read_scope_factory() as scope:
             return self.prepared_canonical_nutrition_in_scope(scope, recipe_version_id)
 
+    def prepared_historical_canonical_nutrition(
+        self, recipe_version_id: UUID
+    ) -> CanonicalPreparedRecipeVersionNutrition:
+        """Read an immutable receipt when historical access is still permitted."""
+        with self._read_scope_factory() as scope:
+            return self.prepared_canonical_nutrition_in_scope(
+                scope, recipe_version_id, historical=True
+            )
+
     def prepared_canonical_nutrition_in_scope(
         self,
         scope: RecipeNutritionV2ReadScope,
         recipe_version_id: UUID,
+        *,
+        historical: bool = False,
     ) -> CanonicalPreparedRecipeVersionNutrition:
         detail = scope.versions.get_detail(recipe_version_id)
         if detail is None:
@@ -646,7 +684,7 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Prepared Recipe Nutrition authority отсутствует."
             )
-        return self._calculate_prepared(scope, detail, prepared)
+        return self._calculate_prepared(scope, detail, prepared, historical=historical)
 
     def prepared_consumption_projection_in_scope(
         self,
@@ -661,6 +699,8 @@ class RecipeNutritionV2Service:
         scope,
         detail,
         prepared: PreparedRecipeNutritionAuthority,
+        *,
+        historical: bool = False,
     ) -> CanonicalPreparedRecipeVersionNutrition:
         values = scope.prepared.list_values(detail.version.id)
         if len(values) != prepared.value_count:
@@ -688,6 +728,20 @@ class RecipeNutritionV2Service:
                 "Prepared RecipeVersion base_servings должен быть положительным."
             )
 
+        if not matches_mineral_decision(
+            scope, detail, prepared, by_code, historical=historical
+        ):
+            raise RecipeNutritionV2UnavailableError(
+                "Отсутствует применимое решение по минеральному составу МР."
+            )
+        if is_mineral_decision(detail.version, prepared.review_reference, by_code):
+            expected_provenance = _prepared_value_provenance(
+                detail.recipe.canonical_code, prepared, prepared.source_id
+            )
+            if any(value.provenance_json != expected_provenance for value in values):
+                raise RecipeNutritionV2UnavailableError(
+                    "MR prepared nutrient row provenance mismatch."
+                )
         required_total = tuple(
             CanonicalNutrientAmount(code, by_code.get(code)) for code in NUTRIENT_CODES
         )

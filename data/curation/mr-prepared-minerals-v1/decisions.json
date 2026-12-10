@@ -1,0 +1,330 @@
+{
+  "policy": "MR_PREPARED_MINERALS_V1",
+  "document_sha256": "973acb53eee7a04c76853dff80988a0f9b70e704495b715639cd8a34a747293e",
+  "section": "APPENDIX_5",
+  "unit": "mg",
+  "basis": "one declared prepared portion",
+  "method": "NOT_STATED",
+  "decision": "https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7441557387",
+  "cards": {
+    "4.1": {
+      "recipe_code": "HARD_BOILED_EGG",
+      "source_card_sha256": "804fb64a7bec1bbe17f1f79a510d672f89f8da3f808a5f0a68e796287c49ccd7",
+      "variant": "SINGLE_DECLARED_OUTPUT",
+      "output_g": "40",
+      "energy_kcal": "63",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "lexeme": "22"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "lexeme": "4,8"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "lexeme": "77,2"
+        },
+        "IRON": {
+          "column": "Fe",
+          "lexeme": "1,0"
+        }
+      },
+      "predecessor_seed_sha256": "4bc75d4593b6346320e20af4da605d334e53f956d366cc50df131a84d8218ae6",
+      "predecessor_value_sha256": "fce3dc19275edf48914f73e43593c5659e8a77ec862b275a11c72809ff359746",
+      "predecessor_review_reference": "data/curation/r1f-cooked-nutrition-authority-gate/evidence.json#source_receipts.hard_boiled_egg",
+      "predecessor_metadata_sha256": "9448680dda087eb66a377e51f38dcf8225c106482f19b7c228d29c43a96699a0"
+    },
+    "6.9": {
+      "recipe_code": "MR2019_6_9_VERMICELLI_HARD_CHEESE",
+      "source_card_sha256": "5386cfcbef7c64dbd4c09d5e6737def2cebd0e051bd313052adb1b4f04063b5c",
+      "variant": "12_PLUS",
+      "output_g": "120",
+      "energy_kcal": "193",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "unknown": "SOURCE_SERIES_CONFLICT"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "lexeme": "14,2"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "lexeme": "123,3"
+        },
+        "IRON": {
+          "column": "Fe",
+          "lexeme": "0,7"
+        }
+      },
+      "predecessor_seed_sha256": "9561a20d672dc1ec7a8669d25353bf06b118664cca1152e25bf008d83cdbdcaf",
+      "predecessor_value_sha256": "954a3246d405f65bc4a04ae15849ca0c6e92453451ccb085ac46a6f38e621150",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_6_9_VERMICELLI_HARD_CHEESE",
+      "predecessor_metadata_sha256": "69cb43c119e4f37bd4e03cd0fa64d0db5a734d6b584487b6d5bbe972732ae3cc"
+    },
+    "6.19": {
+      "recipe_code": "MR2019_6_19_BAKED_MACARONI_HARD_CHEESE",
+      "source_card_sha256": "d6b6acab547af575ac10e74812dd1eec119fc839fbfc5baef047a593a4126ec4",
+      "variant": "12_PLUS",
+      "output_g": "180",
+      "energy_kcal": "313",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "lexeme": "227,3"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "lexeme": "20,4"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unknown": "SOURCE_SERIES_CONFLICT"
+        },
+        "IRON": {
+          "column": "Fe",
+          "lexeme": "1,3"
+        }
+      },
+      "predecessor_seed_sha256": "23b898177e84375f9bfb31b1103fbc31e8c7c5950eac73dd5b052767413a930e",
+      "predecessor_value_sha256": "58b79bf7b69b8dfe23cff49e076fff4549d2ee76be4b921c4b0357db687a011c",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_6_19_BAKED_MACARONI_HARD_CHEESE",
+      "predecessor_metadata_sha256": "d56d431d1e6ff3e19d5f1908093cfb4f2102dac98799bd05d413d5bbbe72e498"
+    },
+    "1.2а": {
+      "recipe_code": "MR2019_1_2A_VEGETARIAN_CABBAGE_SOUP",
+      "source_card_sha256": "b209172357918043f9f92d485a8967a71d41dbcfaf69609ecb3781af983b45a9",
+      "variant": "12_PLUS",
+      "output_g": "350",
+      "energy_kcal": "112",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "lexeme": "106,1"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "lexeme": "38,3"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "lexeme": "70,3"
+        },
+        "IRON": {
+          "column": "Fe",
+          "lexeme": "1,2"
+        }
+      },
+      "predecessor_seed_sha256": "0395843c2a2209386be10a15063b70ec97944cbec3537eb4b8b526e59b17e4d5",
+      "predecessor_value_sha256": "aee1d4ce5b9c2b8891e3f813575f4ec93afe3e1b4d001fea7d159e8f1eed7ed3",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_1_2A_VEGETARIAN_CABBAGE_SOUP",
+      "predecessor_metadata_sha256": "bf26664f1f8bc3868396d18b8c0653670a7f94693f98a5c17481572eb21d0872"
+    },
+    "1.3": {
+      "recipe_code": "MR2019_1_3_LENINGRAD_RASSOLNIK_SOUR_CREAM",
+      "source_card_sha256": "7ec1683c88891f405ce57390c944ef3f8a79f90fc6c97787ddcf406f5a8b89b2",
+      "variant": "12_PLUS",
+      "output_g": "350",
+      "energy_kcal": "119",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unknown": "BRANCH_UNRESOLVED"
+        }
+      },
+      "predecessor_seed_sha256": "576a7ecc42819780077f1aecaeef08e2ffa31653ac33cc7e7f362b524b74f8ba",
+      "predecessor_value_sha256": "0dc478aaad9fcc72f96759e4dd152a0870a530d17b8c5de9cf48dd55a7dbc092",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_1_3_LENINGRAD_RASSOLNIK_SOUR_CREAM",
+      "predecessor_metadata_sha256": "0bf81e8fb2b702a7a73fe10a052e327191e913a3a36fc149d6e304a19e075f69"
+    },
+    "1.4": {
+      "recipe_code": "MR2019_1_4_OAT_VEGETABLE_SOUP_SOUR_CREAM",
+      "source_card_sha256": "40606e0739c6be7473058c50adff2ab7ba3da95ddc62d0547473a61b22da0e30",
+      "variant": "12_PLUS",
+      "output_g": "350",
+      "energy_kcal": "112",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unknown": "BRANCH_UNRESOLVED"
+        }
+      },
+      "predecessor_seed_sha256": "038eb966900f528c87fc34c61ef90d70279ace24c12b8deec8a7c5d9686e651f",
+      "predecessor_value_sha256": "0b548e394e2f50645a25118e2cf09f3b80b8a529a9309723bf4c24251947340b",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_1_4_OAT_VEGETABLE_SOUP_SOUR_CREAM",
+      "predecessor_metadata_sha256": "d5620fcf0f3db2600add76eb8105df1af46561340e816a1b921c9ad0fbbaaa8d"
+    },
+    "1.16": {
+      "recipe_code": "MR2019_1_16_POTATO_SPLIT_PEA_SOUP",
+      "source_card_sha256": "f4d70b7eb24de3fc10fd239ad6dcb2d7047c8e458541a0a1f8d6e15256ee8731",
+      "variant": "12_PLUS",
+      "output_g": "350",
+      "energy_kcal": "219",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unknown": "BRANCH_UNRESOLVED"
+        }
+      },
+      "predecessor_seed_sha256": "c03114f1b97fdcafc24c1497782d086b73ad5506e697a062db9f0018022c98e9",
+      "predecessor_value_sha256": "0bc47a628c070b4af371ecc2da6e413ffd877873ce328acc560a4728900990eb",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_1_16_POTATO_SPLIT_PEA_SOUP",
+      "predecessor_metadata_sha256": "4370619adfd495fe32e6f9c415444e054919a4075c754789b6275a1ea2c5961e"
+    },
+    "2.9": {
+      "recipe_code": "MR2019_2_9_STEAMED_BEEF_ROLL_OMELET",
+      "source_card_sha256": "2a60d9ff7c31b0d2c052635c0d4d938a8f03d02ac5d0c9aba01ed1d63116ee8c",
+      "variant": "12_PLUS",
+      "output_g": "105",
+      "energy_kcal": "222",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unknown": "BRANCH_UNRESOLVED"
+        }
+      },
+      "predecessor_seed_sha256": "5e869e4fc30cdb83bdaf0c6b0cf65787688be6ff045f54e4895e32bd1d07201c",
+      "predecessor_value_sha256": "f91c2e85861987a3a9d07c64a182d4044c929ca1a4f3dfc2ad0726826dd71592",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_2_9_STEAMED_BEEF_ROLL_OMELET",
+      "predecessor_metadata_sha256": "607b63a265e8ede9821e871241445f34140835a61d86e0e5a06617980d5832b8"
+    },
+    "2.11": {
+      "recipe_code": "MR2019_2_11_BEEF_VEGETABLE_RAGOUT",
+      "source_card_sha256": "89ef921166ece243277dc3f1106e340769f3a99a89195ff10028bd78f529a295",
+      "variant": "12_PLUS",
+      "output_g": "230",
+      "energy_kcal": "336",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unknown": "BRANCH_UNRESOLVED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unknown": "BRANCH_UNRESOLVED"
+        }
+      },
+      "predecessor_seed_sha256": "cd0b580f9b6be84b9ea0642e5aee7802a537eff391f37292779e0b9a0d595669",
+      "predecessor_value_sha256": "2f3e76b54ac976b136b9b8c7dd12a650cf56e922e4bb45d24ec53981a9621759",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_2_11_BEEF_VEGETABLE_RAGOUT",
+      "predecessor_metadata_sha256": "f48e4bd04a86d517f1c20f7fd8021b8a5ba04be723bbf8cb34a96828d9c91f8c"
+    },
+    "2.14": {
+      "recipe_code": "MR2019_2_14_BOILED_CHICKEN_CATEGORY_1",
+      "source_card_sha256": "6b5a0849d1ff302115045dd557096e4f52d17b14ebe67c90dd51603ac58fdcf6",
+      "variant": "12_PLUS",
+      "output_g": "110",
+      "energy_kcal": "267",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "lexeme": "32,6"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "lexeme": "31,2"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "lexeme": "260,4"
+        },
+        "IRON": {
+          "column": "Fe",
+          "lexeme": "2,6"
+        }
+      },
+      "predecessor_seed_sha256": "b36fb4ce716acb1da4d590a334abff972fe0e5c46d0aaeece6aa183f90b92bc4",
+      "predecessor_value_sha256": "867751b041579a0fa072474f882b1e7e5728eb60a428c63c4775dd21de01f486",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_2_14_BOILED_CHICKEN_CATEGORY_1",
+      "predecessor_metadata_sha256": "525ac5add48a84a25061dd3850a357d28b96275a53030e21d6c52af33f6aee9a"
+    },
+    "2.15": {
+      "recipe_code": "MR2019_2_15_STEAMED_CHICKEN_SOUFFLE",
+      "source_card_sha256": "2526913820833b13f7cdc5d9b480b1dd8cda27104aba98792dda040a2f3d543a",
+      "variant": "12_PLUS",
+      "output_g": "115",
+      "energy_kcal": "291",
+      "cells": {
+        "CALCIUM": {
+          "column": "Ca",
+          "lexeme": "70,7"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "lexeme": "49,8"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "lexeme": "378,9"
+        },
+        "IRON": {
+          "column": "Fe",
+          "lexeme": "2,7"
+        }
+      },
+      "predecessor_seed_sha256": "2e97dee10d6c39d79809d449dfdd599be941aa3b6697ac0dd621560b91c7b3dc",
+      "predecessor_value_sha256": "4d02416c4a088276505c0744ea741abc7043b287cf11889159c3f69c3ca9f6d0",
+      "predecessor_review_reference": "data/curation/r3d-final-dc3-batch-gate/frozen-batch.json#selected.MR2019_2_15_STEAMED_CHICKEN_SOUFFLE",
+      "predecessor_metadata_sha256": "ddc58dc4b13ccc5e1536e5d79ebc40b103801cd7fbb99ca402cdb12c64a8abc7"
+    }
+  }
+}
