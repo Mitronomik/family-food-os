@@ -20,24 +20,27 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyRecipeNutritionV2UnitOfWork,
     create_recipe_nutrition_v2_service,
 )
-from app.seed import r1f_prepared_output as r1f, r3d_final_dc3_batch as r3d
+from app.seed import r1f_prepared_output as r1f
+from app.seed import r3d_final_dc3_batch as r3d
+from app.services.food_recipes import (
+    FoodIngredientResolutionError,
+    trusted_recipe_seed_matches,
+)
 from app.services.mr_prepared_mineral_decisions import (
     decision_reference,
     seed_digest,
     source_manifest,
     source_metadata_digest,
 )
-from app.services.food_recipes import (
-    FoodIngredientResolutionError,
-    trusted_recipe_seed_matches,
-)
+from app.services.mr_prepared_portion_decisions import sealed_portion_successor_matches
 from app.services.recipe_nutrition_v2 import (
     PreparedPublicationDisposition,
     RecipeNutritionV2ConflictError,
+    RecipeNutritionV2UnavailableError,
     ReviewedPreparedRecipeNutritionSpec,
 )
 
-COLUMNS = dict(CALCIUM="Ca", MAGNESIUM="Mg", PHOSPHORUS="P", IRON="Fe")
+COLUMNS = {"CALCIUM": "Ca", "MAGNESIUM": "Mg", "PHOSPHORUS": "P", "IRON": "Fe"}
 HEADINGS = (
     "Выход, г",
     "Пищевые вещества, г",
@@ -166,13 +169,13 @@ def _decision(card, record, original):
     )
 
 
-def decisions():
+def _source_records():
     pack = source_manifest()
     if (
         pack["policy"] != policy.RULE
-        or pack["document_sha256"] not in policy.ACTIVE_EDITIONS
+        or pack["document_sha256"] != policy.EDITION_SHA256
     ):
-        raise ValueError("Действующее разрешение на это издание отсутствует.")
+        raise ValueError("Исходное издание или версия решения не совпадают.")
     frozen, _, bundle = r3d._load_contract()
     # Pin the egg receipt without requiring unrelated chicken OCR for this edition.
     egg = r3d._checked_json(
@@ -201,7 +204,119 @@ def decisions():
         for c in bundle["cards"]
         if c["source_section_code"] == "APPENDIX_5"
     }
-    return tuple(_decision(cards[k], pack["cards"][k], s) for k, s in initial.items())
+    return tuple((cards[k], pack["cards"][k], s) for k, s in initial.items())
+
+
+def decisions():
+    if policy.EDITION_SHA256 not in policy.ACTIVE_EDITIONS:
+        raise ValueError("Действующее разрешение на это издание отсутствует.")
+    return tuple(_decision(*record) for record in _source_records())
+
+
+def successor_spec(parent, version, rule, reference, admitted):
+    version_seed = replace(
+        parent.trusted_recipe_seed.version,
+        change_note=f"{rule} {reference}",
+    )
+    amounts = parent.expected_available_amounts + tuple(admitted)
+    available = dict(amounts)
+    return replace(
+        parent,
+        trusted_recipe_seed=replace(parent.trusted_recipe_seed, version=version_seed),
+        expected_available_amounts=amounts,
+        expected_unknown_codes=tuple(k for k in NUTRIENT_CODES if k not in available),
+        recipe_version_number=version,
+        require_recipe_inactive=False,
+        review_reference=reference,
+    )
+
+
+def mineral_spec(decision):
+    return successor_spec(
+        decision.original, 2, policy.RULE, decision.reference, decision.admitted
+    )
+
+
+def current_history(uow, original, allowed_histories):
+    reserve_recipe_catalogue_write(uow)
+    recipe = uow.recipes.get_by_code(original.recipe_code)
+    if recipe is None or not recipe.is_active:
+        raise RecipeNutritionV2ConflictError("Исходный активный рецепт отсутствует.")
+    versions = uow.versions.list_for_recipe(recipe.id)
+    if tuple(v.version_number for v in versions) not in allowed_histories:
+        raise RecipeNutritionV2ConflictError("Неожиданная голова рецепта.")
+    old = versions[0]
+    if old.created_from_version_id is not None or not trusted_recipe_seed_matches(
+        uow, uow.versions.get_detail(old.id), original.trusted_recipe_seed
+    ):
+        raise RecipeNutritionV2ConflictError("Исходная версия рецепта изменилась.")
+    return recipe, versions
+
+
+def require_exact_receipt(uow, nut, version_id, spec):
+    if uow.prepared.get_authority(version_id) is None:
+        raise RecipeNutritionV2ConflictError("Отсутствует исходный профиль питания.")
+    result = nut.publish_prepared_in_scope(uow, spec)
+    if (
+        result.disposition is not PreparedPublicationDisposition.EXACT_REPLAY
+        or result.authority.recipe_version_id != version_id
+    ):
+        raise RecipeNutritionV2ConflictError("Исходная квитанция не воспроизводится.")
+
+
+def write_successor(uow, cat, nut, recipe, versions, spec, admitted, held):
+    number = spec.recipe_version_number
+    fresh = len(versions) == number - 1
+    if fresh:
+        detail = cat.append_trusted_version_in_scope(
+            uow, recipe.id, spec.trusted_recipe_seed.version
+        )
+    else:
+        detail = uow.versions.get_detail(versions[number - 1].id)
+    if (
+        detail.version.version_number != number
+        or detail.version.created_from_version_id != versions[number - 2].id
+        or not trusted_recipe_seed_matches(uow, detail, spec.trusted_recipe_seed)
+        or (not fresh and uow.prepared.get_authority(detail.version.id) is None)
+    ):
+        raise RecipeNutritionV2ConflictError("Голова расходится с расширенной версией.")
+    result = nut.publish_prepared_in_scope(uow, spec)
+    expected = (
+        PreparedPublicationDisposition.FRESH
+        if fresh
+        else PreparedPublicationDisposition.EXACT_REPLAY
+    )
+    if (
+        result.authority.recipe_version_id != detail.version.id
+        or result.disposition is not expected
+    ):
+        raise RecipeNutritionV2ConflictError("Неожиданный результат публикации.")
+    projection = nut.prepared_canonical_nutrition_in_scope(
+        uow, detail.version.id, historical=not fresh
+    )
+    amounts = dict(spec.expected_available_amounts)
+    if any(projection.per_serving_amount(k) != amounts.get(k) for k in NUTRIENT_CODES):
+        raise RecipeNutritionV2ConflictError(
+            "Проекция перед фиксацией не совпала с исходными значениями."
+        )
+    uow.commit()
+    return Receipt(
+        spec.recipe_code,
+        expected.value,
+        detail.version.id,
+        tuple(admitted),
+        tuple(held),
+    )
+
+
+def held_receipt(decision, versions):
+    if len(versions) != 1:
+        raise RecipeNutritionV2ConflictError(
+            "У удержанной карты изменена голова рецепта."
+        )
+    return Receipt(
+        decision.original.recipe_code, "HELD", versions[0].id, (), decision.held
+    )
 
 
 def _publish(engine, decision):
@@ -209,116 +324,53 @@ def _publish(engine, decision):
     nut = create_recipe_nutrition_v2_service(engine)
     cat = create_food_recipe_catalogue_service(engine)
     with SqlAlchemyRecipeNutritionV2UnitOfWork(engine) as uow:
-        reserve_recipe_catalogue_write(uow)
-        recipe = uow.recipes.get_by_code(original.recipe_code)
-        if recipe is None or not recipe.is_active:
-            raise RecipeNutritionV2ConflictError(
-                "Исходный активный рецепт отсутствует."
-            )
-        versions = uow.versions.list_for_recipe(recipe.id)
-        if not versions or [v.version_number for v in versions] not in ([1], [1, 2]):
-            raise RecipeNutritionV2ConflictError("Неожиданная голова рецепта.")
-        old = versions[0]
-        if (
-            old.created_from_version_id is not None
-            or not trusted_recipe_seed_matches(
-                uow, uow.versions.get_detail(old.id), original.trusted_recipe_seed
-            )
-            or uow.prepared.get_authority(old.id) is None
-        ):
-            raise RecipeNutritionV2ConflictError(
-                "Исходная версия или её питание изменились."
-            )
-        old_authority = nut.publish_prepared_in_scope(
-            uow, replace(original, recipe_version_number=1)
+        recipe, versions = current_history(uow, original, ((1,), (1, 2), (1, 2, 3)))
+        require_exact_receipt(
+            uow, nut, versions[0].id, replace(original, recipe_version_number=1)
         )
-        if (
-            old_authority.disposition is not PreparedPublicationDisposition.EXACT_REPLAY
-            or old_authority.authority.recipe_version_id != old.id
-        ):
-            raise RecipeNutritionV2ConflictError(
-                "Исходная квитанция не воспроизводится."
-            )
         if not decision.admitted:
-            if len(versions) != 1:
-                raise RecipeNutritionV2ConflictError(
-                    "У удержанной карты изменена голова рецепта."
-                )
-            return Receipt(original.recipe_code, "HELD", old.id, (), decision.held)
-        version_seed = replace(
-            original.trusted_recipe_seed.version,
-            change_note=f"{policy.RULE} {decision.reference}",
-        )
-        seed = replace(original.trusted_recipe_seed, version=version_seed)
-        amounts = original.expected_available_amounts + decision.admitted
-        spec = replace(
-            original,
-            trusted_recipe_seed=seed,
-            expected_available_amounts=amounts,
-            expected_unknown_codes=tuple(
-                k for k in NUTRIENT_CODES if k not in dict(amounts)
-            ),
-            recipe_version_number=2,
-            require_recipe_inactive=False,
-            review_reference=decision.reference,
-        )
-        fresh = len(versions) == 1
-        if fresh:
-            detail = cat.append_trusted_version_in_scope(uow, recipe.id, version_seed)
-        else:
-            detail = uow.versions.get_detail(versions[1].id)
-        if (
-            detail.version.version_number != 2
-            or detail.version.created_from_version_id != old.id
-            or not trusted_recipe_seed_matches(uow, detail, seed)
-            or (not fresh and uow.prepared.get_authority(detail.version.id) is None)
+            return held_receipt(decision, versions)
+        if len(versions) == 1 and policy.EDITION_SHA256 not in policy.ACTIVE_EDITIONS:
+            raise RecipeNutritionV2ConflictError(
+                "Действующее разрешение на это издание отсутствует."
+            )
+        if len(versions) == 3 and not sealed_portion_successor_matches(
+            uow, versions[1].id, versions[2].id
         ):
             raise RecipeNutritionV2ConflictError(
-                "Голова расходится с расширенной версией."
+                "Более новая версия МР не подтверждена."
             )
-        result = nut.publish_prepared_in_scope(uow, spec)
-        expected = (
-            PreparedPublicationDisposition.FRESH
-            if fresh
-            else PreparedPublicationDisposition.EXACT_REPLAY
-        )
-        if (
-            result.authority.recipe_version_id != detail.version.id
-            or result.disposition is not expected
-        ):
-            raise RecipeNutritionV2ConflictError("Неожиданный результат публикации.")
-        projection = nut.prepared_canonical_nutrition_in_scope(uow, detail.version.id)
-        if any(
-            projection.per_serving_amount(k) != dict(amounts).get(k)
-            for k in NUTRIENT_CODES
-        ):
-            raise RecipeNutritionV2ConflictError(
-                "Проекция перед фиксацией не совпала с исходными значениями."
-            )
-        uow.commit()
-        return Receipt(
-            original.recipe_code,
-            expected.value,
-            detail.version.id,
-            tuple(k for k, v in decision.admitted),
+        return write_successor(
+            uow,
+            cat,
+            nut,
+            recipe,
+            versions,
+            mineral_spec(decision),
+            (k for k, _ in decision.admitted),
             decision.held,
         )
 
 
-def publish_mr_prepared_minerals(config: DatabaseConfig):
+def run_batch(config, source_records, publish):
     engine = create_sqlite_engine(config)
     try:
         results = []
-        for decision in decisions():
+        for card, record, original in source_records:
             try:
-                results.append(_publish(engine, decision))
+                try:
+                    decision = _decision(card, record, original)
+                except ValueError as exc:
+                    raise RecipeNutritionV2ConflictError(str(exc)) from exc
+                results.append(publish(engine, decision))
             except (
                 RecipeNutritionV2ConflictError,
+                RecipeNutritionV2UnavailableError,
                 FoodIngredientResolutionError,
             ) as exc:
                 results.append(
                     Receipt(
-                        decision.original.recipe_code,
+                        original.recipe_code,
                         "CONFLICT",
                         None,
                         (),
@@ -328,3 +380,7 @@ def publish_mr_prepared_minerals(config: DatabaseConfig):
         return tuple(results)
     finally:
         engine.dispose()
+
+
+def publish_mr_prepared_minerals(config: DatabaseConfig):
+    return run_batch(config, _source_records(), _publish)

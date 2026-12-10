@@ -1,6 +1,5 @@
 """Step 10-A composition-backed canonical RecipeVersion Nutrition."""
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -46,9 +45,9 @@ from app.services.food_recipes import (
     TrustedRecipeSeed,
     trusted_recipe_seed_matches,
 )
-from app.services.mr_prepared_mineral_decisions import (
-    is_mineral_decision,
-    matches_mineral_decision,
+from app.services.mr_prepared_portion_decisions import (
+    is_prepared_mr_decision,
+    matches_prepared_mr_decision,
 )
 from app.services.recipe_expected_hot_yield import (
     ExpectedHotYield,
@@ -61,6 +60,7 @@ from app.services.recipe_nutrition_v2_contracts import (
     RecipeNutritionV2PersistenceConflictError,
     RecipeNutritionV2ReadScope,
     RecipeNutritionV2UnitOfWork,
+    prepared_value_provenance,
 )
 
 ReadScopeFactory = Callable[[], RecipeNutritionV2ReadScope]
@@ -143,29 +143,6 @@ class PreparedPublicationResult:
     disposition: PreparedPublicationDisposition
     authority: PreparedRecipeNutritionAuthority
     values: tuple[PreparedRecipeNutrientValue, ...]
-
-
-def _prepared_value_provenance(
-    recipe_code: str,
-    source: ReviewedPreparedRecipeNutritionSpec | PreparedRecipeNutritionAuthority,
-    source_id: str,
-) -> str:
-    """Canonical row provenance shared by publication and MR decision readback."""
-    return json.dumps(
-        {
-            "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
-            "recipe_code": recipe_code,
-            "source_name": source.source_name,
-            "source_id": source_id,
-            "source_version": source.source_version,
-            "source_locator": source.source_locator,
-            "source_document_sha256": source.source_document_sha256,
-            "review_reference": source.review_reference,
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
 
 
 def _round(value: Decimal | None) -> Decimal | None:
@@ -480,7 +457,7 @@ class RecipeNutritionV2Service:
                 "Prepared and Composition authority cannot coexist."
             )
 
-        provenance = _prepared_value_provenance(
+        provenance = prepared_value_provenance(
             spec.recipe_code, spec, spec.source_recipe_id
         )
         values = tuple(
@@ -504,11 +481,11 @@ class RecipeNutritionV2Service:
             )
         )
         existing = uow.prepared.get_authority(version.id)
-        if not matches_mineral_decision(
+        if not matches_prepared_mr_decision(
             uow, detail, spec, amounts, historical=existing is not None
         ):
             raise RecipeNutritionV2ConflictError(
-                "Данные не соответствуют действующему решению по минеральному составу МР."
+                "Данные не соответствуют действующему решению по составу готовой порции МР."
             )
         existing_values = uow.prepared.list_values(version.id)
         if existing is not None:
@@ -538,7 +515,7 @@ class RecipeNutritionV2Service:
             return PreparedPublicationResult(
                 PreparedPublicationDisposition.EXACT_REPLAY, existing, existing_values
             )
-        if is_mineral_decision(version, spec.review_reference, amounts) and (
+        if is_prepared_mr_decision(version, spec, amounts) and (
             not recipe.is_active or not uow.is_fresh_recipe_head(recipe.id, version.id)
         ):
             raise RecipeNutritionV2ConflictError(
@@ -728,14 +705,14 @@ class RecipeNutritionV2Service:
                 "Prepared RecipeVersion base_servings должен быть положительным."
             )
 
-        if not matches_mineral_decision(
+        if not matches_prepared_mr_decision(
             scope, detail, prepared, by_code, historical=historical
         ):
             raise RecipeNutritionV2UnavailableError(
-                "Отсутствует применимое решение по минеральному составу МР."
+                "Отсутствует применимое решение по составу готовой порции МР."
             )
-        if is_mineral_decision(detail.version, prepared.review_reference, by_code):
-            expected_provenance = _prepared_value_provenance(
+        if is_prepared_mr_decision(detail.version, prepared, by_code):
+            expected_provenance = prepared_value_provenance(
                 detail.recipe.canonical_code, prepared, prepared.source_id
             )
             if any(value.provenance_json != expected_provenance for value in values):
