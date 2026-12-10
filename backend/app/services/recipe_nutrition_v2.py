@@ -67,6 +67,10 @@ from app.services.recipe_raw_input_contributions import (
     RawInputPin,
     calculate_raw_input_contributions,
 )
+from app.services.school2022_prepared_decisions import (
+    is_school_decision,
+    matches_school_successor,
+)
 
 ReadScopeFactory = Callable[[], RecipeNutritionV2ReadScope]
 WriteScopeFactory = Callable[[], RecipeNutritionV2UnitOfWork]
@@ -502,6 +506,13 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2ConflictError(
                 "Данные не соответствуют действующему решению по составу готовой порции МР."
             )
+        school_decision = is_school_decision(detail, spec, amounts)
+        if school_decision and not matches_school_successor(
+            uow, detail, spec, amounts, historical=existing is not None, publishing=True
+        ):
+            raise RecipeNutritionV2ConflictError(
+                "Нет действующего допуска School2022 для версии и набора значений."
+            )
         existing_values = uow.prepared.list_values(version.id)
         if existing is not None:
             expected = PreparedRecipeNutritionAuthority(
@@ -530,11 +541,11 @@ class RecipeNutritionV2Service:
             return PreparedPublicationResult(
                 PreparedPublicationDisposition.EXACT_REPLAY, existing, existing_values
             )
-        if is_prepared_mr_decision(version, spec, amounts) and (
+        if (school_decision or is_prepared_mr_decision(version, spec, amounts)) and (
             not recipe.is_active or not uow.is_fresh_recipe_head(recipe.id, version.id)
         ):
             raise RecipeNutritionV2ConflictError(
-                "Расширенный профиль МР требует активной версии, только что созданной в этой же транзакции."
+                "Расширенный профиль требует активной версии, только что созданной в этой же транзакции."
             )
         if existing_values:
             raise RecipeNutritionV2ConflictError(
@@ -726,13 +737,22 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Отсутствует применимое решение по составу готовой порции МР."
             )
-        if is_prepared_mr_decision(detail.version, prepared, by_code):
+        school_decision = is_school_decision(detail, prepared, by_code)
+        if school_decision and not matches_school_successor(
+            scope, detail, prepared, by_code, historical=historical
+        ):
+            raise RecipeNutritionV2UnavailableError(
+                "Отсутствует применимое решение по составу готовой порции School2022."
+            )
+        if school_decision or is_prepared_mr_decision(
+            detail.version, prepared, by_code
+        ):
             expected_provenance = prepared_value_provenance(
                 detail.recipe.canonical_code, prepared, prepared.source_id
             )
             if any(value.provenance_json != expected_provenance for value in values):
                 raise RecipeNutritionV2UnavailableError(
-                    "MR prepared nutrient row provenance mismatch."
+                    "Prepared nutrient row provenance mismatch."
                 )
         required_total = tuple(
             CanonicalNutrientAmount(code, by_code.get(code)) for code in NUTRIENT_CODES

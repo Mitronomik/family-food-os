@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from app.db.config import REPOSITORY_ROOT, DatabaseConfig
+from app.db.config import DatabaseConfig
 from app.domain.planner import PlannerConfig
 from app.domain.recipe_nutrition_v2 import RecipeNutritionAuthorityKind
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
@@ -22,6 +19,15 @@ from app.persistence.sqlalchemy_core.food_recipe_composition import (
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyRecipeNutritionV2UnitOfWork,
     create_recipe_nutrition_v2_service,
+)
+from app.seed import dc4_a3_correction_source
+from app.seed.dc4_a3_correction_source import (
+    ASCII_WORD_RE,
+    CORRECTION_CODES,
+    _assert_frozen_source_match,
+    _decimal,
+    _load_corrections,
+    _successor_seed,
 )
 from app.seed.r3a_school2022_main_batch import (
     _load_contract as _load_r3a_contract,
@@ -37,6 +43,7 @@ from app.seed.r3a_school2022_main_batch import (
     publish_r3a_school2022_main_batch,
 )
 from app.seed.r3d_final_dc3_batch import seed_r3d_final_dc3_batch
+from app.seed.school2022_legacy_replay import legacy_school_receipt_detail
 from app.services.food_recipes import RecipeCatalogueConflictError
 from app.services.planner import PlannerService
 from app.services.pr10_ff_typed_ids import FixtureTypedIdProvider
@@ -46,20 +53,10 @@ from app.services.recipe_nutrition_v2 import (
     RecipeNutritionV2UnavailableError,
 )
 
-PACKAGE = REPOSITORY_ROOT / "data/curation/dc4-a3-russian-step-corrections"
-CORRECTIONS_PATH = PACKAGE / "corrections.json"
-CORRECTIONS_GIT_BLOB_SHA = "ec1f8fca9ff8d3c4ac844f6eab0c3411ece54c68"
-ASCII_WORD_RE = re.compile(r"[A-Za-z]{2,}")
-
-CORRECTION_CODES = (
-    "SCHOOL2022_54_1R_COD_CUTLET",
-    "SCHOOL2022_54_2R_PINK_SALMON_CUTLET",
-    "SCHOOL2022_54_3R_POLLOCK_CUTLET",
-    "SCHOOL2022_54_10R_PINK_SALMON_TOMATO_VEGETABLES",
-    "SCHOOL2022_54_11R_POLLOCK_TOMATO_VEGETABLES",
-    "SCHOOL2022_54_8M_STEAMED_BEEF_MEATBALLS",
-    "SCHOOL2022_54_11M_BEEF_PILAF",
-)
+# Original PR10 source paths and seals are also consumed by the frozen fixture.
+PACKAGE = dc4_a3_correction_source.PACKAGE
+CORRECTIONS_PATH = dc4_a3_correction_source.CORRECTIONS_PATH
+CORRECTIONS_GIT_BLOB_SHA = dc4_a3_correction_source.CORRECTIONS_GIT_BLOB_SHA
 
 
 @dataclass(frozen=True)
@@ -80,100 +77,9 @@ class A3CorrectionResult:
     planner_version: str
 
 
-def _git_blob_sha(raw: bytes) -> str:
-    payload = b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
-    return hashlib.sha1(payload).hexdigest()
-
-
-def _decimal(value: Any, *, field: str) -> Decimal:
-    if not isinstance(value, str):
-        raise TypeError(f"{field} must be a Decimal string.")
-    parsed = Decimal(value)
-    if not parsed.is_finite() or parsed < 0 or format(parsed, "f") != value:
-        raise ValueError(f"{field} must be a canonical non-negative Decimal.")
-    return parsed
-
-
-def _load_corrections(path: Path = CORRECTIONS_PATH) -> dict[str, Any]:
-    raw = path.read_bytes()
-    if path == CORRECTIONS_PATH and _git_blob_sha(raw) != CORRECTIONS_GIT_BLOB_SHA:
-        raise ValueError("DC4-A3 correction artifact Git blob changed.")
-    payload = json.loads(raw.decode("utf-8"))
-    if (
-        payload.get("schema_version") != "DC4_A3_RUSSIAN_STEP_CORRECTION_V1"
-        or payload.get("issue") != 176
-        or payload.get("accepted_base") != "2a16521a69d48b6df6dcec944ef39fd270d0a95f"
-        or payload.get("source_name") != "ru-school2022"
-        or payload.get("source_document_sha256")
-        != "c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d"
-    ):
-        raise ValueError("DC4-A3 correction artifact identity changed.")
-
-    rows = payload.get("recipes")
-    if not isinstance(rows, list):
-        raise TypeError("DC4-A3 corrections must be a list.")
-    codes = tuple(row.get("canonical_code") for row in rows)
-    if codes != CORRECTION_CODES:
-        raise ValueError("DC4-A3 correction recipe set/order changed.")
-
-    for row in rows:
-        old_steps = row.get("old_steps")
-        new_steps = row.get("new_steps")
-        if (
-            not isinstance(old_steps, list)
-            or not old_steps
-            or not isinstance(new_steps, list)
-            or len(old_steps) != len(new_steps)
-            or old_steps == new_steps
-            or any(not isinstance(step, str) or not step.strip() for step in new_steps)
-            or any(ASCII_WORD_RE.search(step) for step in new_steps)
-        ):
-            raise ValueError(
-                f"DC4-A3 Russian correction is invalid: {row.get('canonical_code')}."
-            )
-        _decimal(row.get("output_mass_g"), field="output_mass_g")
-        _decimal(row.get("energy_kcal"), field="energy_kcal")
-    return payload
-
-
 def _r3a_payload() -> dict[str, Any]:
     _, _, _, _, specs, _, _ = _load_r3a_contract()
     return specs
-
-
-def _assert_frozen_source_match(
-    correction: dict[str, Any],
-    old_seed,
-    old_spec,
-    artifact: dict[str, Any],
-) -> None:
-    if (
-        old_seed.canonical_code != correction["canonical_code"]
-        or old_seed.version.source_name != artifact["source_name"]
-        or old_seed.version.source_recipe_id != correction["source_recipe_id"]
-        or old_seed.version.source_version != artifact["source_version"]
-        or old_seed.version.source_document_sha256 != artifact["source_document_sha256"]
-        or (old_seed.version.rights_basis or "") != artifact["rights_basis"]
-        or tuple(old_seed.version.steps) != tuple(correction["old_steps"])
-        or old_spec.output_mass_g
-        != _decimal(correction["output_mass_g"], field="output_mass_g")
-        or dict(old_spec.expected_available_amounts).get("ENERGY_KCAL")
-        != _decimal(correction["energy_kcal"], field="energy_kcal")
-    ):
-        raise RecipeCatalogueConflictError(
-            f"DC4-A3 frozen source contract drifted: {old_seed.canonical_code}."
-        )
-
-
-def _successor_seed(old_seed, correction: dict[str, Any], artifact: dict[str, Any]):
-    return replace(
-        old_seed,
-        version=replace(
-            old_seed.version,
-            change_note=artifact["change_note"],
-            steps=tuple(correction["new_steps"]),
-        ),
-    )
 
 
 def _require_current_authority(nutrition, version_id: UUID, expected_energy: Decimal):
@@ -212,12 +118,12 @@ def _publish_one(
             f"DC4-A3 predecessor is not exact replay: {old_seed.canonical_code}."
         )
 
-    historical = nutrition.publish_prepared(old_spec)
-    if historical.disposition is not PreparedPublicationDisposition.EXACT_REPLAY:
-        raise RecipeNutritionV2ConflictError(
-            f"DC4-A3 predecessor authority is not exact replay: "
-            f"{old_seed.canonical_code}."
-        )
+    with SqlAlchemyRecipeNutritionV2UnitOfWork(engine) as readback:
+        historical = nutrition.publish_prepared_in_scope(readback, old_spec)
+        if historical.disposition is not PreparedPublicationDisposition.EXACT_REPLAY:
+            raise RecipeNutritionV2ConflictError(
+                f"DC4-A3 predecessor authority is not exact replay: {old_seed.canonical_code}."
+            )
     predecessor_id = historical.authority.recipe_version_id
     predecessor = catalogue.get_version_detail(predecessor_id)
     recipe = catalogue.get_by_code(old_seed.canonical_code)
@@ -281,9 +187,9 @@ def _publish_one(
         successor_id = successor.version.id
         disposition = PreparedPublicationDisposition.FRESH.value
     else:
+        current = legacy_school_receipt_detail(engine, recipe, old_spec, nutrition)
         if (
-            len(later) != 1
-            or current.version.version_number != expected_number
+            current.version.version_number != expected_number
             or current.version.created_from_version_id != predecessor_id
         ):
             raise RecipeCatalogueConflictError(
@@ -311,7 +217,7 @@ def _publish_one(
         successor_id = current.version.id
         disposition = PreparedPublicationDisposition.EXACT_REPLAY.value
 
-    current = catalogue.get_latest_verified(recipe.id)
+    current = legacy_school_receipt_detail(engine, recipe, old_spec, nutrition)
     if current.version.id != successor_id:
         raise RecipeCatalogueConflictError(
             f"DC4-A3 successor did not remain current: {old_seed.canonical_code}."

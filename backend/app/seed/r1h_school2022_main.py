@@ -22,7 +22,6 @@ from app.persistence.sqlalchemy_core.food_recipe_composition import (
     create_food_recipe_catalogue_service,
 )
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
-    SqlAlchemyRecipeNutritionV2ReadScope,
     SqlAlchemyRecipeNutritionV2UnitOfWork,
     create_recipe_nutrition_v2_service,
 )
@@ -31,6 +30,10 @@ from app.seed.r1f_prepared_output import seed_r1f_prepared_output
 from app.seed.ru_nut_db_r1a import seed_ru_nut_db_r1a
 from app.seed.ru_nut_db_step4 import seed_ru_nut_db_step4
 from app.seed.ru_nut_db_step8_butter import seed_ru_nut_db_step8_butter
+from app.seed.school2022_legacy_replay import (
+    legacy_school_receipt_detail,
+    preflight_school_replay,
+)
 from app.services.food_ingredients import TrustedFoodIngredientIdentitySeed
 from app.services.food_recipes import (
     TrustedRecipeIngredientSeed,
@@ -288,26 +291,6 @@ def _recipe_seeds_and_specs(
     return seeds, reviewed
 
 
-def _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec) -> None:
-    disposition = catalogue.preflight_trusted_seed(seed)
-    if disposition is TrustedRecipeSeedDisposition.FRESH:
-        return
-    recipe = catalogue.get_by_code(seed.canonical_code)
-    detail = catalogue.get_latest_verified(recipe.id)
-    with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
-        authority = scope.prepared.get_authority(detail.version.id)
-        values = scope.prepared.list_values(detail.version.id)
-    if authority is None or not values:
-        raise RecipeNutritionV2ConflictError(
-            f"Partial persisted R1-H state for {seed.canonical_code}."
-        )
-    replay = nutrition.publish_prepared(spec)
-    if replay.disposition is not PreparedPublicationDisposition.EXACT_REPLAY:
-        raise RecipeNutritionV2ConflictError(
-            f"Expected exact R1-H prepared replay for {seed.canonical_code}."
-        )
-
-
 def seed_r1h_school2022_main(
     config: DatabaseConfig | None = None,
     *,
@@ -336,12 +319,8 @@ def seed_r1h_school2022_main(
         seeds, specs = _recipe_seeds_and_specs(specs_payload)
 
         for seed, spec in zip(seeds, specs, strict=True):
-            _assert_replay_not_partial(
-                engine,
-                catalogue,
-                nutrition,
-                seed,
-                spec,
+            preflight_school_replay(
+                engine, catalogue, nutrition, seed, spec, publisher="R1-H"
             )
 
         dispositions: list[tuple[str, str]] = []
@@ -380,7 +359,7 @@ def seed_r1h_school2022_main(
                 published = nutrition.publish_prepared(spec)
 
             recipe = catalogue.get_by_code(seed.canonical_code)
-            detail = catalogue.get_latest_verified(recipe.id)
+            detail = legacy_school_receipt_detail(engine, recipe, spec, nutrition)
             projection = nutrition.neutral_consumption_projection(detail.version.id)
             if (
                 not projection.exact_energy_ready
