@@ -42,7 +42,6 @@ from app.services.recipe_nutrition_v2 import (
     RecipeNutritionV2UnavailableError,
     ReviewedPreparedRecipeNutritionSpec,
 )
-from app.services.recipe_nutrition_v2_contracts import sealed_prepared_amounts
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -105,17 +104,7 @@ def _prepared_readback(
     nutrition = create_recipe_nutrition_v2_service(engine)
     try:
         canonical = nutrition.prepared_canonical_nutrition_in_scope(scope, version_id)
-    except DecimalException as exc:
-        raise ReadbackBlocked("PREPARED_AUTHORITY_INVALID") from exc
-    except RecipeNutritionV2UnavailableError as exc:
-        # A newer source policy can refuse a structurally valid but unexpected
-        # nutrient set before canonical projection. Keep the predecessor diagnosis.
-        sealed = sealed_prepared_amounts(scope, detail, authority)
-        if (
-            sealed is not None
-            and sealed.keys() != dict(spec.expected_available_amounts).keys()
-        ):
-            raise ReadbackBlocked("PREPARED_NUTRIENT_PARTITION_MISMATCH") from exc
+    except (DecimalException, RecipeNutritionV2UnavailableError) as exc:
         raise ReadbackBlocked("PREPARED_AUTHORITY_INVALID") from exc
     values = scope.prepared.list_values(version_id)
     # The publisher seals canonical JSON. Compare the stored text so duplicate

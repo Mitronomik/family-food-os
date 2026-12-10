@@ -534,16 +534,8 @@ def test_blocks_prepared_authority_loss_or_drift_without_repair(
     assert "prepared" not in report
 
 
-@pytest.mark.parametrize(
-    ("reseal", "reason"),
-    [
-        (True, "PREPARED_NUTRIENT_PARTITION_MISMATCH"),
-        (False, "PREPARED_AUTHORITY_INVALID"),
-    ],
-)
-def test_blocks_resealed_prepared_value_for_previously_unknown_nutrient(
-    snapshot, reseal, reason
-):
+@pytest.mark.parametrize("reseal", [True, False])
+def test_blocks_unapproved_value_even_with_recomputed_seal(snapshot, reseal):
     nutrient = "CALCIUM"
     baseline_report = audit(snapshot)
     assert baseline_report["status"] == "PREDECESSOR_MATCH"
@@ -577,7 +569,32 @@ def test_blocks_resealed_prepared_value_for_previously_unknown_nutrient(
                 (len(values), digest, energy["recipe_version_id"].hex),
             )
 
-    report = assert_blocked_unchanged(snapshot, reason)
+    # The source guard rejects the added nutrient before the exporter sees it.
+    report = assert_blocked_unchanged(snapshot, "PREPARED_AUTHORITY_INVALID")
+    assert "prepared" not in report
+
+
+def test_frozen_exporter_rejects_unmet_partition_on_valid_authority(
+    snapshot, monkeypatch
+):
+    original_spec = predecessor_reader._prepared_spec
+
+    def expect_calcium(payload, seed):
+        spec = original_spec(payload, seed)
+        assert "CALCIUM" in spec.expected_unknown_codes
+        return replace(
+            spec,
+            expected_available_amounts=(
+                *spec.expected_available_amounts,
+                ("CALCIUM", Decimal(0)),
+            ),
+            expected_unknown_codes=tuple(
+                code for code in spec.expected_unknown_codes if code != "CALCIUM"
+            ),
+        )
+
+    monkeypatch.setattr(predecessor_reader, "_prepared_spec", expect_calcium)
+    report = assert_blocked_unchanged(snapshot, "PREPARED_NUTRIENT_PARTITION_MISMATCH")
     assert "prepared" not in report
 
 
