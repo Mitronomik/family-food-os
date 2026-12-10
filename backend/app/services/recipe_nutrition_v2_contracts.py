@@ -8,6 +8,7 @@ from uuid import UUID
 from app.domain.food_composition import FoodCompositionVersion
 from app.domain.food_ingredients import FoodIngredient
 from app.domain.food_recipes import Recipe, RecipeVersionDetail
+from app.domain.nutrient_vector_backfill_v1 import value_set_digest
 from app.domain.recipe_nutrition_v2 import (
     PreparedRecipeNutrientValue,
     PreparedRecipeNutritionAuthority,
@@ -46,6 +47,34 @@ def prepared_value_provenance(
         sort_keys=True,
         separators=(",", ":"),
     )
+
+
+def sealed_prepared_amounts(scope, detail, authority):
+    """Read the unique, internally sealed, composition-free values for one version."""
+    if authority is None or authority.recipe_version_id != detail.version.id:
+        return None
+    if any(scope.bindings.get(row.id) is not None for row in detail.ingredients):
+        return None
+    values = scope.prepared.list_values(detail.version.id)
+    provenance = prepared_value_provenance(
+        detail.recipe.canonical_code, authority, authority.source_id
+    )
+    if len(values) != authority.value_count or any(
+        v.recipe_version_id != detail.version.id or v.provenance_json != provenance
+        for v in values
+    ):
+        return None
+    rows = tuple(
+        {
+            "nutrient_code": v.nutrient_code,
+            "amount": v.amount,
+            "provenance_json": v.provenance_json,
+        }
+        for v in values
+    )
+    if value_set_digest(rows) != authority.value_sha256:
+        return None
+    return {v.nutrient_code: v.amount for v in values}
 
 
 class RecipeNutritionV2RecipeReader(Protocol):

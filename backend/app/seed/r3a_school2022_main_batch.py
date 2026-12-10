@@ -26,6 +26,10 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     create_recipe_nutrition_v2_service,
 )
 from app.seed.r2f_cheese_sandwich import seed_r2f_cheese_sandwich
+from app.seed.school2022_legacy_replay import (
+    legacy_school_receipt_detail,
+    preflight_school_replay,
+)
 from app.services.food_ingredients import TrustedFoodIngredientIdentitySeed
 from app.services.food_recipes import (
     TrustedRecipeIngredientSeed,
@@ -501,26 +505,6 @@ def _recipe_seeds_and_specs(
     return seeds, reviewed
 
 
-def _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec) -> None:
-    del engine
-    disposition = catalogue.preflight_trusted_seed(seed)
-    if disposition is TrustedRecipeSeedDisposition.FRESH:
-        return
-    replay = nutrition.publish_prepared(spec)
-    if replay.disposition is not PreparedPublicationDisposition.EXACT_REPLAY:
-        raise RecipeNutritionV2ConflictError(
-            f"Expected exact R3-A prepared replay for {seed.canonical_code}."
-        )
-    recipe = catalogue.get_by_code(seed.canonical_code)
-    current = catalogue.get_latest_verified(recipe.id)
-    projection = nutrition.neutral_consumption_projection(current.version.id)
-    if not projection.exact_energy_ready or projection.per_base_serving.kcal is None:
-        raise RecipeNutritionV2ConflictError(
-            f"Current R3-A RecipeVersion lacks exact prepared energy: "
-            f"{seed.canonical_code}."
-        )
-
-
 def publish_r3a_school2022_main_batch(
     config: DatabaseConfig | None = None,
     *,
@@ -545,7 +529,9 @@ def publish_r3a_school2022_main_batch(
         seeds, specs = _recipe_seeds_and_specs(specs_payload)
 
         for seed, spec in zip(seeds, specs, strict=True):
-            _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec)
+            preflight_school_replay(
+                engine, catalogue, nutrition, seed, spec, publisher="R3-A"
+            )
 
         dispositions: list[tuple[str, str]] = []
         version_ids: list[tuple[str, UUID]] = []
@@ -583,7 +569,7 @@ def publish_r3a_school2022_main_batch(
                 published = nutrition.publish_prepared(spec)
 
             recipe = catalogue.get_by_code(seed.canonical_code)
-            detail = catalogue.get_latest_verified(recipe.id)
+            detail = legacy_school_receipt_detail(engine, recipe, spec, nutrition)
             projection = nutrition.neutral_consumption_projection(detail.version.id)
             if (
                 not projection.exact_energy_ready

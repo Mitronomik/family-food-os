@@ -23,7 +23,6 @@ from app.persistence.sqlalchemy_core.food_recipe_composition import (
     create_food_recipe_catalogue_service,
 )
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
-    SqlAlchemyRecipeNutritionV2ReadScope,
     SqlAlchemyRecipeNutritionV2UnitOfWork,
     create_recipe_nutrition_v2_service,
 )
@@ -35,6 +34,10 @@ from app.seed.r3b_school2022_breakfast_batch import (
     RECIPE_CODES as R3B_RECIPE_CODES,
 )
 from app.seed.r3b_school2022_breakfast_batch import seed_r3b_school2022_breakfast_batch
+from app.seed.school2022_legacy_replay import (
+    legacy_school_receipt_detail,
+    preflight_school_replay,
+)
 from app.services.food_ingredients import TrustedFoodIngredientIdentitySeed
 from app.services.food_recipes import (
     TrustedRecipeIngredientSeed,
@@ -538,26 +541,6 @@ def _ensure_prerequisites(
     )
 
 
-def _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec) -> None:
-    disposition = catalogue.preflight_trusted_seed(seed)
-    if disposition is TrustedRecipeSeedDisposition.FRESH:
-        return
-    recipe = catalogue.get_by_code(seed.canonical_code)
-    detail = catalogue.get_latest_verified(recipe.id)
-    with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
-        authority = scope.prepared.get_authority(detail.version.id)
-        values = scope.prepared.list_values(detail.version.id)
-    if authority is None or not values:
-        raise RecipeNutritionV2ConflictError(
-            f"Partial persisted R3-C state for {seed.canonical_code}."
-        )
-    replay = nutrition.publish_prepared(spec)
-    if replay.disposition is not PreparedPublicationDisposition.EXACT_REPLAY:
-        raise RecipeNutritionV2ConflictError(
-            f"Expected exact R3-C prepared replay for {seed.canonical_code}."
-        )
-
-
 def publish_r3c_school2022_main_batch(
     config: DatabaseConfig | None = None,
     *,
@@ -581,7 +564,9 @@ def publish_r3c_school2022_main_batch(
         seeds, specs = _recipe_seeds_and_specs(frozen)
 
         for seed, spec in zip(seeds, specs, strict=True):
-            _assert_replay_not_partial(engine, catalogue, nutrition, seed, spec)
+            preflight_school_replay(
+                engine, catalogue, nutrition, seed, spec, publisher="R3-C"
+            )
 
         dispositions: list[tuple[str, str]] = []
         version_ids: list[tuple[str, UUID]] = []
@@ -621,7 +606,7 @@ def publish_r3c_school2022_main_batch(
                 published = nutrition.publish_prepared(spec)
 
             recipe = catalogue.get_by_code(seed.canonical_code)
-            detail = catalogue.get_latest_verified(recipe.id)
+            detail = legacy_school_receipt_detail(engine, recipe, spec, nutrition)
             projection = nutrition.neutral_consumption_projection(detail.version.id)
             if (
                 not projection.exact_energy_ready

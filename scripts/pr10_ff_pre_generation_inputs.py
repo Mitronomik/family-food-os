@@ -156,26 +156,93 @@ COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS = {
 }
 
 
+# The School2022 historical receipt readers and their shared helpers were
+# verified together against both frozen proposals. Admit this exact combination
+# only; original and previously verified source trees retain their own paths.
+SCHOOL2022_LEGACY_READERS = {
+    "backend/app/services/recipe_nutrition_v2.py": (
+        "239f487b6d0af47a0b5ee79ea7e7c969069be267",
+        "9450a9037e0a6fee7bfa4e9db1d924b0961df51c",
+    ),
+    "backend/app/seed/dc4_a3_russian_step_corrections.py": (
+        "fc547a551e07973f607d316ff355e2d427d02ab5",
+        "0e2e2d08bfdd525db4716012a31c25bda93a03bc",
+    ),
+    "backend/app/seed/r1h_school2022_main.py": (
+        "ff39a337852df8c1177847b59d37d946a84192ae",
+        "def896499d8a54f6469f233b2bf0cbb17979b993",
+    ),
+    "backend/app/seed/r2_breakfast_capacity.py": (
+        "c766733739872b93506f246f82ac57cd772ca31c",
+        "f38675c2a12073213b8b3966b28a3574e1e2fa98",
+    ),
+    "backend/app/seed/r2b_fish_main_diversity.py": (
+        "aeb074df0b9586e1b68796dee7be558a0e23aa92",
+        "986d6c03522931dd27cc4b6c5b4fcbc05b508128",
+    ),
+    "backend/app/seed/r2c_breakfast_grain_diversity.py": (
+        "66e9b75aa1b752f1823180abcf09556abe91fb73",
+        "8f78f1be8172ddb6037989e17612b73a27af32ad",
+    ),
+    "backend/app/seed/r2e_cottage_casserole.py": (
+        "76a625635346bdacc9a13c109e2f7c1f9c695ed8",
+        "e91e2aba3cd4d1f4150d8f4e04d85451176360ca",
+    ),
+    "backend/app/seed/r3a_school2022_main_batch.py": (
+        "7622267aea8049f8e8a4f718b770fef9f45491dd",
+        "78a3c8fbc6c71579ac8114bfcdf2603a6a6724ae",
+    ),
+    "backend/app/seed/r3b_school2022_breakfast_batch.py": (
+        "7608179107bd81e9fd1b8e10d28cabfaba5357c6",
+        "0734f75423a6c733e50bb6ed8074c73b5840606a",
+    ),
+    "backend/app/seed/r3c_school2022_main_batch.py": (
+        "d84ad70e09c2d0e43dd56b2c13d9ae1f2f7f0de2",
+        "7944c02971917ddc282c666f065fd7a5d9e1f306",
+    ),
+}
+
+SCHOOL2022_LEGACY_DEPENDENCIES = {
+    "backend/app/seed/dc4_a3_correction_source.py": "dcedb31dea0c9a80b82109a7e43eeb869f23f6aa",
+    "backend/app/seed/school2022_legacy_replay.py": "4b1e8fedd788b9437c6fde2370fa9499994d0972",
+    "backend/app/services/mr_prepared_portion_decisions.py": "eaddddce2a257366af1b1a6898a70e3c954c6572",
+    "backend/app/services/recipe_nutrition_v2_contracts.py": "ce78c35b6ab562ca3182d98618880f12e11fcf29",
+    "backend/app/services/school2022_prepared_decisions.py": "8317ffaaee32fba4fd4479e8ed479f39cd32c406",
+    "backend/app/services/school2022_prepared_source.py": "fdf40b24ffc1fd82cd4b4d032006f61b2db7680c",
+}
+
+
+def _source_blob(root: Path, relative: str) -> str:
+    try:
+        raw = (root / relative).read_bytes()
+    except OSError as exc:
+        raise PreflightNoGo(f"missing pinned source: {relative}") from exc
+    return hashlib.sha1(
+        b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
+    ).hexdigest()
+
+
 def _assert_source_integrity() -> None:
-    """Verify every raw Git blob; allow only specifically pinned boundary additions."""
+    """Verify frozen sources and explicitly admitted compatible boundaries."""
     root = Path(__file__).resolve().parents[1]
-    for relative, expected_sha1 in PINNED_SOURCE_BLOBS.items():
-        source = root / relative
-        try:
-            raw = source.read_bytes()
-        except OSError as exc:
-            raise PreflightNoGo(f"missing pinned source: {relative}") from exc
-        actual = hashlib.sha1(
-            b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
-        ).hexdigest()
-        if (
-            actual != expected_sha1
-            and actual
-            not in COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS.get(
-                (relative, expected_sha1), frozenset()
-            )
+    actual = {path: _source_blob(root, path) for path in PINNED_SOURCE_BLOBS}
+    school_readers = all(
+        PINNED_SOURCE_BLOBS.get(path) == original and actual.get(path) == compatible
+        for path, (original, compatible) in SCHOOL2022_LEGACY_READERS.items()
+    )
+    for path, original in PINNED_SOURCE_BLOBS.items():
+        if school_readers and path in SCHOOL2022_LEGACY_READERS:
+            continue
+        if actual[path] != original and actual[
+            path
+        ] not in COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS.get(
+            (path, original), frozenset()
         ):
-            raise PreflightNoGo(f"source Git blob drift: {relative}")
+            raise PreflightNoGo(f"source Git blob drift: {path}")
+    if school_readers:
+        for path, expected in SCHOOL2022_LEGACY_DEPENDENCIES.items():
+            if _source_blob(root, path) != expected:
+                raise PreflightNoGo(f"source Git blob drift: {path}")
 
 
 def canonical_bytes(value: object) -> bytes:

@@ -1,0 +1,792 @@
+{
+  "rule": "SCHOOL2022_PREPARED_PORTION_FIELDS_V1",
+  "document_url": "https://www.niig.su/images/documents/science/Sbornik_receptur_blud_i_tipovyh_menyu_dlya_organizacii_pitaniya_obuchayushchihsya.pdf",
+  "document_sha256": "c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+  "document_bytes": 4102547,
+  "projection_sha256": "7238f94b51ef0781098beecb8a5a412a97a680808ae1c8464e20e7b81f8bcfcc",
+  "evidence": "Publisher-declared totals for one named prepared output, section 1.5. Method not stated. Food application area is the exact prepared portion in the edition for pupils aged 7–11.",
+  "rights_basis_reference": "docs/family-food/ru-normative-recipe-corpus.md",
+  "rights_use": "Factual amount, unit, field identity, output and attribution under the accepted normative factual extraction. Source layout, pictures and instructions are excluded from this extract.",
+  "table_span_digest": "SHA-256 of UTF-8 pdftotext -layout lines, identifier through mineral output inclusive, joined with LF including final LF; page form feed excluded. Pages and layout lines are one-based.",
+  "print_columns": [
+    "Жиры (г)",
+    "B1 (мг)",
+    "B2 (мг)",
+    "Na (мг)",
+    "K (мг)",
+    "Ca (мг)",
+    "Mg (мг)",
+    "P (мг)",
+    "Fe (мг)",
+    "I (мкг)",
+    "Se (мкг)"
+  ],
+  "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED",
+  "cards": {
+    "54-10р": {
+      "recipe_code": "SCHOOL2022_54_10R_PINK_SALMON_TOMATO_VEGETABLES",
+      "recipe_name": "Горбуша, тушенная в томате с овощами",
+      "table_span_sha256": "61f0c21d89eb6a8726fbba7b352623f8344c974b0f5df4b30984b16a3e5e35dd",
+      "identifier_line": 4,
+      "macro_output_line": 18,
+      "micro_output_line": 31,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "e59ab2e6b6f4f742acdb43e09cd52a7eaf7d0b61323a0bb3337b0b458b34a1cb",
+          "energy_metadata_sha256": "408dc8453670f73acf839120176571b7104e8de6f2400a23422ef490ba5678c2",
+          "energy_values_sha256": "40bb383113a4a5372fa9c599e125c297fb24d55a1de3b1b8db8516bc45972247"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "09bfb7b0c736c36328c717c2870d1825c56e9d20123a10bd0bdbed13a7bee3f1",
+          "energy_metadata_sha256": "408dc8453670f73acf839120176571b7104e8de6f2400a23422ef490ba5678c2",
+          "energy_values_sha256": "40bb383113a4a5372fa9c599e125c297fb24d55a1de3b1b8db8516bc45972247"
+        }
+      ],
+      "source_card_sha256": "40d7bf882e0030c258c3fcae479ebd03f0e269b365031b837c3fb257e0821d45",
+      "card_end_page": 105,
+      "card_end_line": 50
+    },
+    "54-11м": {
+      "recipe_code": "SCHOOL2022_54_11M_BEEF_PILAF",
+      "recipe_name": "Плов из отварной говядины",
+      "table_span_sha256": "33e04ae5cb507ac1170e71348393c98fd38ae155cf951a8cbefdbcdeb85f6a31",
+      "identifier_line": 22,
+      "macro_output_line": 36,
+      "micro_output_line": 47,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "a2ad3383bb2c85d5d155b801688c79a2fe9236e30ebe09da957b14e709fc1306",
+          "energy_metadata_sha256": "d6e4bae9903541ef4b448dd46a1ed2f1ce3a6de61b4c713b354c7f359aceca00",
+          "energy_values_sha256": "4e64041458fc6aec7031e93b32f14d45915962766dcd72cf9d27766f06f017df"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "8da0e2c9d551d72e8d30822249b940d76a6ac08f2c8b4273ef6530b7f779d53b",
+          "energy_metadata_sha256": "d6e4bae9903541ef4b448dd46a1ed2f1ce3a6de61b4c713b354c7f359aceca00",
+          "energy_values_sha256": "4e64041458fc6aec7031e93b32f14d45915962766dcd72cf9d27766f06f017df"
+        }
+      ],
+      "source_card_sha256": "e480d32714f037deb7fbd846dba71af14c4be4396ca7c261a1955b6ba0d33102",
+      "card_end_page": 124,
+      "card_end_line": 14
+    },
+    "54-11р": {
+      "recipe_code": "SCHOOL2022_54_11R_POLLOCK_TOMATO_VEGETABLES",
+      "recipe_name": "Минтай, тушенный в томате с овощами",
+      "table_span_sha256": "fd6e28f58ead4e310d439b63d246d6f89437bddaffec9756dbda3a8e5c4f2753",
+      "identifier_line": 4,
+      "macro_output_line": 18,
+      "micro_output_line": 31,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "e45aba53936c3dc485f169930a372cb34ee1c83e3b4c9118a27794093cde1b74",
+          "energy_metadata_sha256": "da2ae52256228b69e9e33ec68660eab3044b6faf55cce126d78644f231007468",
+          "energy_values_sha256": "696d5c7b2868f4546a89db2957a10014aed9a83d2e3bd13d334591ea3a55228e"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "c47c4f31612f15907162fc61d2828634a3b4d817eba98185e33ff283850fd0e9",
+          "energy_metadata_sha256": "da2ae52256228b69e9e33ec68660eab3044b6faf55cce126d78644f231007468",
+          "energy_values_sha256": "696d5c7b2868f4546a89db2957a10014aed9a83d2e3bd13d334591ea3a55228e"
+        }
+      ],
+      "source_card_sha256": "80c594598d91f63c30f284e762bd699d3d2a10316fbc7611c802026fc4fc3a6d",
+      "card_end_page": 106,
+      "card_end_line": 50
+    },
+    "54-13к": {
+      "recipe_code": "SCHOOL2022_54_13K_WHEAT_MILK_PORRIDGE",
+      "recipe_name": "Каша вязкая молочная пшеничная",
+      "table_span_sha256": "c47087b70abe05809e3076f0c1f6a2d5e50b48b993bcd4ca80213aa38f9b59de",
+      "identifier_line": 4,
+      "macro_output_line": 15,
+      "micro_output_line": 25,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "6cf0a9f0997c2084a340a16318826dcb375394ad92b6e5aca860cfe525591155",
+          "energy_metadata_sha256": "c280dee60189342c7ef50880e8469c3bc14c3ade7b6e44f918e66ca9988d832d",
+          "energy_values_sha256": "c17292895b79af826d8490a805655ce77a8aa0d00a418bc39b4e5b5919828290"
+        }
+      ],
+      "source_card_sha256": "afcc6eade33e1876ce0abad7976ae2d06572fa0108bd765a0cf05dfb264b5801",
+      "card_end_page": 59,
+      "card_end_line": 37
+    },
+    "54-15р": {
+      "recipe_code": "SCHOOL2022_54_15R_SALMON_IN_MILK",
+      "recipe_name": "Сёмга, запечённая в молоке",
+      "table_span_sha256": "1d33ae464faa988f7fae9f3ede989b90e844bac216b7c70ad9fe57173b966977",
+      "identifier_line": 4,
+      "macro_output_line": 14,
+      "micro_output_line": 23,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "f66e02e7afe42b708ca304bd6d429dbd1eb77b7d3dea277410e75ca63b40f795",
+          "energy_metadata_sha256": "069775e2fc7a1ffc877582f5f234149d1663938e85ffae328383dcb7d1f44c06",
+          "energy_values_sha256": "5d8c0b56f4ed177101b266e5e9f0768fe73c2a551bc8a5c9e43533f09f1fb578"
+        }
+      ],
+      "source_card_sha256": "483992eca30b624b0b5375e0c1d1897d3d30002c19178a0c079bc85d0b6347c5",
+      "card_end_page": 110,
+      "card_end_line": 35
+    },
+    "54-16к": {
+      "recipe_code": "SCHOOL2022_54_16K_DRUZHBA_PORRIDGE",
+      "recipe_name": "Каша «Дружба»",
+      "table_span_sha256": "c7ed4aa13375ddfe385c940158b8062f3b1a5236d751d1080538aaa41cba5a2f",
+      "identifier_line": 19,
+      "macro_output_line": 31,
+      "micro_output_line": 42,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "9eaed32979f2f77030d8054bfe2173ce6a5d1cf7998110140efe1ce35f866c44",
+          "energy_metadata_sha256": "507ee87fa4dc42f53877a260072c033fccdbc39e110c0d578e9e8fe65ebde6ed",
+          "energy_values_sha256": "c99a822dcd688ec22d611ed1136206cc12e54a2f489b97406b6db5bbcca7ae0b"
+        }
+      ],
+      "source_card_sha256": "0866461392028d3670bc4decd9de705a7f35b76e65aa7ae30c2668edf4666895",
+      "card_end_page": 61,
+      "card_end_line": 56
+    },
+    "54-17р": {
+      "recipe_code": "SCHOOL2022_54_17R_SALMON_TOMATO_VEGETABLES",
+      "recipe_name": "Сёмга в томате с овощами",
+      "table_span_sha256": "089179a4ca47766880ed092edac3d8065b55f6175660dd4aa705b15f11d76134",
+      "identifier_line": 32,
+      "macro_output_line": 46,
+      "micro_output_line": 15,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "ea13567263e066944f927b63c0aa05267a79db16ba7f480e008d7c526bb6c69a",
+          "energy_metadata_sha256": "daf5196f68fbc5b26fc033f4f941646dc0c7299c85d8e1a64095653d9e7b4520",
+          "energy_values_sha256": "58c42852db14e729dce92cabd8bbc7fc0a9bf057d806b1f48e6b62ad5f988a97"
+        }
+      ],
+      "source_card_sha256": "3d54586031d3669f38d754bb7761a98cca944fa1555940628cb867216f8fc607",
+      "card_end_page": 112,
+      "card_end_line": 31
+    },
+    "54-1к": {
+      "recipe_code": "SCHOOL2022_54_1K_LIQUID_CORN_MILK_PORRIDGE",
+      "recipe_name": "Каша жидкая молочная кукурузная",
+      "table_span_sha256": "fd865d7ec288be2b5964a2e87e021b000f16f4a0137ff070b21e8951eef418dc",
+      "identifier_line": 6,
+      "macro_output_line": 17,
+      "micro_output_line": 27,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "c795f180cb5fc74c40b87d7963b5a4a5dcf9b63f36b3ba8110811861ef324255",
+          "energy_metadata_sha256": "e384959ffcd32298546188cb984c6eeea768041d71a66e7567f35fcfc20490e8",
+          "energy_values_sha256": "a0b4ec25f5dd5e0f3deea551dc6c718c74d768b0d9efe19b8ed5f66762f0cce3"
+        }
+      ],
+      "source_card_sha256": "c9cedeb06a4b7df0e6d422d5a3348acc7e08168b45c1622057e707a53f3dd216",
+      "card_end_page": 50,
+      "card_end_line": 38
+    },
+    "54-1м": {
+      "recipe_code": "SCHOOL2022_54_1M_BOILED_BEEF_STROGANOFF",
+      "recipe_name": "Бефстроганов из отварной говядины",
+      "table_span_sha256": "e374ebfe30db8df9a957d58402e86a2961d9cb1981741e79655cb2a7307f1b40",
+      "identifier_line": 6,
+      "macro_output_line": 22,
+      "micro_output_line": 35,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "69bdd340132c0c226a5fc77792039664fe8bc9bb5f1db1162d5ee9ea3eec2d04",
+          "energy_metadata_sha256": "d2a8b0d9f2301c177d18ee835d3435b7f80ee85da805f7a7b4d0ea0a54790432",
+          "energy_values_sha256": "7a1b8b187994eff4a79347b31e8ead593ea80aa8de3ab986103f3ca5075f5b4e"
+        }
+      ],
+      "source_card_sha256": "e2729109c767756925fe2d041bd0780309b8718da3516f8abf4d4dfd2b184081",
+      "card_end_page": 115,
+      "card_end_line": 8
+    },
+    "54-1о": {
+      "recipe_code": "SCHOOL2022_54_1O_NATURAL_OMELET",
+      "recipe_name": "Омлет натуральный",
+      "table_span_sha256": "471c6d35e86f74b48c6e3661dd2c60e86bd44dc323b04970b8d1d1316433af02",
+      "identifier_line": 6,
+      "macro_output_line": 15,
+      "micro_output_line": 23,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "580f8890477fd1c69920105a7f71968a57cc2aaa135d63ddb6c30d356ba44a05",
+          "energy_metadata_sha256": "97d0f457c76a7d028f913435c8625db965fd540d559e4bd5eb92352d331439fa",
+          "energy_values_sha256": "de5263880aa278277700c64fd13dfe4b21b9c63bb6b8e4e72830c0f5b51e6611"
+        }
+      ],
+      "source_card_sha256": "d55c3991a9bd222c912f4c6bb1a80ec10b986e2c7bdb7a253aa9b98fda411696",
+      "card_end_page": 85,
+      "card_end_line": 39
+    },
+    "54-1р": {
+      "recipe_code": "SCHOOL2022_54_1R_COD_CUTLET",
+      "recipe_name": "Котлета рыбная из трески",
+      "table_span_sha256": "66c8e48d9f6ace42e8e6c00c4d6ed5490d550182b026572c9fa55bf6d5642510",
+      "identifier_line": 6,
+      "macro_output_line": 18,
+      "micro_output_line": 28,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "fc7fb826f01d72cd9047dc904fb1601532c86cec81c6d1526cc4aefdb66f5ed7",
+          "energy_metadata_sha256": "ca5a852c126d8471c595ca010d7c497914a9461385e98129d56204bd6041c5a3",
+          "energy_values_sha256": "0102120106b1eaffa5581624e2ed8731b068eccdd9cb6185770184ea3c05840c"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "3427fe2cf0e4712584cbd7cc78320b7cbcb2136f12241f74d3b0805a4a463705",
+          "energy_metadata_sha256": "ca5a852c126d8471c595ca010d7c497914a9461385e98129d56204bd6041c5a3",
+          "energy_values_sha256": "0102120106b1eaffa5581624e2ed8731b068eccdd9cb6185770184ea3c05840c"
+        }
+      ],
+      "source_card_sha256": "7bb68148a0fd85244bb9e2a2875ea18e4713a5443c15ccc6cdacd036e9ca51d0",
+      "card_end_page": 96,
+      "card_end_line": 45
+    },
+    "54-1т": {
+      "recipe_code": "SCHOOL2022_54_1T_COTTAGE_CHEESE_CASSEROLE",
+      "recipe_name": "Запеканка из творога",
+      "table_span_sha256": "ff2b695477730061a5f060f2d5fa94aa02e2790cbf53f9544df0a9ee6e7ba977",
+      "identifier_line": 9,
+      "macro_output_line": 24,
+      "micro_output_line": 38,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "efde895c1749dadbd9fd7ed20cddcef71c0fa2e63a9868cf24e544cd75b80dc0",
+          "energy_metadata_sha256": "a8b0ef80ff93a421bac7c7053702e70f11869e0da1bb67e7ed0dc96ca1a274fb",
+          "energy_values_sha256": "454c3e9e2b4305e40b453b02b1065e93a309c3733da8629d81d446619d17d32d"
+        }
+      ],
+      "source_card_sha256": "5e553c998395dbfeed129f440e8090d0ddb7e0857ce073aac07274bcdeb86a63",
+      "card_end_page": 89,
+      "card_end_line": 55
+    },
+    "54-20к": {
+      "recipe_code": "SCHOOL2022_54_20K_BUCKWHEAT_MILK_PORRIDGE",
+      "recipe_name": "Каша жидкая молочная гречневая",
+      "table_span_sha256": "d53c0c7482f650abe04b36761629187d8bbdf729f75822116e217062263ecc3b",
+      "identifier_line": 4,
+      "macro_output_line": 15,
+      "micro_output_line": 25,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "a5f27d8dbfd0a796b869a27aea01d1399356759165c42f8633eccac703a6f7cf",
+          "energy_metadata_sha256": "fbec248e578fcfbd86dd8e4cc796d52c89624b1d7a6722b83f480ff9a445f776",
+          "energy_values_sha256": "fa114ccd0962d2fb69720bab6989f271de333a2537154709a8bfb3e86ecc14cc"
+        }
+      ],
+      "source_card_sha256": "7119a945e86f192f7e724deb98b674524645f93a88f28acc64e95baacdf117c9",
+      "card_end_page": 64,
+      "card_end_line": 36
+    },
+    "54-20м": {
+      "recipe_code": "SCHOOL2022_54_20M_BOILED_BEEF",
+      "recipe_name": "Говядина отварная",
+      "table_span_sha256": "192ad26e322b3e52910b56ed1b076debdc1cde5ce0209e73217a65a72a48dde9",
+      "identifier_line": 29,
+      "macro_output_line": 39,
+      "micro_output_line": 48,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "0415fcaea35628a4e46bb315ce165ad40b2d8d7a95789a398a42fbc35c927275",
+          "energy_metadata_sha256": "3b760b78c3d1368e3c1ffd94abb54273190dc5cece62d597fff3d91a76198fe9",
+          "energy_values_sha256": "db1c7b0423ae80a3b04b16910d9952a0ad2c17a8e2623fdd0de64dd794289395"
+        }
+      ],
+      "source_card_sha256": "8966d54fd2efc7ce445c19b44c3364780c41c6b990c10fc100266d372eb1bfcb",
+      "card_end_page": 131,
+      "card_end_line": 15
+    },
+    "54-21м": {
+      "recipe_code": "SCHOOL2022_54_21M_BOILED_CHICKEN",
+      "recipe_name": "Курица отварная",
+      "table_span_sha256": "acb9f40b72c13cfabd810e0fbe9a03f1535a4e7a2657c684530e801188b06d28",
+      "identifier_line": 18,
+      "macro_output_line": 28,
+      "micro_output_line": 37,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "9914497e72bec2fad6ebce0ce780c80d87beb40b8e23228e98fe92d3e6f37e9e",
+          "energy_metadata_sha256": "8f11edde4be1403a9d9054625f3364d9b6300f39a47d03687de00510614eea38",
+          "energy_values_sha256": "88c5a76b993aa86225d152d379cecb3a6f05a006961520e4110eb7ea52d4b8b2"
+        }
+      ],
+      "source_card_sha256": "1c9829b5c5594bd260f41ad8d6d6d86c9fc8c93ab023b87f9d8708e6bc97d75a",
+      "card_end_page": 131,
+      "card_end_line": 52
+    },
+    "54-23к": {
+      "recipe_code": "SCHOOL2022_54_23K_LIQUID_WHEAT_MILK_PORRIDGE",
+      "recipe_name": "Каша жидкая молочная пшеничная",
+      "table_span_sha256": "d7ddd1f83f85d84727c786da01033da1193a9542f122d1c25c2d195f06949ebd",
+      "identifier_line": 4,
+      "macro_output_line": 15,
+      "micro_output_line": 25,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "f0760e2688f644f0b6d7bde065bc328f11229f447fac0185ecd4bc5451f3e6df",
+          "energy_metadata_sha256": "7f986bcb3adcf01883b59c540e0f7223cf14335d45e4d18b361a70ca4749aae8",
+          "energy_values_sha256": "18fcb3f95c5bae5538fce0640a6e76d36844ee818c220cdb5a3550a1693d6f7e"
+        }
+      ],
+      "source_card_sha256": "6f73c5b9f3aa42a4119a79508a1553ed82365694c3b3e6e806fadbe4a6826a31",
+      "card_end_page": 66,
+      "card_end_line": 35
+    },
+    "54-24к": {
+      "recipe_code": "SCHOOL2022_54_24K_LIQUID_MILLET_MILK_PORRIDGE",
+      "recipe_name": "Каша жидкая молочная пшенная",
+      "table_span_sha256": "60afa0b66057bafca6def16f11d68a80edfafa7fc258342d77c71b224c372238",
+      "identifier_line": 38,
+      "macro_output_line": 49,
+      "micro_output_line": 59,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "7a09bd97f3247f09f5825d72eba3676d16a4e301e91fa1a8747ff2d3a43eb0ae",
+          "energy_metadata_sha256": "ef532d36886c6191bbcee4f3bd38da67ee0bab166bfd452bb6272e41b955a9e7",
+          "energy_values_sha256": "e2fd4b0acbbcbffed6241996ffbbf3e43300860f147fadb84c03140102fe5514"
+        }
+      ],
+      "source_card_sha256": "643afe6dc346f3b00587c1c52186747b39cdc45a506d0cfa548ec79de2b2218c",
+      "card_end_page": 67,
+      "card_end_line": 14
+    },
+    "54-25.1к": {
+      "recipe_code": "SCHOOL2022_54_25_1K_RICE_MILK_PORRIDGE",
+      "recipe_name": "Каша жидкая молочная рисовая",
+      "table_span_sha256": "b7d633930ee928ce80fb67f019b71416ba261f0f4947cada4c8f541b79b88bd0",
+      "identifier_line": 17,
+      "macro_output_line": 28,
+      "micro_output_line": 38,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "4c81cdde3a099f501f766f05ebc71c82353e454665564ac031b97b3463024d58",
+          "energy_metadata_sha256": "acd5ed7473d6c4a9d04e925b021f2ba070b235fc42c4d24c90c927ab2f02e618",
+          "energy_values_sha256": "470cafe23a1d6bfb6cba3025e00237bfec7eb007a987d8a286e6ec5abc8671e7"
+        }
+      ],
+      "source_card_sha256": "48c25cafd0572c78b1e327961597638d24aa0211d9199e3729b7bd1afe5b43c2",
+      "card_end_page": 67,
+      "card_end_line": 51
+    },
+    "54-26м": {
+      "recipe_code": "SCHOOL2022_54_26M_POTATO_BEEF_CASSEROLE",
+      "recipe_name": "Запеканка картофельная с говядиной",
+      "table_span_sha256": "4b1b07a60973599e5e30b38220f4061902c797e674a14fa193fca20eeb9e5689",
+      "identifier_line": 4,
+      "macro_output_line": 15,
+      "micro_output_line": 25,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "d2591f1cb0546a4dd3a4fc507dfd61f88df62158cefd777ca314438af947e712",
+          "energy_metadata_sha256": "d489d48a13f14540357a4173597ead0c682d4d892e3c6a17ce5efe06a1bd5360",
+          "energy_values_sha256": "09c3484565b4ace99adc769c7ecd6180e2ab0158459fb849b94636274f067884"
+        }
+      ],
+      "source_card_sha256": "e71b92e14f0a9b45d9c0a73efabdadd45206cb871aef3bb3c76ad3826b0d57f1",
+      "card_end_page": 136,
+      "card_end_line": 48
+    },
+    "54-29м": {
+      "recipe_code": "SCHOOL2022_54_29M_BEEF_MEATBALLS",
+      "recipe_name": "Фрикадельки из говядины",
+      "table_span_sha256": "7f91c0bc350deb57e46caf4734f2f8db883d2643efc31c9f98826449568380ad",
+      "identifier_line": 46,
+      "macro_output_line": 57,
+      "micro_output_line": 11,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "9d804d752a0cefdb36a78cc0e7067611d4652d0a0e60ee698fc788adfc03377b",
+          "energy_metadata_sha256": "2547806cbf1a19f1dec79435ba26ffd4b0f26a00f08dc31f4b639b9f2818ae4b",
+          "energy_values_sha256": "2a914c8d993395332be394b4e8ceac46f959058007571dd438aa4c8bd32a140f"
+        }
+      ],
+      "source_card_sha256": "bdc04128f19d3ac752148c74ef7b5f0ebd9b607d76dc69ad894a09e5d0054bb8",
+      "card_end_page": 139,
+      "card_end_line": 24
+    },
+    "54-2к": {
+      "recipe_code": "SCHOOL2022_54_2K_VISCOUS_CORN_MILK_PORRIDGE",
+      "recipe_name": "Каша вязкая молочная кукурузная",
+      "table_span_sha256": "71dacce1983a0ec208110e000e7411164fa462154a8843073fe49c1f319e2ce3",
+      "identifier_line": 41,
+      "macro_output_line": 52,
+      "micro_output_line": 12,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "30b20dcfaa34ef5c3a9e6510d80d6766de3218e8f54d7da2b6f1fe6096de707b",
+          "energy_metadata_sha256": "7ef0ea87b8bdd3b4ba779734cf7bfd9e45c1efe1837ebf246db31409c73b517d",
+          "energy_values_sha256": "fd1b063f961d906a2288f0193e66c4f5c8bcecf7238f2e753454d4d6ab09b653"
+        }
+      ],
+      "source_card_sha256": "8d0d9912e3ae7cc8eaf8a07703d3e99651f8383d2b613325eeab2fe9f6acd7cd",
+      "card_end_page": 51,
+      "card_end_line": 25
+    },
+    "54-2м": {
+      "recipe_code": "SCHOOL2022_54_2M_BEEF_GOULASH",
+      "recipe_name": "Гуляш из говядины",
+      "table_span_sha256": "13dec680d548eb926f5944b1055220619d3b0271ed6df2b2aed5a538c91a6bfd",
+      "identifier_line": 11,
+      "macro_output_line": 25,
+      "micro_output_line": 36,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "c0152b0a7cd2bb1edcb9189877d5bbffd95ad082fcbe84ec54816caf39176224",
+          "energy_metadata_sha256": "033d476c41aabf95f143c567ca200ddac0335cdaaade203d2cfc6f30c83bdb25",
+          "energy_values_sha256": "8b086395c45b8db40788f3b6cfac598bc0f797795c8d4492e9e95cc275de624e"
+        }
+      ],
+      "source_card_sha256": "1b23eb9eac7273be0d7f9e2431720cba6b2e7d2ae0c99c7de16d22cb67cd9f25",
+      "card_end_page": 115,
+      "card_end_line": 53
+    },
+    "54-2о": {
+      "recipe_code": "SCHOOL2022_54_2O_GREEN_PEA_OMELET",
+      "recipe_name": "Омлет с зеленым горошком",
+      "table_span_sha256": "0d3ac569d9122aaa3a22d020d260d25a3d978455cc54377b532114174ff614e1",
+      "identifier_line": 42,
+      "macro_output_line": 54,
+      "micro_output_line": 13,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "2219384c77451381fb72d8f356d67203874d740f9ec1a101652ecdfbdd782d8a",
+          "energy_metadata_sha256": "b78622210eef00c9d27e9a793764337ea3f88178485a3c1a613be3b120e91d5b",
+          "energy_values_sha256": "04934917423d77bf370304526b861875293087ea09abcd3422c907e82c6344d8"
+        }
+      ],
+      "source_card_sha256": "aa9941a1e7438b99de03cd8d0240f7e58423e05e2368754ab532aeaa23536aa2",
+      "card_end_page": 86,
+      "card_end_line": 31
+    },
+    "54-2р": {
+      "recipe_code": "SCHOOL2022_54_2R_PINK_SALMON_CUTLET",
+      "recipe_name": "Котлета рыбная из горбуши",
+      "table_span_sha256": "ea260db9e50c674c6d907513fecfa308ee1e842f1c77b2e095dc7e6208fa0f64",
+      "identifier_line": 4,
+      "macro_output_line": 16,
+      "micro_output_line": 27,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "d7ef865df90dbfc3bd8ccc2f6966ab483948d8d3009b1c33fd867b7eb9b7d066",
+          "energy_metadata_sha256": "e8242b4fad07ea8cfa56d889b1b2b092043c1759bfb334b9b514a3ea79371c1e",
+          "energy_values_sha256": "ff481e9fbe55e90cc5a6a7a07540399a7b977cf83c42fe33b0871a8f5416d761"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "a83f02c92f90b35d24ed3d927379b81e091f6108de7e2a0c5fe1c246d88a0360",
+          "energy_metadata_sha256": "e8242b4fad07ea8cfa56d889b1b2b092043c1759bfb334b9b514a3ea79371c1e",
+          "energy_values_sha256": "ff481e9fbe55e90cc5a6a7a07540399a7b977cf83c42fe33b0871a8f5416d761"
+        }
+      ],
+      "source_card_sha256": "85f51ad4152402fd554242e0d914cd9a63f2ae2f247ec8e7f021b42c57fac88b",
+      "card_end_page": 97,
+      "card_end_line": 45
+    },
+    "54-2т": {
+      "recipe_code": "SCHOOL2022_54_2T_COTTAGE_CHEESE_CARROT_CASSEROLE",
+      "recipe_name": "Запеканка из творога с морковью",
+      "table_span_sha256": "d2364385b1a03a801033a730edac1fccc729e2bd1c1b7e39e81dbe0791ca6ef8",
+      "identifier_line": 4,
+      "macro_output_line": 19,
+      "micro_output_line": 33,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "b86be84a14c5e02e16e4093706a584fc49232b22f42ff524f3c706c48c0b14a7",
+          "energy_metadata_sha256": "b0900aa4e30828285acb162355efa6bad451d6a432cc4e77ec0cf8a9fd51b627",
+          "energy_values_sha256": "f30af9f9a8538b69a14febe15db29d51fac5356d229dc1de005351237d3ba4cd"
+        }
+      ],
+      "source_card_sha256": "929deea61e4f74115e737c64b9cb117b0b372ba09c74d3f202d317df27e2cbe0",
+      "card_end_page": 90,
+      "card_end_line": 54
+    },
+    "54-30м": {
+      "recipe_code": "SCHOOL2022_54_30M_BEEF_RICE_QUENELLES",
+      "recipe_name": "Кнели из говядины с рисом",
+      "table_span_sha256": "f20a713b7504d0f7d9a1682234c50b5607815688e84ab4cc2430cb6ff530804f",
+      "identifier_line": 27,
+      "macro_output_line": 38,
+      "micro_output_line": 47,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "031ef119b7840d7bc2ce5e238990997fbe9ff235e064dd76f7335729f145ba0b",
+          "energy_metadata_sha256": "f8c9387935d3e68e39b812f410e822e3c9744a1bcf5b736d6c7c3d1abb010a51",
+          "energy_values_sha256": "5126d03f80e11d6959d96a24ca87775ab71f033dbc3d029575cf85d630870060"
+        }
+      ],
+      "source_card_sha256": "231904a8f0d5d0d6cc4184049e4cf2b26a059b1b6a370818dc2945e119c29c85",
+      "card_end_page": 140,
+      "card_end_line": 9
+    },
+    "54-3м": {
+      "recipe_code": "SCHOOL2022_54_3M_LAZY_CABBAGE_ROLLS",
+      "recipe_name": "Голубцы ленивые",
+      "table_span_sha256": "ae8b9c704284f14f3496a2b260e853eb04ce217ec015c41ac13720c0cc5456f7",
+      "identifier_line": 4,
+      "macro_output_line": 17,
+      "micro_output_line": 28,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "ef6467b3fb8423781a33a1fbff1cbaf99dc2ceb0842e221f2d9be1a5138b6b49",
+          "energy_metadata_sha256": "680dde72e00ca7404bd3b6c61bfd5b4a9c6c453a2c3fa67a51eabc28b4def02a",
+          "energy_values_sha256": "e9c491dbe66821a9e3a8c86f3802c96586763304823ee9350f457d8c50ba20cd"
+        }
+      ],
+      "source_card_sha256": "33ef086b52d255068b244256ee19b2820328e8cc772eca44340c246034518e65",
+      "card_end_page": 116,
+      "card_end_line": 48
+    },
+    "54-3о": {
+      "recipe_code": "SCHOOL2022_54_3O_CARROT_OMELET",
+      "recipe_name": "Омлет с морковью",
+      "table_span_sha256": "014e49d6b190056e7c8fd9e29f733aa68458148b2ab74e445918f53067612ff0",
+      "identifier_line": 33,
+      "macro_output_line": 43,
+      "micro_output_line": 52,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "967d02b7a0727163a031284f0b6191213692df714bd16431fe895b8501ecfe37",
+          "energy_metadata_sha256": "c00ece522833438cf5f99459d3707f1e2a8ac66e7a1d490315a1a137d85edc37",
+          "energy_values_sha256": "1a4533f38741429b650e1b94b1a92c114669a0c743429187eab5e0826b7daaa0"
+        }
+      ],
+      "source_card_sha256": "02da73c804e8e0691be79a4c2860473be5b011a48ab8597f81b110f85306fa77",
+      "card_end_page": 87,
+      "card_end_line": 14
+    },
+    "54-3р": {
+      "recipe_code": "SCHOOL2022_54_3R_POLLOCK_CUTLET",
+      "recipe_name": "Котлета рыбная из минтая",
+      "table_span_sha256": "3a994c0ce24951a6c1d0398295cbda890d2359e10ef95f849cbdd25ecc7f7d62",
+      "identifier_line": 4,
+      "macro_output_line": 16,
+      "micro_output_line": 26,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "59920e89ff226a39ad329e61446e27e0a5d4b86c65d4e2f2b00cee7f385abf5c",
+          "energy_metadata_sha256": "1290fec56283b4e0c76d4c0785429d3d2480bbd9a8c749dfcc32dbcc228bdf2c",
+          "energy_values_sha256": "c0b5ee1c1339a6eee12c47606571a9ff1af89da9a1d4ff244364e59e59f9b857"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "8dfba54dcbdd915982825184ed02b01a41cc42695f678f78ad0bd82dce15d830",
+          "energy_metadata_sha256": "1290fec56283b4e0c76d4c0785429d3d2480bbd9a8c749dfcc32dbcc228bdf2c",
+          "energy_values_sha256": "c0b5ee1c1339a6eee12c47606571a9ff1af89da9a1d4ff244364e59e59f9b857"
+        }
+      ],
+      "source_card_sha256": "e242c83c081f4f9d29efb7451e5e8a53c3e283535689cee1a462bf7ddd552dfb",
+      "card_end_page": 98,
+      "card_end_line": 44
+    },
+    "54-4м": {
+      "recipe_code": "SCHOOL2022_54_4M_BEEF_CUTLET",
+      "recipe_name": "Котлета из говядины",
+      "table_span_sha256": "ed9eb3b0558df061556b241d3cbb3e6d7b2bfcbcb1f773b093e8e13ae78feb96",
+      "identifier_line": 4,
+      "macro_output_line": 16,
+      "micro_output_line": 26,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "6260007924592b3b64e4d3b21ce5431affb276cdbb0f642dad4593c78c777c5c",
+          "energy_metadata_sha256": "864dc87e8c0a3600356bb65ead381c016fce96eeb437c00137167e50667ed77d",
+          "energy_values_sha256": "1fc10b657a19c1d18b9de99e39903ec17f0ba0ac86004ea8dc069c6a969bf185"
+        }
+      ],
+      "source_card_sha256": "0a1d30f069056369550f1e633aeaa3124f3087132f0f5512935a8e490df2a111",
+      "card_end_page": 117,
+      "card_end_line": 43
+    },
+    "54-4о": {
+      "recipe_code": "SCHOOL2022_54_4O_SEMI_HARD_CHEESE_OMELET",
+      "recipe_name": "Омлет с сыром",
+      "table_span_sha256": "707104157a0e6737af17052899ffad25e803291b22519c3e80d90c972df6dad3",
+      "identifier_line": 17,
+      "macro_output_line": 27,
+      "micro_output_line": 36,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "90a9c61646704eb8e1a518ba1b197054999ecf97b9f79677605d8b70766a51c5",
+          "energy_metadata_sha256": "2f3bbd1059a80889b649870178811b58ae1ecf2ff6aaf6ab7de89512fab01ff5",
+          "energy_values_sha256": "17ff7874877c06898a0e3409092eec4dfddd46347657a52a6a10bab5fd528710"
+        }
+      ],
+      "source_card_sha256": "b57188a65ef3d76601a531652e9c3ba8cbb28484ab73106d165d946b627e3f43",
+      "card_end_page": 87,
+      "card_end_line": 54
+    },
+    "54-6к": {
+      "recipe_code": "SCHOOL2022_54_6K_MILLET_MILK_PORRIDGE",
+      "recipe_name": "Каша вязкая молочная пшенная",
+      "table_span_sha256": "6c2934902988f1f5a08b62c3ca2038c0bcf2f2455d42801c26aeca87ccd5f9ec",
+      "identifier_line": 44,
+      "macro_output_line": 55,
+      "micro_output_line": 12,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "9076ad4328d71e7592b0a082074e7848d572b3361c52978e5c5b76cb8e78afbe",
+          "energy_metadata_sha256": "c611877f7837289ea1b29d33e36dccaac3528e46ed05fe19119d0c0dbe69ee72",
+          "energy_values_sha256": "a5a9721d9e916a4a1e70dc533c730fd090b0c147c0f999b33f1fc468c75c753c"
+        }
+      ],
+      "source_card_sha256": "c4748037a8d8fce654ba2bc8818613df80ef97dcb1d90933862255a7a5a4ad30",
+      "card_end_page": 54,
+      "card_end_line": 25
+    },
+    "54-6м": {
+      "recipe_code": "SCHOOL2022_54_6M_BEEF_BITOCHEK",
+      "recipe_name": "Биточек из говядины",
+      "table_span_sha256": "9eed4d1b4552bc305b4ee4d34691c84e0b708d1bb03651a53757429adba6c9ec",
+      "identifier_line": 4,
+      "macro_output_line": 16,
+      "micro_output_line": 26,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "50aff3cb0b99fd6a553014c330c3d1f64fa040d689819dcb8096bfe33b3a711c",
+          "energy_metadata_sha256": "8647b396dd337feff61d0a67cf2ae1cfd166c76cc19e3c08f62f7015bc253778",
+          "energy_values_sha256": "87cd1660af94a328614051bc61e570901ccb67cc5aa087e6e879299856f45772"
+        }
+      ],
+      "source_card_sha256": "3f677a4e2cdd1fa3a4f5b3837001529966bc0077da168b17547d451d0702de55",
+      "card_end_page": 119,
+      "card_end_line": 42
+    },
+    "54-6р": {
+      "recipe_code": "SCHOOL2022_54_6R_PINK_SALMON_IN_MILK",
+      "recipe_name": "Рыба, припущенная в молоке (горбуша)",
+      "table_span_sha256": "439503cda2ebe980e45b919aa2219b02b81de967c125d4d6748bb54786529e0e",
+      "identifier_line": 4,
+      "macro_output_line": 14,
+      "micro_output_line": 23,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "69228357f00eb0106199528bc6551ae365f216adc0a104ae2314ec46e9c1bc61",
+          "energy_metadata_sha256": "a60d6f7e86d58ee65bcc04ac598f3d9735c0193e894cb268599fea6d8b7bb5eb",
+          "energy_values_sha256": "5a3e2e76c0643d83872365d591594fa7421a671afbfa7852ec64e40a66c8f923"
+        }
+      ],
+      "source_card_sha256": "3c3173d2f6ae8632f7f946250c3b0ba5610dbb80621757e118f1ee7c3ece9778",
+      "card_end_page": 102,
+      "card_end_line": 36
+    },
+    "54-7м": {
+      "recipe_code": "SCHOOL2022_54_7M_BEEF_SCHNITZEL",
+      "recipe_name": "Шницель из говядины",
+      "table_span_sha256": "87f0285c4ad175c637c89f7dd39ecab006fa6ca78953188dcf0b36a29d821523",
+      "identifier_line": 4,
+      "macro_output_line": 16,
+      "micro_output_line": 26,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "41d4fb6cfb8f977c53e4f7ba1395659c5647384c1ddbe97f2aa78f9ed0b67d5a",
+          "energy_metadata_sha256": "7f855fced2b446d852463cdee60dc99f6690a68d565eb296b2bc20b64e51a397",
+          "energy_values_sha256": "4d2e16fc3af28705fd8322f5ff5779a885654e862231fa49c90461c52a1a00c8"
+        }
+      ],
+      "source_card_sha256": "763e1f0fabf529d7f342b8c23cf1c209b5d26f5b4797387994c7811134dfa800",
+      "card_end_page": 120,
+      "card_end_line": 40
+    },
+    "54-7р": {
+      "recipe_code": "SCHOOL2022_54_7R_POLLOCK_IN_MILK",
+      "recipe_name": "Рыба, припущенная в молоке (минтай)",
+      "table_span_sha256": "45e86b2103e21ee849f9ed74d26de1011bcc439b2c1a458ef9a6a0cc664a2be7",
+      "identifier_line": 38,
+      "macro_output_line": 48,
+      "micro_output_line": 57,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "a4c0c94be89f688a5b213d7fb9c04b25cc701c034de29e1099be427e5bc555be",
+          "energy_metadata_sha256": "45aca85b9a11f74d8df254c945a644b63a033f54732a17ccdd54234b49263915",
+          "energy_values_sha256": "b33e4e026155fbb3d5c8e3f49c27c757d8eb7dbd0f8d6ff51a0f2f4a6a711ea0"
+        }
+      ],
+      "source_card_sha256": "99db02ad56d9f28b2a3e07191bc6f953ee865e9dfc689c6d085b529c3972b558",
+      "card_end_page": 103,
+      "card_end_line": 15
+    },
+    "54-8м": {
+      "recipe_code": "SCHOOL2022_54_8M_STEAMED_BEEF_MEATBALLS",
+      "recipe_name": "Тефтели из говядины паровые",
+      "table_span_sha256": "18db4a7b425d92b6aaeafcc73e89b9e9cbfa218c54f46fb7b33c8c279a02b7ab",
+      "identifier_line": 43,
+      "macro_output_line": 55,
+      "micro_output_line": 12,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "b9377a305e86096046dba0e4467b49ce55c20d6065afbf211f3697abb4d0d4c8",
+          "energy_metadata_sha256": "be6736042e0d4042c4d14e13bc0ad4c40392e3dfe9560310951ea7267fecfc87",
+          "energy_values_sha256": "71c3a7221e7dd68476907eabdf873367fef0be333750f71cec8f434ecbf1cd44"
+        },
+        {
+          "version": 2,
+          "seed_sha256": "b411ee1e3ea9c0c84de0601bd6b80cdc3fae25500bb2ccbd9917b267db4eadbb",
+          "energy_metadata_sha256": "be6736042e0d4042c4d14e13bc0ad4c40392e3dfe9560310951ea7267fecfc87",
+          "energy_values_sha256": "71c3a7221e7dd68476907eabdf873367fef0be333750f71cec8f434ecbf1cd44"
+        }
+      ],
+      "source_card_sha256": "f2a1e19ed7af2b65a95c588049f344bcbcc24527d205eda1dd07abb494bc8bd3",
+      "card_end_page": 121,
+      "card_end_line": 25
+    },
+    "54-9к": {
+      "recipe_code": "SCHOOL2022_54_9K_MILK_OAT_PORRIDGE",
+      "recipe_name": "Каша вязкая молочная овсяная",
+      "table_span_sha256": "84914cc4e56cdfdb354b8c8be005f490754e55c8b5c25647b3d5397cc04e2eb5",
+      "identifier_line": 4,
+      "macro_output_line": 15,
+      "micro_output_line": 25,
+      "lineage": [
+        {
+          "version": 1,
+          "seed_sha256": "6eab27d69843cb8752c0f4b7d760b8fbcd5032df58fe7245d610bfbfb3812997",
+          "energy_metadata_sha256": "3fafc3242c50a7a1d8045836db420b5a1ecdcfd778b5e32053f552e8be6cea99",
+          "energy_values_sha256": "eb4772e8712d839417d04a08c46333134311827508deda4047f5ab36f03e2575"
+        }
+      ],
+      "source_card_sha256": "b672d28ccb08a8981e2a3293b5b8beb027172a007b385c8d311914ba85a12d07",
+      "card_end_page": 56,
+      "card_end_line": 37
+    }
+  },
+  "source_card_digest": "SHA-256 of exact UTF-8 pdftotext -layout lines, from the printed title (one line before identifier_line) to card_end_page and card_end_line inclusive, LF after every line, page form feeds omitted. Includes quantities, method, and final characteristics; only the hash and coordinates are retained."
+}

@@ -322,3 +322,40 @@ def test_mr_source_drift_has_no_compatibility_allowance(monkeypatch, path_suffix
     monkeypatch.setattr(Path, "read_bytes", changed)
     with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):
         inputs._assert_source_integrity()
+
+
+def test_school_reader_combination_rejects_partial_historical_revert(monkeypatch):
+    restored = "backend/app/seed/r3a_school2022_main_batch.py"
+    source_blob = inputs._source_blob
+
+    def mixed_source(root, relative):
+        if relative == restored:
+            return inputs.PINNED_SOURCE_BLOBS[restored]
+        return source_blob(root, relative)
+
+    monkeypatch.setattr(inputs, "_source_blob", mixed_source)
+    with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):
+        inputs._assert_source_integrity()
+
+
+def test_original_source_tree_does_not_depend_on_school_reader_helpers(monkeypatch):
+    def original_source(root, relative):
+        return inputs.PINNED_SOURCE_BLOBS[relative]
+
+    monkeypatch.setattr(inputs, "_source_blob", original_source)
+    inputs._assert_source_integrity()
+
+
+@pytest.mark.parametrize("relative", sorted(inputs.SCHOOL2022_LEGACY_DEPENDENCIES))
+def test_school_reader_rejects_changed_dependency(monkeypatch, relative):
+    read_bytes = Path.read_bytes
+
+    def changed(path):
+        content = read_bytes(path)
+        return content + b"\n" if path.as_posix().endswith(relative) else content
+
+    monkeypatch.setattr(Path, "read_bytes", changed)
+    with pytest.raises(
+        inputs.PreflightNoGo, match=f"source Git blob drift: {relative}"
+    ):
+        inputs._assert_source_integrity()
