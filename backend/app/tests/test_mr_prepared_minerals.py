@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-
 from app.db.config import DatabaseConfig
 from app.domain import mr_prepared_mineral_policy as policy
 from app.domain.composite_lunch_selection import _member_nutrients
@@ -333,9 +332,10 @@ def test_normal_writer_cannot_publish_outside_the_exact_mr_decision(
                 expected_unknown_codes=spec.expected_unknown_codes + ("IRON",),
             )
         before = _rows(database)
-        with pytest.raises(
-            RecipeNutritionV2ConflictError
-        ), mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+        with (
+            pytest.raises(RecipeNutritionV2ConflictError),
+            mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u,
+        ):
             cat.append_trusted_version_in_scope(
                 u, rid, spec.trusted_recipe_seed.version
             )
@@ -413,7 +413,7 @@ def test_exact_historical_receipt_remains_distinct_from_current_permission(
         assert svc.publish_prepared(spec).disposition.value == "EXACT_REPLAY"
         assert svc.prepared_historical_canonical_nutrition(
             r.version_id
-        ).per_serving_amount("IRON") == Decimal("1")
+        ).per_serving_amount("IRON") == Decimal(1)
         with pytest.raises(RecipeNutritionV2UnavailableError):
             svc.neutral_consumption_projection(r.version_id)
         monkeypatch.setattr(policy, "HISTORICAL_READABLE_EDITIONS", frozenset())
@@ -446,7 +446,9 @@ def test_stored_well_sealed_but_unqualified_values_are_unusable_cold(
         )
         # Simulate the former writer: it creates a valid storage seal for a wrong figure.
         with monkeypatch.context() as legacy:
-            legacy.setattr(owning, "matches_mineral_decision", lambda *a, **kw: True)
+            legacy.setattr(
+                owning, "matches_prepared_mr_decision", lambda *a, **kw: True
+            )
             with mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
                 detail = cat.append_trusted_version_in_scope(
                     u, rid, spec.trusted_recipe_seed.version
@@ -524,17 +526,18 @@ def test_well_sealed_mr_row_with_wrong_provenance_is_rejected_cold(
         rid = cat.get_by_code(spec.recipe_code).id
         # Simulate a defective writer that persists a valid seal for one wrong
         # source reference, without altering the amounts or the decision.
-        with monkeypatch.context() as legacy, mr.SqlAlchemyRecipeNutritionV2UnitOfWork(
-            eng
-        ) as u:
+        with (
+            monkeypatch.context() as legacy,
+            mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u,
+        ):
             legacy.setattr(repository, "add_values", add_damaged_values)
             legacy.setattr(repository, "add_authority", add_resealed_authority)
             detail = cat.append_trusted_version_in_scope(
                 u, rid, spec.trusted_recipe_seed.version
             )
-            result = mr.create_recipe_nutrition_v2_service(eng).publish_prepared_in_scope(
-                u, spec
-            )
+            result = mr.create_recipe_nutrition_v2_service(
+                eng
+            ).publish_prepared_in_scope(u, spec)
             u.commit()
     finally:
         eng.dispose()
@@ -596,9 +599,10 @@ def test_normal_fresh_authority_requires_same_uow_current_active_successor(
             if damage == "inactive":
                 cat.deactivate(rid)
             before = _rows(database)
-            with pytest.raises(
-                RecipeNutritionV2ConflictError
-            ), mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+            with (
+                pytest.raises(RecipeNutritionV2ConflictError),
+                mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u,
+            ):
                 cat.append_trusted_version_in_scope(
                     u, rid, spec.trusted_recipe_seed.version
                 )
@@ -649,9 +653,10 @@ def test_predecessor_own_seal_does_not_authorize_wrong_source_metadata(
         )
         before = _rows(cfg)
         spec = replace(_direct_spec(d), **{field: value})
-        with pytest.raises(
-            RecipeNutritionV2ConflictError
-        ), mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u:
+        with (
+            pytest.raises(RecipeNutritionV2ConflictError),
+            mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u,
+        ):
             cat.append_trusted_version_in_scope(
                 u, rid, spec.trusted_recipe_seed.version
             )
@@ -660,10 +665,13 @@ def test_predecessor_own_seal_does_not_authorize_wrong_source_metadata(
         import app.services.recipe_nutrition_v2 as owning
 
         # The previous reader would have accepted these correctly hashed but wrong source fields.
-        with monkeypatch.context() as legacy, mr.SqlAlchemyRecipeNutritionV2UnitOfWork(
-            eng
-        ) as u:
-            legacy.setattr(owning, "matches_mineral_decision", lambda *a, **kw: True)
+        with (
+            monkeypatch.context() as legacy,
+            mr.SqlAlchemyRecipeNutritionV2UnitOfWork(eng) as u,
+        ):
+            legacy.setattr(
+                owning, "matches_prepared_mr_decision", lambda *a, **kw: True
+            )
             v = cat.append_trusted_version_in_scope(
                 u, rid, spec.trusted_recipe_seed.version
             )
@@ -681,6 +689,7 @@ def test_committed_concurrent_recipe_append_cannot_be_repaired_by_the_mineral_wr
     database, subjects
 ):
     from threading import Event
+
     from sqlalchemy import event
 
     d = subjects["4.1"]

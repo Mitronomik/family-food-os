@@ -131,6 +131,7 @@ COMPATIBLE_PLANNER_INPUT_BOUNDARY_BLOBS = {
             "7d754da44852e673c147b002a088fbd397e58f45",
             "83010336d879257eb504310a06b9e25c8f65fa93",
             "cc6ab616af631ab367c5b23477e765d55316bca7",
+            "101902cc900d2b736dd72fd1a50648d87f6a181b",
         }
     ),
     (

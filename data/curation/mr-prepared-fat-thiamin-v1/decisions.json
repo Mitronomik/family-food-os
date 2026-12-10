@@ -1,0 +1,133 @@
+{
+  "policy": "MR_PREPARED_FAT_THIAMIN_V1",
+  "document_sha256": "973acb53eee7a04c76853dff80988a0f9b70e704495b715639cd8a34a747293e",
+  "section": "APPENDIX_5",
+  "basis": "one declared prepared portion",
+  "method": "NOT_STATED",
+  "decision": "https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7581738506",
+  "predecessor_manifest_sha256": "f7f97465dc98f22e62400d1f09d62972dabb9cd24b3524c7334d692a9570a0ae",
+  "inherited_fields": {
+    "ENERGY_KCAL": "original approved energy at the selected output_g, pinned by the predecessor decision",
+    "CALCIUM": "Ca",
+    "MAGNESIUM": "Mg",
+    "PHOSPHORUS": "P",
+    "IRON": "Fe"
+  },
+  "cards": {
+    "1.2а": {
+      "recipe_code": "MR2019_1_2A_VEGETARIAN_CABBAGE_SOUP",
+      "source_card_sha256": "b209172357918043f9f92d485a8967a71d41dbcfaf69609ecb3781af983b45a9",
+      "variant": "12_PLUS",
+      "output_g": "350",
+      "predecessor_review_reference": "data/curation/mr-prepared-minerals-v1/decisions.json#cards.1.2а@sha256:4c218498ae46ac3094d1ac037a40add8fa4a74176253ca1f507d453ab25c0da4",
+      "cells": {
+        "FAT_TOTAL": {
+          "column": "Ж",
+          "unit": "g",
+          "lexeme": "6,3"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "hold": "NON_NUMERIC_SOURCE_LEXEME",
+          "source_lexeme": "о, 3"
+        }
+      }
+    },
+    "2.14": {
+      "recipe_code": "MR2019_2_14_BOILED_CHICKEN_CATEGORY_1",
+      "source_card_sha256": "6b5a0849d1ff302115045dd557096e4f52d17b14ebe67c90dd51603ac58fdcf6",
+      "variant": "12_PLUS",
+      "output_g": "110",
+      "predecessor_review_reference": "data/curation/mr-prepared-minerals-v1/decisions.json#cards.2.14@sha256:bd07fad4e2123904861479a179293da917ad442d54bd8371e8fddb7d8b13473d",
+      "cells": {
+        "FAT_TOTAL": {
+          "column": "Ж",
+          "unit": "g",
+          "lexeme": "20,6"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,1"
+        }
+      }
+    },
+    "2.15": {
+      "recipe_code": "MR2019_2_15_STEAMED_CHICKEN_SOUFFLE",
+      "source_card_sha256": "2526913820833b13f7cdc5d9b480b1dd8cda27104aba98792dda040a2f3d543a",
+      "variant": "12_PLUS",
+      "output_g": "115",
+      "predecessor_review_reference": "data/curation/mr-prepared-minerals-v1/decisions.json#cards.2.15@sha256:5e5f1893e6b2e2bd7256005614739dfc75f2d974c7a057ebd5d5114465dc22e0",
+      "cells": {
+        "FAT_TOTAL": {
+          "column": "Ж",
+          "unit": "g",
+          "lexeme": "21,7"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,2"
+        }
+      }
+    },
+    "4.1": {
+      "recipe_code": "HARD_BOILED_EGG",
+      "source_card_sha256": "804fb64a7bec1bbe17f1f79a510d672f89f8da3f808a5f0a68e796287c49ccd7",
+      "variant": "SINGLE_DECLARED_OUTPUT",
+      "output_g": "40",
+      "predecessor_review_reference": "data/curation/mr-prepared-minerals-v1/decisions.json#cards.4.1@sha256:8c4d04afff2836c2e3e6ed42b54b5e04072bc0e0dacf5789cd2fe853ca5a099a",
+      "cells": {
+        "FAT_TOTAL": {
+          "column": "Ж",
+          "unit": "g",
+          "lexeme": "4,6"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,03"
+        }
+      }
+    },
+    "6.9": {
+      "recipe_code": "MR2019_6_9_VERMICELLI_HARD_CHEESE",
+      "source_card_sha256": "5386cfcbef7c64dbd4c09d5e6737def2cebd0e051bd313052adb1b4f04063b5c",
+      "variant": "12_PLUS",
+      "output_g": "120",
+      "predecessor_review_reference": "data/curation/mr-prepared-minerals-v1/decisions.json#cards.6.9@sha256:005e4452796f37df1a5a7bfeaab5c80b63e5fc19bf2ce7e2f714ada5bd0dc7b1",
+      "cells": {
+        "FAT_TOTAL": {
+          "column": "Ж",
+          "unit": "g",
+          "lexeme": "6,7"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,1"
+        }
+      }
+    },
+    "6.19": {
+      "recipe_code": "MR2019_6_19_BAKED_MACARONI_HARD_CHEESE",
+      "source_card_sha256": "d6b6acab547af575ac10e74812dd1eec119fc839fbfc5baef047a593a4126ec4",
+      "variant": "12_PLUS",
+      "output_g": "180",
+      "predecessor_review_reference": "data/curation/mr-prepared-minerals-v1/decisions.json#cards.6.19@sha256:b9986f6543cd1bf0e713fef39532c0ce1dcf0055c526ff358b4b1b9f40e267c0",
+      "cells": {
+        "FAT_TOTAL": {
+          "column": "Ж",
+          "unit": "g",
+          "lexeme": "10,9"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,1"
+        }
+      }
+    }
+  }
+}

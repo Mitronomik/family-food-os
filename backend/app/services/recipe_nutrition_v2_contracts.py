@@ -1,7 +1,8 @@
 """Driver-independent Step 10-A Recipe Nutrition V2 persistence ports."""
 
+import json
 from types import TracebackType
-from typing import Protocol, Self
+from typing import TYPE_CHECKING, Protocol, Self
 from uuid import UUID
 
 from app.domain.food_composition import FoodCompositionVersion
@@ -17,6 +18,32 @@ from app.services.nutrient_vector_contracts import (
     NutrientRegistryReader,
     NutrientVectorReader,
 )
+
+if TYPE_CHECKING:
+    from app.services.recipe_nutrition_v2 import ReviewedPreparedRecipeNutritionSpec
+
+
+def prepared_value_provenance(
+    recipe_code: str,
+    source: "ReviewedPreparedRecipeNutritionSpec | PreparedRecipeNutritionAuthority",
+    source_id: str,
+) -> str:
+    """Canonical row provenance shared by publication and MR decision readback."""
+    return json.dumps(
+        {
+            "schema_version": "R1F_PREPARED_OUTPUT_VALUE_V1",
+            "recipe_code": recipe_code,
+            "source_name": source.source_name,
+            "source_id": source_id,
+            "source_version": source.source_version,
+            "source_locator": source.source_locator,
+            "source_document_sha256": source.source_document_sha256,
+            "review_reference": source.review_reference,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
 
 
 class RecipeNutritionV2RecipeReader(Protocol):
