@@ -10,8 +10,8 @@ from app.domain import mr_prepared_mineral_policy as policy
 from app.domain.food_composition import calculation_context
 from app.domain.nutrient_vector_backfill_v1 import value_set_digest
 from app.services.food_recipes import (
-    _fixture_persisted_seed,
     TrustedRecipeSeed,
+    _fixture_persisted_seed,
     trusted_recipe_seed_matches,
 )
 from app.services.pr10_ff_manifest_loader import project_trusted_version_seed
@@ -132,6 +132,9 @@ def matches_mineral_decision(scope, detail, source, amounts, *, historical):
         or predecessor.version.version_number != 1
         or predecessor.version.created_from_version_id is not None
         or predecessor.recipe.id != detail.recipe.id
+        or any(
+            scope.bindings.get(row.id) is not None for row in predecessor.ingredients
+        )
     ):
         return False
     old = scope.prepared.get_authority(predecessor.version.id)

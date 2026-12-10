@@ -468,3 +468,47 @@ def test_cold_untrusted_restore_rechecks_parent_and_rows(
         assert legacy._rows(damaged) == before
     finally:
         cold.dispose()
+
+
+def test_competing_authority_on_v1_blocks_both_successors(database, engine, subjects):
+    soup = subjects["1.2а"]
+    v2 = minerals._publish(engine, soup)
+    v3 = portions._publish(engine, soup)
+    neighbor = subjects["4.1"]
+    minerals._publish(engine, neighbor)
+    unaffected = portions._publish(engine, neighbor)
+
+    catalogue = minerals.create_food_recipe_catalogue_service(engine)
+    v1 = catalogue.get_version(v2.version_id).created_from_version_id
+    with sqlite3.connect(database.path) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        # Model a pre-existing, FK-valid input binding alongside the prepared authority.
+        ingredient, composition = db.execute(
+            "SELECT i.id, c.id FROM food_recipe_ingredients i JOIN food_composition_versions c "
+            "ON c.food_ingredient_id = i.food_ingredient_id WHERE i.recipe_version_id = ? "
+            "ORDER BY i.position, c.version LIMIT 1",
+            (v1.hex,),
+        ).fetchone()
+        db.execute(
+            "INSERT INTO recipe_ingredient_composition_bindings "
+            "(recipe_ingredient_id, composition_version_id, registry_version, nutrient_set_version, "
+            "composition_calculation_version, recipe_calculation_version, created_at) "
+            "VALUES (?, ?, 'RU_NUTRIENT_REGISTRY_V2', 'RECIPE_V2_NUTRIENT_SET_V1', "
+            "'FOOD_COMPOSITION_APPLICABILITY_V2', 'RECIPE_COMPOSITION_NUTRITION_V1', "
+            "'2026-12-10 00:00:00.000000')",
+            (ingredient, composition),
+        )
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    before = legacy._rows(database)
+    service = minerals.create_recipe_nutrition_v2_service(engine)
+    for pin in (v1, v2.version_id, v3.version_id):
+        _assert_unreadable(service, pin)
+    for spec in (minerals.mineral_spec(soup), portions.portion_spec(soup)):
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            service.publish_prepared(spec)
+    with pytest.raises(RecipeNutritionV2ConflictError):
+        portions._publish(engine, soup)
+    assert service.prepared_canonical_nutrition(
+        unaffected.version_id
+    ).per_serving_amount("THIAMIN") == Decimal("0.03")
+    assert before == legacy._rows(database)
