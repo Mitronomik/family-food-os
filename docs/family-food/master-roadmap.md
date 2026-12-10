@@ -286,6 +286,9 @@ changes them:
 
 ## 5. Canonical master sequence
 
+**Owner decision of 2026-12-10, #320.** Within Composite Meal Planning / Menu-first Data Recovery, finish the accepted #374 runtime, audit the full active recipe corpus, then address shared dependencies that unlock complete prepared dishes. Prove one individually assigned composite lunch with Shopping before broadening meal roles and verifying a realistic week. Qualification and future catalogue work follow the [product-first batch contract](data-corpus-v1.md#product-first-recipe-qualification). PR10-A2/D3, PR10-B/C, PR10-PDF and technical Gate 2 retain their own sequence, frozen fixture and acceptance criteria. The existing Consumer Core, safe batches, feedback and shared-deployment release gates continue to govern beta readiness.
+
+
 ```text
 ✅ PR0   Frozen Fork
 ✅ PR1   Identity Detox
