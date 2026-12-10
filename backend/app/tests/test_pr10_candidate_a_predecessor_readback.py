@@ -534,7 +534,16 @@ def test_blocks_prepared_authority_loss_or_drift_without_repair(
     assert "prepared" not in report
 
 
-def test_blocks_resealed_prepared_value_for_previously_unknown_nutrient(snapshot):
+@pytest.mark.parametrize(
+    ("reseal", "reason"),
+    [
+        (True, "PREPARED_NUTRIENT_PARTITION_MISMATCH"),
+        (False, "PREPARED_AUTHORITY_INVALID"),
+    ],
+)
+def test_blocks_resealed_prepared_value_for_previously_unknown_nutrient(
+    snapshot, reseal, reason
+):
     nutrient = "CALCIUM"
     baseline_report = audit(snapshot)
     assert baseline_report["status"] == "PREDECESSOR_MATCH"
@@ -561,13 +570,14 @@ def test_blocks_resealed_prepared_value_for_previously_unknown_nutrient(snapshot
             ),
         )
         assert inserted.rowcount == 1
-        conn.execute(
-            "UPDATE recipe_prepared_nutrition_authorities "
-            "SET value_count = ?, value_sha256 = ? WHERE recipe_version_id = ?",
-            (len(values), digest, energy["recipe_version_id"].hex),
-        )
+        if reseal:
+            conn.execute(
+                "UPDATE recipe_prepared_nutrition_authorities "
+                "SET value_count = ?, value_sha256 = ? WHERE recipe_version_id = ?",
+                (len(values), digest, energy["recipe_version_id"].hex),
+            )
 
-    report = assert_blocked_unchanged(snapshot, "PREPARED_NUTRIENT_PARTITION_MISMATCH")
+    report = assert_blocked_unchanged(snapshot, reason)
     assert "prepared" not in report
 
 

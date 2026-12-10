@@ -5,6 +5,7 @@ from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
 from app.db.config import DatabaseConfig
 from app.domain.composite_lunch_selection import _member_nutrients
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
@@ -40,7 +41,17 @@ def _save_week(engine, setup, *, second_member_goulash):
     return saved, _internal(engine).generate_diagnostic(setup.home.id, saved.plan.id)
 
 
-def test_published_servings_and_shopping_on_two_pinned_weeks(tmp_path):
+@pytest.mark.parametrize(
+    ("goulash_for_b", "totals_for_b"),
+    [
+        (Decimal(1), ("19.4", "118.1", "57.3", "203.3", "3.18")),
+        (Decimal("0.5"), ("12.85", "112.1", "47.8", "136.8", "2.19")),
+    ],
+    ids=["equal-portions", "individual-portions"],
+)
+def test_published_servings_and_shopping_on_two_pinned_weeks(
+    tmp_path, goulash_for_b, totals_for_b
+):
     cfg = DatabaseConfig(path=tmp_path / "week.sqlite")
     seed_dc4_a3_russian_step_corrections(cfg)
     publish_mr_prepared_minerals(cfg)
@@ -57,7 +68,7 @@ def test_published_servings_and_shopping_on_two_pinned_weeks(tmp_path):
 
         current = _setup(engine)
         new_plan, shopping = _save_week(
-            engine, current, second_member_goulash=Decimal("0.5")
+            engine, current, second_member_goulash=goulash_for_b
         )
         assert not shopping.unresolved
         (composition,) = new_plan.compositions
@@ -105,7 +116,7 @@ def test_published_servings_and_shopping_on_two_pinned_weeks(tmp_path):
             members,
             (
                 ("19.4", "118.1", "57.3", "203.3", "3.18"),
-                ("12.85", "112.1", "47.8", "136.8", "2.19"),
+                totals_for_b,
             ),
             strict=True,
         ):
@@ -120,7 +131,7 @@ def test_published_servings_and_shopping_on_two_pinned_weeks(tmp_path):
             (str(recipe.version.id), str(line.id)): line.quantity
             * portions
             / recipe.version.base_servings
-            for recipe, portions in ((soup, Decimal(2)), (goulash, Decimal("1.5")))
+            for recipe, portions in ((soup, Decimal(2)), (goulash, 1 + goulash_for_b))
             for line in recipe.ingredients
         }
         assert len(ledger) == len(expected_demand) == 14
