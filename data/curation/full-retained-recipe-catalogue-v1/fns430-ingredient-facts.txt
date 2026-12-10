@@ -115,7 +115,7 @@
 36|1 tbsp|garlic|finely chopped|
 36|1 tbsp|chili powder||X
 36|1/2 tsp|salt||
-36|1/4 tsp|black pepper||
+36|1/2 tsp|black pepper||
 38|2 cup|great northern beans|dry|
 38|3 cup|water|soak, discarded|
 38|1/2 cup|onion|chopped|
