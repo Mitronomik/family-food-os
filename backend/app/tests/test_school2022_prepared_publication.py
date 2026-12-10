@@ -188,25 +188,33 @@ def test_tampered_parent_holds_one_card_and_preserves_every_original_row(
     )
 
 
-def test_invalid_step_sequence_conflicts_only_its_source_card(database):
+@pytest.mark.parametrize("damage", ["step_gap", "invalid_seal"])
+def test_invalid_history_conflicts_only_its_source_card(database, damage):
     first_card = publisher.school_cards()[0]
     with sqlite3.connect(database.path) as conn:
-        (step_id,) = conn.execute(
-            "SELECT s.id FROM food_recipe_steps s "
-            "JOIN food_recipe_versions v ON v.id = s.recipe_version_id "
+        (version_id,) = conn.execute(
+            "SELECT v.id FROM food_recipe_versions v "
             "JOIN food_recipes r ON r.id = v.recipe_id "
-            "WHERE r.canonical_code = ? ORDER BY v.version_number DESC, "
-            "s.position DESC LIMIT 1",
+            "WHERE r.canonical_code = ? ORDER BY v.version_number DESC LIMIT 1",
             (first_card.recipe_code,),
         ).fetchone()
+        if damage == "step_gap":
+            trigger_name = "trg_food_recipe_steps_no_update"
+            update = (
+                "UPDATE food_recipe_steps SET position = position + 1 WHERE id = "
+                "(SELECT id FROM food_recipe_steps WHERE recipe_version_id = ? "
+                "ORDER BY position DESC LIMIT 1)"
+            )
+            params = (version_id,)
+        else:
+            trigger_name = "recipe_prepared_nutrition_authorities_no_update"
+            update = "UPDATE recipe_prepared_nutrition_authorities SET value_sha256 = ? WHERE recipe_version_id = ?"
+            params = ("g" * 64, version_id)
         (trigger,) = conn.execute(
-            "SELECT sql FROM sqlite_master WHERE name = 'trg_food_recipe_steps_no_update'"
+            "SELECT sql FROM sqlite_master WHERE name = ?", (trigger_name,)
         ).fetchone()
-        conn.execute("DROP TRIGGER trg_food_recipe_steps_no_update")
-        conn.execute(
-            "UPDATE food_recipe_steps SET position = position + 1 WHERE id = ?",
-            (step_id,),
-        )
+        conn.execute(f"DROP TRIGGER {trigger_name}")
+        assert conn.execute(update, params).rowcount == 1
         conn.execute(trigger)
     before = _rows(database)
     receipts = publisher.publish_school2022_prepared_portions(database)

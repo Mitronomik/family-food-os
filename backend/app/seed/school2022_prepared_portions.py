@@ -1,9 +1,9 @@
 """Publish source-declared School2022 nutrients on immutable RecipeVersion successors."""
 
 from dataclasses import replace
+from decimal import InvalidOperation
 
 from app.db.config import DatabaseConfig
-from app.domain.errors import DomainValidationError
 from app.domain.recipe_nutrition_v2 import NUTRIENT_CODES
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
 from app.persistence.sqlalchemy_core.food_recipe_composition import (
@@ -124,7 +124,9 @@ def publish_school2022_prepared_portions(config: DatabaseConfig) -> tuple[Receip
             try:
                 result = _publish_card(engine, card)
             except (
-                DomainValidationError,
+                # Persisted value objects validate UUIDs, Decimal text and seals on read.
+                ValueError,
+                InvalidOperation,
                 FoodIngredientResolutionError,
                 RecipeCatalogueConflictError,
                 RecipeCataloguePersistenceConflictError,
