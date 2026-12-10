@@ -19,6 +19,7 @@ from app.persistence.sqlalchemy_core.food_composition_repository import (
 )
 from app.persistence.sqlalchemy_core.food_ingredient_repositories import (
     SqlAlchemyFoodIngredientRepository,
+    SqlAlchemyFoodNutritionProfileRepository,
 )
 from app.persistence.sqlalchemy_core.food_recipe_repositories import (
     SqlAlchemyRecipeRepository,
@@ -27,6 +28,9 @@ from app.persistence.sqlalchemy_core.food_recipe_repositories import (
 from app.persistence.sqlalchemy_core.nutrient_vector_repository import (
     SqlAlchemyNutrientRegistryRepository,
     SqlAlchemyNutrientVectorRepository,
+)
+from app.persistence.sqlalchemy_core.nutrition_evidence_repositories import (
+    SqlAlchemyNutritionEvidenceRepository,
 )
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2_tables import (
     recipe_ingredient_composition_bindings_table,
@@ -211,6 +215,14 @@ class SqlAlchemyPreparedRecipeNutritionRepository:
 
 
 class _Repositories:
+    @property
+    def evidence(self):
+        return SqlAlchemyNutritionEvidenceRepository(self.adapter_connection)
+
+    @property
+    def nutrition_profiles(self):
+        return SqlAlchemyFoodNutritionProfileRepository(self.adapter_connection)
+
     @property
     def recipes(self):
         return SqlAlchemyRecipeRepository(self.adapter_connection)

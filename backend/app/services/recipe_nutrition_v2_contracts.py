@@ -18,6 +18,8 @@ from app.services.nutrient_vector_contracts import (
     NutrientRegistryReader,
     NutrientVectorReader,
 )
+from app.services.nutrition_contracts import NutritionProfileReader
+from app.services.nutrition_evidence_contracts import NutritionEvidenceReader
 
 if TYPE_CHECKING:
     from app.services.recipe_nutrition_v2 import ReviewedPreparedRecipeNutritionSpec
@@ -100,6 +102,12 @@ class PreparedRecipeNutritionRepository(Protocol):
 
 
 class RecipeNutritionV2ReadScope(Protocol):
+    @property
+    def evidence(self) -> NutritionEvidenceReader: ...
+
+    @property
+    def nutrition_profiles(self) -> NutritionProfileReader: ...
+
     @property
     def recipes(self) -> RecipeNutritionV2RecipeReader: ...
 
