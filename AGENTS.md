@@ -148,7 +148,7 @@ Read-only review excludes delivery. Task-contract/DoD requirements:
   mediation, least privilege, no direct LLM DB/shell/filesystem/general-network/
   payment authority, object authorization and secure-by-default gates.
 
-For recipe and food-data work, follow [product-first batch qualification](docs/family-food/data-corpus-v1.md#product-first-recipe-qualification). Choose the common blocker of a household action, apply accepted rules to all eligible records, and show consumption by the existing service and the remaining gates. A single-recipe runtime change requires a documented need for a new mechanism or a unique correction.
+For recipe and food-data work, follow [product-first batch qualification](docs/family-food/data-corpus-v1.md#product-first-recipe-qualification). Choose the common blocker of a household action, apply accepted rules to all eligible records, and show consumption by the existing service and the remaining gates. Before acquiring another source, check retained editions and unpublished variants alongside active versions. Track blocked dependencies separately and continue authorized independent work. A single-recipe runtime change requires a documented need for a new mechanism or a unique correction.
 
 ## Scope, delivery and verification
 
