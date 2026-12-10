@@ -1,6 +1,7 @@
 """Fresh, replay, local conflicts and atomic publication of the accepted School2022 class."""
 
 import shutil
+import sqlite3
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -179,6 +180,46 @@ def test_tampered_parent_holds_one_card_and_preserves_every_original_row(
     assert (
         conflict.recipe_code == code and conflict.version_id is None and conflict.held
     )
+    after = _rows(database)
+    assert all(before[name] <= after[name] for name in before)
+    assert (
+        after["food_recipe_versions"].total() - before["food_recipe_versions"].total()
+        == 36
+    )
+
+
+def test_invalid_step_sequence_conflicts_only_its_source_card(database):
+    first_card = publisher.school_cards()[0]
+    with sqlite3.connect(database.path) as conn:
+        (step_id,) = conn.execute(
+            "SELECT s.id FROM food_recipe_steps s "
+            "JOIN food_recipe_versions v ON v.id = s.recipe_version_id "
+            "JOIN food_recipes r ON r.id = v.recipe_id "
+            "WHERE r.canonical_code = ? ORDER BY v.version_number DESC, "
+            "s.position DESC LIMIT 1",
+            (first_card.recipe_code,),
+        ).fetchone()
+        (trigger,) = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'trg_food_recipe_steps_no_update'"
+        ).fetchone()
+        conn.execute("DROP TRIGGER trg_food_recipe_steps_no_update")
+        conn.execute(
+            "UPDATE food_recipe_steps SET position = position + 1 WHERE id = ?",
+            (step_id,),
+        )
+        conn.execute(trigger)
+    before = _rows(database)
+    receipts = publisher.publish_school2022_prepared_portions(database)
+    assert Counter(r.status for r in receipts) == {
+        "FRESH": 36,
+        "CONFLICT": 1,
+        "HELD": 1,
+    }
+    conflict = receipts[0]
+    assert (
+        conflict.recipe_code == first_card.recipe_code and conflict.status == "CONFLICT"
+    )
+    assert conflict.version_id is None and not conflict.admitted and conflict.held
     after = _rows(database)
     assert all(before[name] <= after[name] for name in before)
     assert (
