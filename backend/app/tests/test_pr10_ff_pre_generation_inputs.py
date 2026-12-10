@@ -147,12 +147,18 @@ def test_exact_planner_boundary_compatibility_keeps_original_source_pin(monkeypa
                 "83010336d879257eb504310a06b9e25c8f65fa93",
                 "cc6ab616af631ab367c5b23477e765d55316bca7",
                 "101902cc900d2b736dd72fd1a50648d87f6a181b",
+                "7295fd637d70ef1e80892728597e4c4e6363f8f3",
             }
         ),
         (
             "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py",
             "f851a6c4dac9882e6fced28b8f69df73dba2573c",
-        ): frozenset({"321ac12d23e774d9a8608b726b87b20d0ebd85c7"}),
+        ): frozenset(
+            {
+                "321ac12d23e774d9a8608b726b87b20d0ebd85c7",
+                "11411de63824f1cc900cd66fd25d5d0ff936f79f",
+            }
+        ),
         # #369 preserves the historical v1 publication receipt after a successor.
         (
             "backend/app/seed/r1f_prepared_output.py",

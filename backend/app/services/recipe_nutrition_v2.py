@@ -1,6 +1,6 @@
 """Step 10-A composition-backed canonical RecipeVersion Nutrition."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
@@ -61,6 +61,11 @@ from app.services.recipe_nutrition_v2_contracts import (
     RecipeNutritionV2ReadScope,
     RecipeNutritionV2UnitOfWork,
     prepared_value_provenance,
+)
+from app.services.recipe_raw_input_contributions import (
+    RawInputContribution,
+    RawInputPin,
+    calculate_raw_input_contributions,
 )
 
 ReadScopeFactory = Callable[[], RecipeNutritionV2ReadScope]
@@ -285,6 +290,16 @@ class RecipeNutritionV2Service:
         self._write_scope_factory = write_scope_factory
         self._legacy_recipe_nutrition = legacy_recipe_nutrition
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+
+    def raw_input_contributions(
+        self,
+        pins: Iterable[RawInputPin],
+        *,
+        nutrient_codes: Iterable[str] = NUTRIENT_CODES,
+    ) -> tuple[RawInputContribution, ...]:
+        """Read source-qualified raw ingredient amounts from a single snapshot."""
+        with self._read_scope_factory() as scope, localcontext(calculation_context()):
+            return calculate_raw_input_contributions(scope, pins, nutrient_codes)
 
     def expected_hot_yield(
         self,
