@@ -107,3 +107,20 @@ completed SUCCESS, 37 fresh + 1 held, 37 exact replay + 1 held and 407 admitted
 fields; focused consumer/history/rollback and authority tests passed. This
 reproduces #379, not a new #380 production result. New HEAD CI and independent
 review are required. No publication or merge is claimed.
+
+## Repeat-review static acceptance correction
+
+[Review #380](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7615356088)
+requires complete frozen-ledger validation rather than only the School/FNS
+subsets. Run `python -m scripts.validate_full_retained_catalogue` and
+`python -m unittest -v scripts.test_validate_full_retained_catalogue` in
+an exact checkout. The verifier checks 17 independent accepted-base Git blob
+pins, all 1039 cohort memberships, exact crosswalk/route joins, historic
+blockers, DC4 links, USSR82 CSV shards, PR4/PR6 joins, donor references and
+known overlaps, School dispositions and corrected FNS facts. Eight tests
+include duplicate keys, wrong references/counts, attempted promotion, and
+input/digest substitution. CI executes them before accepted runtime replay.
+The static scope covers the existing ledger, not the still-unreconciled
+additional retained source families; it grants no new scientific authority.
+Previous HEAD b4eb1a55 replay (233 focused tests) is review evidence, not
+new publication. New CI and independent review remain required.
