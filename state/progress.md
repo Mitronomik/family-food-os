@@ -1,3 +1,7 @@
+## 11 декабря — #380: adversarial restore PASS, Ruff correction
+
+HEAD `5c22b4925cb7e9ae66ef11fdd78f47dafe895ee0`: 31/32 workflows SUCCESS, Core and PR10 A/B workflow SUCCESS. Actual retained replay job 150111638199: 33 V2 + 233 legacy tests PASS, 11 ledger tests, 6/6 identity fingerprints, 0 writes. Only focused-format job 150111638881 failed SIM117 (nested with); combine contexts without changing assertions. New exact-head CI pending. No runtime, data or authority change. Next independent form/manifest review, ordinary publication only after approval. Keep Draft/full scope.
+
 ## 11 декабря — #380: DC4 identity receipt 6/6; исправление adversarial fixture
 
 Вход `f93296c4edf9740ebc5e2dbb7f70eb09ad057acb`: actual DC4 6/6 fingerprints, 0 writes; 32/33 V2 tests PASS, один fixture setup rejected by immutable trigger. Исправление только теста и handoff; новая регрессия ожидается. [Квитанция](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#actual-disposable-dc4-readback-and-adversarial-fixture-correction). Production 0.

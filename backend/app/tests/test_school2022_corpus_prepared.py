@@ -239,9 +239,11 @@ def test_cold_read_and_replay_reject_changed_ingredient(
     else:
         original_rows = _rows(database)
         # Ordinary writes cannot rebind immutable ingredient rows.
-        with sqlite3.connect(database.path) as connection:
-            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
-                _rebind_rice_row(connection, receipt.version_id)
+        with (
+            sqlite3.connect(database.path) as connection,
+            pytest.raises(sqlite3.IntegrityError, match="immutable"),
+        ):
+            _rebind_rice_row(connection, receipt.version_id)
         assert _rows(database) == original_rows
         restored = _restore_with_wrong_ingredient(
             database, tmp_path / "rebound.sqlite", receipt.version_id
