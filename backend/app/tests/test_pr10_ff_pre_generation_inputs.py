@@ -359,3 +359,43 @@ def test_school_reader_rejects_changed_dependency(monkeypatch, relative):
         inputs.PreflightNoGo, match=f"source Git blob drift: {relative}"
     ):
         inputs._assert_source_integrity()
+
+
+def test_school_v2_combination_rejects_partial_persistence_revert(monkeypatch):
+    restored = "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py"
+    source_blob = inputs._source_blob
+
+    def mixed_source(root, relative):
+        if relative == restored:
+            return inputs.PINNED_SOURCE_BLOBS[restored]
+        return source_blob(root, relative)
+
+    monkeypatch.setattr(inputs, "_source_blob", mixed_source)
+    with pytest.raises(inputs.PreflightNoGo, match="source Git blob drift"):
+        inputs._assert_source_integrity()
+
+
+def test_school_legacy_combination_remains_accepted(monkeypatch):
+    def legacy_source(root, relative):
+        if relative in inputs.SCHOOL2022_LEGACY_READERS:
+            return inputs.SCHOOL2022_LEGACY_READERS[relative][1]
+        if relative in inputs.SCHOOL2022_LEGACY_DEPENDENCIES:
+            return inputs.SCHOOL2022_LEGACY_DEPENDENCIES[relative]
+        return inputs.PINNED_SOURCE_BLOBS[relative]
+
+    monkeypatch.setattr(inputs, "_source_blob", legacy_source)
+    inputs._assert_source_integrity()
+
+
+def test_school_v2_rejects_changed_policy_dependency(monkeypatch):
+    relative = "backend/app/services/school2022_corpus_prepared.py"
+    source_blob = inputs._source_blob
+
+    def changed(root, path):
+        if path == relative:
+            return "0" * 40
+        return source_blob(root, path)
+
+    monkeypatch.setattr(inputs, "_source_blob", changed)
+    with pytest.raises(inputs.PreflightNoGo, match=f"source Git blob drift: {relative}"):
+        inputs._assert_source_integrity()
