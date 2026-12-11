@@ -1,3 +1,7 @@
+## 12 декабря — #380: next simple side candidate batch
+
+[Simple sides batch and readback](../docs/family-food/school2022-simple-sides-and-shared-form-batch-2026-12-12.md): verified retained PDF/member and qualification ZIP, visual pp14/81/135, source facts/digests checked; two independent candidate-only records SHA-256 `d835e8219596f028d561473d711bb193dc5dc04f4c7f4e50050cd61950dfb0d2`, 7 source rows and 24 positive fields, 84 UNKNOWN. Target readback test added for cabbage/beet/bulgur, no runtime or policy changes, CI pending. Apple role and chicken branch/process held. No new ordinary publication beyond accepted potato. Full #320 remains open.
+
 ## 12 декабря — #380: first actual ordinary disposable DC4 publication
 
 `f39c3dd0abf910ff9ef5ef8d0dbbfdaf6997082b` green 32/32. [Первая штатная публикация](../docs/family-food/school2022-v2-potato-publication-authority-2026-12-11.md#ordinary-production-policy-receipt--2026-12-12): actual ordinary-policy log fresh 1/replay 1/available 12/activated 0, positive test 35 passed no skip; exact 6-table deltas, stable IDs, cold current+historical, 42 UNKNOWN, legacy 233/37+1/407 unchanged; 5671 backend, 643 launcher +2 skip, PR10 33 and A/B identical. [Следующая группа и кандидат капусты](../docs/family-food/school2022-carrot-next-batch-qualification-2026-12-12.md): exact cabbage source/candidate and proposed 10 bindings, 13 route dispositions. No policy change; 0 new publications beyond potato, no activation, no household DB. New candidate data/docs CI pending.

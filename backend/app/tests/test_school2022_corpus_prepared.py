@@ -284,6 +284,76 @@ def test_candidate_identity_receipt(database, engine):
     )
 
 
+def test_next_candidate_group_identity_and_lineage_receipt(database, engine):
+    """Read candidate target identities/lineage, never confer authority or write."""
+    before = _rows(database)
+    paths = (
+        "revision-2026-12-12-cabbage-candidate-r1.json",
+        "revision-2026-12-12-simple-sides-candidate-r1.json",
+    )
+    candidates = []
+    candidate_state = "CANDIDATE_ONLY_NO_ACTIVE_OR_HISTORICAL_PERMISSION"
+    for path in paths:
+        obj = json.loads((policy.ROOT / policy.PACKAGE / path).read_bytes())
+        assert obj["review_state"] == candidate_state
+        candidates.extend(obj["records"])
+    assert len(candidates) == 3
+    receipt = []
+    with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
+        versions = [
+            version
+            for recipe in scope.recipes.list_all()
+            for version in scope.versions.list_for_recipe(recipe.id)
+        ]
+        for row in candidates:
+            identities = []
+            for ingredient in row["ingredients"]:
+                assert ingredient["form_review"].startswith("PROPOSED_")
+                binding = ingredient["identity_binding"]
+                code = ingredient["food_code"]
+                food = scope.food_ingredients.get_by_code(code)
+                assert food is not None and food.is_active
+                assert scope.food_ingredients.get(food.id) == food
+                actual = policy.food_identity_snapshot(food)
+                assert actual == binding["expected"]
+                assert policy.food_identity_sha256(actual) == binding["identity_sha256"]
+                identities.append(
+                    {
+                        "canonical_code": code,
+                        "target_uuid": str(food.id),
+                        "identity_sha256": binding["identity_sha256"],
+                    }
+                )
+            assert len({i["target_uuid"] for i in identities}) == len(identities)
+            assert scope.recipes.get_by_code(row["canonical_code"]) is None
+            assert not any(
+                version.source_name == row["source_name"]
+                and version.source_recipe_id == row["source_recipe_id"]
+                and version.source_document_sha256 == policy.EDITION
+                for version in versions
+            )
+            receipt.append(
+                {
+                    "recipe_code": row["canonical_code"],
+                    "source_recipe_id": row["source_recipe_id"],
+                    "existing_source_versions": 0,
+                    "identities": identities,
+                }
+            )
+    assert _rows(database) == before
+    print(
+        json.dumps(
+            {
+                "scope": "NEXT_CANDIDATE_GROUP_DC4_READBACK",
+                "review": "CANDIDATE_ONLY_NO_PRODUCTION_AUTHORITY",
+                "records": receipt,
+                "writes": 0,
+            },
+            sort_keys=True,
+        )
+    )
+
+
 @pytest.mark.parametrize(
     "damage",
     ["candidate", "source", "proposed", "missing", "wrong_code", "wrong_digest"],
