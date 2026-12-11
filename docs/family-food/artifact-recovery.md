@@ -91,30 +91,97 @@ For a data-delivery or handoff that depends on external artifacts:
 ## Recovery backlog for #380 (observed 2026-12-11)
 
 The public repository contains the prior pin/evidence, not the original bytes.
-In the available environment the named files were not located. The existing
-Drive source-artifacts folder returned no visible children; Library searches
-found no exact matching archives. Git contents access works, but direct
-`git ls-remote` failed DNS in this environment. No original file has been restored,
-uploaded or rehashed in this pass. These are access observations, not proof that
-the owner's copies are lost. Neither existing Actions receipts nor the 1039
-accounting records establish complete recovery.
+Initial text searches of Library and the empty Drive source-artifacts folder
+missed the binary files. A metadata listing sorted by size located four exact
+archives in the owner's Library; all four were re-materialized, hashed and
+passed ZIP CRC verification. Original bytes remain in Library. A second copy
+is now in private Google Drive `FamilyFoodOS/source-artifacts`: three original
+ZIPs and eight bytewise segments of the 206692075-byte v0.3 ZIP (the connector
+rejected uploading the whole file due to its size). The private
+`artifact-recovery-index-2026-12-11.json` records precise object IDs, versions,
+digests, recovery instructions, rights boundaries and remaining blockers.
+All eleven Drive data objects and both JSON manifests have matching provider
+SHA-256 and size metadata; every file was reported not shared. No public links,
+permissions changes or private object IDs are committed. The v0.3 segment
+manifest is in `corpus-v03-segments/corpus-v03-segment-manifest.json`.
+Fresh download of all bytes from Drive and runtime replay by a separate
+operator remain NOT_RUN. Git contents access works, but direct
+`git ls-remote` failed DNS in this environment. FNS-430 originals/derived
+curation package and a clean application catalogue replay are still open.
 
 | ID / expected file | Exact prior SHA-256 / size bytes | Pin and use | Recovery state |
 | --- | --- | --- | --- |
-| FOODOS_V7 / FoodOS_v7.zip | `61cd80113b926561c4cb4bb89173c58c4566553207c1dac3f1da508be2a4a24c` / 27890628 | [FoodOS-first contract](scientific-data-authority-2026-12-04.md); internal source, retain only within authorized scope | NOT_LOCATED |
-| CORPUS_V03 / FamilyFoodOS-corpus-0.3.0-2026-09-20.zip | `c0d90020798b2998e841328b9081f06f8197efda084b852aa8457fd41a5ce8ea` / 206692075 | [input lock](../../data/curation/corpus-v03-reconciliation/input-lock.json); 1320 manifest files, nine pinned inputs; includes School2022, MR and retained USSR82 materials | NOT_LOCATED |
+| FOODOS_V7 / FoodOS_v7.zip | `61cd80113b926561c4cb4bb89173c58c4566553207c1dac3f1da508be2a4a24c` / 27890628 | [FoodOS-first contract](scientific-data-authority-2026-12-04.md); internal source, retain only within authorized scope | RECOVERED_VERIFIED |
+| CORPUS_V03 / FamilyFoodOS-corpus-0.3.0-2026-09-20.zip | `c0d90020798b2998e841328b9081f06f8197efda084b852aa8457fd41a5ce8ea` / 206692075 | [input lock](../../data/curation/corpus-v03-reconciliation/input-lock.json); 1320 manifest files, nine pinned inputs; includes School2022, MR and retained USSR82 materials | RECOVERED_VERIFIED |
 | FNS430_CURATION / FNS430-curation-batch.zip | `3cd582c5774f70571f886519a58739717c29f7dd421a8c3b34b92b167f58df1a` / unknown | [#320 checkpoint](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7593229428); internal derivative package including scripts and SHA256SUMS; preserve rights boundary | NOT_LOCATED |
 | FNS430_PDF / HarvestofRecipes.pdf | `36582eae02afef1fbb3e9b5ae3e1a2409c73bb84a60e8c40d53e486fad56169e` / unknown | [#378 inventory](corpus-v03-integration-plan.md); [official source](https://fns-prod.azureedge.us/sites/default/files/resource-files/HarvestofRecipes.pdf); [GovInfo locator](https://www.govinfo.gov/app/details/GOVPUB-A98-PURL-gpo93692) is an alternative retrieval candidate, not an accepted digest | NOT_LOCATED |
-| USDA_FOUNDATION_20261029_V2 / official corrected CSV ZIP | `c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a` / 4209875 | [scientific source contract](scientific-data-authority-2026-12-04.md); [official releases](https://fdc.nal.usda.gov/download-datasets/) | NOT_RUN |
-| USDA_SR_LEGACY_201804 / official CSV ZIP | `b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0` / 6074592 | same source contract; official releases | NOT_RUN |
-| DC1_XLSX_SET / eight required exact XLSX | per-file SHA-256 in [source-artifacts.json](../../data/curation/data-corpus-v1-dc1/source-artifacts.json) | existing DC1 full rebuild; do not conflate with missing v22.13 relationship shards or an archive container hash | NOT_RUN |
-| USSR82_V22_13_CHECKPOINT | `a42beb529d9e3f4d219908f37fdb2ed430229cee43c18d414ff817ed1ac81b97` / unknown | [existing PR39 mapping](../../data/curation/v22-13-map-a/README.md); inspect nested v0.3 archive and exact edition, do not claim independent source equality | NOT_LOCATED |
+| USDA_FOUNDATION_20261029_V2 / official corrected CSV ZIP | `c3158a5d1b758f56ef20ec76d93603d2bf872e739d51f5f3079e3ef46181351a` / 4209875 | [scientific source contract](scientific-data-authority-2026-12-04.md); [official releases](https://fdc.nal.usda.gov/download-datasets/) | RECOVERED_VERIFIED |
+| USDA_SR_LEGACY_201804 / official CSV ZIP | `b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0` / 6074592 | same source contract; official releases | RECOVERED_VERIFIED |
+| DC1_XLSX_SET / eight required exact XLSX | per-file SHA-256 in [source-artifacts.json](../../data/curation/data-corpus-v1-dc1/source-artifacts.json) | existing DC1 full rebuild; do not conflate with missing v22.13 relationship shards or an archive container hash | RECOVERED_VERIFIED |
+| USSR82_V22_13_CHECKPOINT | `a42beb529d9e3f4d219908f37fdb2ed430229cee43c18d414ff817ed1ac81b97` / unknown | [existing PR39 mapping](../../data/curation/v22-13-map-a/README.md); verified nested v0.3 checkpoint; separate edition/row semantics still require review | RECOVERED_VERIFIED |
 | CATALOGUE_REPLAY | no exact snapshot pin established in this pass | reconstruct non-personal DC4 and PR4-DATA2 bases separately using existing versioned seed/writer instructions and accepted receipts; avoid household data | NOT_RUN |
 | OTHER_RETAINED_SOURCES | individual editions/locators to reconcile | CACFP, FSS, SPKC, Livsmedelsverket, CNPP-11, DASH, ГИС ЗПП, ВШЭ, DGE, ФИЦ 2023 and remaining dossiers; [prior inventory](corpus-v03-integration-plan.md) | NOT_RUN |
 
 FoodOS inner SQLite is pinned separately: 146116608 bytes,
 SHA-256 `f7b5617948aae454046a9ee74a2ca89ebbe01bfc13bdac4c396cc56cdac8c0b4`.
 This is supplier source data, not the FamilyFoodOS application database.
+
+### Recovery receipt — 2026-12-11
+
+- Four exact archives recovered from Library, totaling 244867170 bytes.
+  Original Library locations: v0.3 in `FamilyFoodOS/source-artifacts`; FoodOS v7
+  and both named USDA ZIPs at Library root. Search/browse binary metadata rather
+  than relying on extracted-text search. Keep original Library copies intact.
+- v0.3: 1320/1320 internal manifest paths match length and SHA-256; FoodOS v7:
+  54/54 SHA256SUMS entries match, including pinned SQLite member.
+- Nested v22.13 ZIP matches its accepted SHA-256, CRC passes on all seven XLSX.
+  Eight required DC1 source files are present in nested v22.5/v22.13 checkpoints
+  and match all eight previously pinned file digests. The additional four
+  v22.13 row shards were found; this is evidence availability, not a decision
+  about their edition or semantics.
+- Drive: three original ZIP objects and all eight v0.3 parts verified through
+  provider byte count and SHA-256 metadata, all non-shared. Segment order
+  concatenated locally reproduces original SHA-256. Manifest digest:
+  `4e4ca8d43e565e776f007179f1bd05bd5aa631db35b07f8b0a282ec14b02e384`.
+  Private inventory digest:
+  `608d1642772506271ccc81bf0151dcb7c55e48800a20cb75769d0e5d281fc5c3`.
+- FNS430_CURATION and FNS430_PDF were not located after available Drive/Library
+  searches and recent-file metadata enumeration. Do not equate search absence
+  with deletion. Other corpus source identities still need individual checks.
+
+For Drive recovery of v0.3, download all eight named parts and manifest into
+the same new private directory. Verify each part against the ordered manifest,
+then concatenate in exactly that order and verify the whole archive. Example
+on macOS/Linux (from the private directory):
+
+```bash
+python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+m = json.loads(Path("corpus-v03-segment-manifest.json").read_text())
+out = Path(m["original"]["name"])
+assert not out.exists(), "Use a fresh destination"
+for part in m["parts"]:
+    p = Path(part["name"])
+    with p.open("rb") as f:
+        assert hashlib.file_digest(f, "sha256").hexdigest() == part["sha256"]
+    assert p.stat().st_size == part["bytes"]
+with out.open("xb") as dst:
+    for part in m["parts"]:
+        with Path(part["name"]).open("rb") as src:
+            for chunk in iter(lambda: src.read(1048576), b""):
+                dst.write(chunk)
+with out.open("rb") as f:
+    assert hashlib.file_digest(f, "sha256").hexdigest() == m["original"]["sha256"]
+assert out.stat().st_size == m["original"]["bytes"]
+print("Verified exact archive; still validate source/member manifests before use.")
+PY
+```
+
+The original SHA-256 in the repository's existing input lock is the independent
+anchor; verify that value too. The script assumes trusted downloaded manifest
+metadata; use the known private folder and exact expected filenames. Full
+download from Drive and reconstruction by a fresh agent are not yet a receipt.
 
 ## Concrete recovery runbook
 
@@ -164,5 +231,6 @@ source authority; they cannot be silently removed from the backlog.
 
 This amendment makes no runtime, API, persistence or UI changes. No real data
 or source files are introduced. It cannot certify rights, access, recovery or
-publication absent actual verification. Independent review, clean full rebuild
-and recovery are pending; no milestone or PR #380 is advanced by this change.
+publication absent actual verification. Independent review, fresh Drive byte retrieval and clean full runtime rebuild
+remain pending. Four archive recovery receipts are verified; FNS artifacts and
+application replay remain open. No milestone or PR #380 publication is advanced.
