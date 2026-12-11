@@ -176,6 +176,8 @@ downloaded parts and reproduced the exact 206692075-byte archive. Twelve
 synthetic tests passed, including bad pins, missing/duplicate/reordered parts,
 tampering, short/oversized parts, path escape, ambiguous suffix, and existing
 output preservation. No application runtime or database writer was executed.
+The existing docs verification workflow runs the synthetic helper tests when
+its files change; no restricted inputs are needed in CI.
 
 From a checkout, download the segment manifest and the eight parts into an
 empty private directory. Use a separate existing private output directory:
@@ -247,8 +249,9 @@ or reproducible reacquisition, and a clean replay receipt for each dependent
 catalogue path. Unrecoverable inputs require explicit disposition under existing
 source authority; they cannot be silently removed from the backlog.
 
-This amendment makes no runtime, API, persistence or UI changes. No restricted source data
-or application runtime files are introduced. It cannot certify rights, access, recovery or
-publication absent actual verification. Independent review and clean full application runtime rebuild remain pending.
+This amendment makes no runtime, API, persistence or UI changes. No restricted
+source data or application runtime files are introduced. It cannot certify rights, access, recovery or
+publication absent actual verification. Independent review and clean full application
+runtime rebuild remain pending.
 Four archive recovery receipts and direct Drive retrieval are verified; FNS
 artifacts and application replay remain open. No milestone or PR #380 publication is advanced.

@@ -7,6 +7,8 @@ on:
       - 'state/**'
       - 'AGENTS.md'
       - '.github/workflows/docs-verification.yml'
+      - 'scripts/restore_segmented_artifact.py'
+      - 'scripts/test_restore_segmented_artifact.py'
   push:
     branches:
       - 'docs/product-security-integration-final'
@@ -113,6 +115,19 @@ jobs:
               raise SystemExit(1)
           print(f'Checked repository-relative links in {len(md_files)} changed Markdown files: PASS')
           PY
+
+      - name: Verify segmented-artifact recovery helper when changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='${{ steps.base.outputs.base }}'
+          if ! git diff --quiet "${base}"...HEAD -- \
+              scripts/restore_segmented_artifact.py \
+              scripts/test_restore_segmented_artifact.py; then
+            python -m unittest -v scripts.test_restore_segmented_artifact
+          else
+            echo 'Recovery helper unchanged; focused tests not required.'
+          fi
 
       - name: Verification summary
         shell: bash
