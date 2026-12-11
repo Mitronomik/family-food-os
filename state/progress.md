@@ -1,3 +1,7 @@
+## 11 декабря — #380: независимый кандидат пюре; рис HOLD по форме
+
+Исходный FIC HTML и raw JSON code 66 восстановлены/сверены с Step4 SHA; запись не задаёт шлифовку. Rice 54-6г HOLD_EXACT_FORM_REVIEW: прежние exact-edition R3-B/C связи — evidence для узкой повторной проверки, не универсальная эквивалентность. Пюре 54-11г: 4 исходные формы/существующие identity references сверены; подготовлен отдельный candidate-only manifest revision-2026-12-11-potato-only.json и тест независимой публикации под TEST_ONLY pins. [Доказательства и следующий шаг](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#source-form-resolution-and-independent-potato-candidate). Независимое принятие и новый CI pending; allowlists пусты, production 0, activation HOLD. Не принимать совместный и отдельный manifest для одного ключа; scope #380 unchanged.
+
 ## 11 декабря — #380: adversarial restore PASS, Ruff correction
 
 HEAD `5c22b4925cb7e9ae66ef11fdd78f47dafe895ee0`: 31/32 workflows SUCCESS, Core and PR10 A/B workflow SUCCESS. Actual retained replay job 150111638199: 33 V2 + 233 legacy tests PASS, 11 ledger tests, 6/6 identity fingerprints, 0 writes. Only focused-format job 150111638881 failed SIM117 (nested with); combine contexts without changing assertions. New exact-head CI pending. No runtime, data or authority change. Next independent form/manifest review, ordinary publication only after approval. Keep Draft/full scope.

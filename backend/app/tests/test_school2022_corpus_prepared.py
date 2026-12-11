@@ -268,6 +268,54 @@ def test_cold_read_and_replay_reject_changed_ingredient(
         cold.dispose()
 
 
+def test_potato_candidate_can_be_qualified_independently(
+    database, engine, monkeypatch, tmp_path
+):
+    """Separate candidate unit: no rice authority or implicit activation."""
+    full = json.loads((policy.ROOT / CANDIDATE).read_bytes())
+    raw = (
+        policy.ROOT / policy.PACKAGE / "revision-2026-12-11-potato-only.json"
+    ).read_bytes()
+    candidate = json.loads(raw)
+    assert candidate["review_state"] == full["review_state"]
+    assert candidate["review_state"] == "CANDIDATE_ONLY_NO_ACTIVE_OR_HISTORICAL_PERMISSION"
+    original = next(row for row in full["records"] if row["canonical_code"] == POTATO)
+    assert candidate["records"] == [
+        {
+            **original,
+            "review_reference": (
+                policy.PACKAGE + "revision-2026-12-11-potato-only.json#" + POTATO + ".v1"
+            ),
+        }
+    ]
+    assert not policy.APPROVED_MANIFESTS
+    before = _rows(database)
+    assert publisher.publish_corpus(database) == ()
+    assert _rows(database) == before
+
+    # A simulated independent acceptance, never a production policy change.
+    install_test_pin(monkeypatch, tmp_path, candidate)
+    result = publisher.publish_corpus(database)
+    assert len(result) == 1
+    receipt = result[0]
+    assert receipt.recipe_code == POTATO and receipt.status == "FRESH"
+    assert len(receipt.available_fields) == 12
+    with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
+        assert scope.recipes.get_by_code(RICE) is None
+        assert not scope.recipes.get_by_code(POTATO).is_active
+    service = publisher.create_recipe_nutrition_v2_service(engine)
+    canonical = service.prepared_canonical_nutrition(receipt.version_id)
+    assert canonical.per_serving_amount("ENERGY_KCAL") == Decimal("139.4")
+    assert canonical.per_serving_amount("FAT_TOTAL") == Decimal("5.2")
+    assert canonical.per_serving_amount("PROTEIN") is None
+    after = _rows(database)
+    replay = publisher.publish_corpus(database)
+    assert len(replay) == 1
+    assert replay[0].status == "EXACT_REPLAY"
+    assert replay[0].version_id == receipt.version_id
+    assert _rows(database) == after
+
+
 def test_two_real_source_candidates_fresh_cold_replay_and_unknown(
     database, engine, admitted
 ):

@@ -300,3 +300,79 @@ and independent review remain required.
 
 HEAD `5c22b4925cb7e9ae66ef11fdd78f47dafe895ee0`: 31/32 workflows SUCCESS, Core and PR10 A/B workflow SUCCESS. Actual retained replay job 150111638199: 33 V2 + 233 legacy tests PASS, 11 ledger tests, 6/6 identity fingerprints, 0 writes. Only focused-format job 150111638881 failed SIM117 (nested with); combine contexts without changing assertions. New exact-head CI pending. No runtime, data or authority change. Next independent form/manifest review, ordinary publication only after approval. Keep Draft/full scope.
 
+## Source-form resolution and independent potato candidate
+
+Input HEAD `5742b2e4773e2cd042cdd754a6dade63c68eef2a`. The preceding restore-test receipt and 33 passing V2
+tests are recorded above. This continuation does not approve any manifest,
+ingredient binding or new scientific equivalence.
+
+### Rice: actual primary record, not another name search
+
+Recovered `corpus-work/packages/nutrition/raw/ion-db.html` from the exact
+retained corpus member in verified part 06. Its SHA-256
+`155107ddb381c14721c77fe995d604a5197982441446b54034e4d84645efbd6d`
+and 2093345 bytes match the accepted Step4 source. Decoded the actual JSON
+record code 66 (`/DB/103` in the accepted publication); its exact raw JSON
+byte SHA-256
+`08d4a8a374095622d5f5a52f4c8b88ce956a0546ab5ebcaf115c4e4437a71c85`
+matches the accepted [Step4 publication](../../data/curation/ru-nut-db-step4-runtime/publication.json).
+The record calls the product rice groats and classifies it as cereal raw
+material/groats/flour. It contains no explicit milling/polishing or grain
+length attribute. The School2022 appendix 2, PDF page 262, specifies
+polished rice. Do not infer this form from nutrient values, or substitute
+the narrower white long-grain `RICE_WHITE`, brown rice or cooked rice.
+Previously accepted R3-B card 54-16к and R3-C exact-edition rows use
+`RICE_GROATS` for the same source label; they are concrete evidence for
+a narrowly scoped reuse proposal, not proof of a universal FIC form
+equivalence or permission to apply its raw nutrient vector to this recipe.
+
+Disposition for 54-6г: **HOLD_EXACT_FORM_REVIEW** in this continuation.
+Independent Data review must confirm the prior same-edition binding is
+applicable to this precise source form and prepared-output-only use, or
+propose a separately reviewed exact identity through the existing
+FoodIngredient path. No new identity, raw profile, procurement or safety
+authority inferred. The joint candidate remains unchanged for traceability.
+
+### Potato: one independent review unit
+
+Reopened exact School2022 PDF p76, §1.4 and earlier accepted creation and
+recipe binding evidence. Four source ingredient rows match the existing
+candidate; the expected canonical identities were actually resolved
+in the disposable DC4 receipt above.
+
+| Source row | Gross/net g | Existing identity and review basis |
+| --- | ---: | --- |
+| Potato | 171.4 / 126 | POTATO; raw peeled input, exact card amounts; prior R3-C 54-26м potato row, not a universal loss factor |
+| Milk | 24 / 24 | MILK_2_5; §1.4 and accepted R2/R3-A/B 2.5% identity, no narrower heat-treatment subtype |
+| Butter | 6.8 / 6.8 | BUTTER_PEASANT_72_5_UNSALTED; §1.4 and p261, accepted Step8 form evidence |
+| Iodized salt | 0.5 / 0.5 | SALT_IODIZED; exact source label/p266 and R1-G identity-only decision, no iodine mass extrapolation |
+
+Recommend reuse of these existing four forms for this exact source/variant
+as a prepared-output-only review candidate. The original 150 g output,
+139.4 kcal, 12 available fields and 42 UNKNOWN fields are retained.
+The institutional process, unknown water input, role, serving, Shopping
+AP/EP, personal exclusions and safety remain separate HOLD conditions.
+The candidate status and all four proposed form-review statuses are not
+promoted here; independent acceptance of exact bytes is still required.
+
+[Separate potato candidate](../../data/curation/school2022-corpus-prepared-v2/revision-2026-12-11-potato-only.json) is a deterministic subset of
+the existing joint candidate, changing only manifest revision and its
+record review_reference. It is not a second approved recipe version.
+The joint candidate and the separate unit are mutually exclusive as
+publication authority for the same recipe/version; do not approve both.
+Added focused test of the actual separate candidate under TEST_ONLY pins:
+unapproved ordinary publisher writes nothing, simulated reviewed potato
+writes only one inactive root with 12 fields, rice remains absent,
+exact replay returns the same ID with no writes. This is candidate test
+coverage, not a production publication. New CI must verify the test.
+
+Reproduce the FIC evidence without acquiring another dataset: use the
+verified retained corpus recovery procedure, extract the member
+`corpus-work/packages/nutrition/raw/ion-db.html`, verify the full HTML
+SHA and exact raw JSON record code 66 digest above, compare source
+fields to the existing Step4 publication. Source PDFs and FIC raw
+HTML remain private. No external new scientific method or new source
+authority. Next: independent Data/Architecture/QA review of the separate
+potato candidate and policy implementation; after that freeze reviewed
+manifest and exact external pin, run ordinary publisher on nonpersonal
+DC4. Continue remaining independent corpus groups. Production 0.
