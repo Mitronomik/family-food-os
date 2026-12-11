@@ -112,6 +112,24 @@ def test_no_production_pin_or_write(database, engine, empty_policy):
     assert _rows(database) == before
 
 
+def _assert_root_publication_delta(before, after, roots):
+    """Only the six expected tables may gain rows; preserve every old row."""
+    assert before.keys() == after.keys()
+    assert all(before[name] <= after[name] for name in before)
+    expected_deltas = {
+        "food_recipes": len(roots),
+        "food_recipe_versions": len(roots),
+        "food_recipe_ingredients": sum(len(row["ingredients"]) for row in roots),
+        "food_recipe_steps": sum(len(row["steps"]) for row in roots),
+        "recipe_prepared_nutrition_authorities": len(roots),
+        "recipe_prepared_nutrient_values": sum(len(row["fields"]) for row in roots),
+    }
+    changed = {name for name in before if before[name] != after[name]}
+    assert changed == expected_deltas.keys()
+    for name, count in expected_deltas.items():
+        assert after[name].total() - before[name].total() == count
+
+
 def test_production_policy_publishes_and_replays_approved_roots(database):
     """Exercise real reviewed pins on disposable DC4, never TEST_ONLY pins."""
     entries = policy.approved_entries()
@@ -163,23 +181,16 @@ def test_production_policy_publishes_and_replays_approved_roots(database):
     assert all(r.status == "FRESH" and r.version_id is not None for r in fresh)
     assert len({r.version_id for r in fresh}) == len(roots)
     after = _rows(database)
-    assert before.keys() == after.keys()
-    assert all(before[name] <= after[name] for name in before)
-    expected_deltas = {
-        "food_recipes": len(roots),
-        "food_recipe_versions": len(roots),
-        "food_recipe_ingredients": sum(len(row["ingredients"]) for row in roots),
-        "food_recipe_steps": sum(len(row["steps"]) for row in roots),
-        "recipe_prepared_nutrition_authorities": len(roots),
-        "recipe_prepared_nutrient_values": sum(len(row["fields"]) for row in roots),
-    }
-    for name, count in expected_deltas.items():
-        assert after[name].total() - before[name].total() == count
+    _assert_root_publication_delta(before, after, roots)
 
     cold = publisher.create_sqlite_engine(database)
     try:
         service = publisher.create_recipe_nutrition_v2_service(cold)
         catalogue = publisher.create_food_recipe_catalogue_service(cold)
+        # No unreviewed rice root may accompany the independent potato batch.
+        if RICE not in {row["canonical_code"] for _, row in entries}:
+            with SqlAlchemyRecipeNutritionV2ReadScope(cold) as scope:
+                assert scope.recipes.get_by_code(RICE) is None
         for row, receipt in zip(roots, fresh, strict=True):
             assert set(receipt.available_fields) == set(row["fields"])
             recipe = catalogue.get_by_code(receipt.recipe_code)
@@ -442,6 +453,7 @@ def test_potato_candidate_can_be_qualified_independently(
     assert canonical.per_serving_amount("FAT_TOTAL") == Decimal("5.2")
     assert canonical.per_serving_amount("PROTEIN") is None
     after = _rows(database)
+    _assert_root_publication_delta(before, after, candidate["records"])
     replay = publisher.publish_corpus(database)
     assert len(replay) == 1
     assert replay[0].status == "EXACT_REPLAY"

@@ -1,3 +1,7 @@
+## 11 декабря — #380: повторное инженерное ревью и P3
+
+`08f48607683ccdcc9fc6a958435dd6c1e7c43af8`: 32/32 workflows, Core 11/11, backend 5670 passed + 1 skipped / 284 distinct files, launcher 643 passed + 2 skips; 34 V2 + 1 NOT_RUN, 233 legacy, 11 ledger, PR10 33 and A/B unchanged. [P1/P2 accepted](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7632309849); [Production-policy test readiness](../docs/family-food/school2022-v2-production-policy-test-readiness-2026-12-11.md). P3 exact table delta and absent unapproved rice assertions added, new CI pending. Production publication NOT_RUN, new production 0, final Data approval HOLD. No runtime or authority change.
+
 ## 11 декабря — #380: production-policy test correction
 
 Input `c2c65eba5353113741fc9f95991b115534a49b3a`: 32/32 workflows SUCCESS. [Исправление тестов production-policy](../docs/family-food/school2022-v2-production-policy-test-readiness-2026-12-11.md). Removed dependence of two negative tests and synthetic predecessor setup on permanently empty live policy; added ordinary reviewed-root test with exact cold reads, replay and before/after, skip reason visible in CI. Historical PR body archived. Runtime/authority/manifests unchanged; actual production publication NOT_RUN, new CI pending, independent acceptance still open.
