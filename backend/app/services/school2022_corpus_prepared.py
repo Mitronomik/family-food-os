@@ -97,8 +97,7 @@ BEET_REVIEWED_PIN = ManifestPin(
     revision="2026-12-12-beet-authority-proposal-r1",
     sha256="48afb9ef8babe723501f1521adc86ff0c6b5052bdf688b4f4ef53458a548f1db",
     independent_review_reference=(
-        "docs/family-food/"
-        "school2022-next-authority-batch-2026-12-12.md#beet-acceptance"
+        "docs/family-food/school2022-next-authority-batch-2026-12-12.md#beet-acceptance"
     ),
     targets=(
         (

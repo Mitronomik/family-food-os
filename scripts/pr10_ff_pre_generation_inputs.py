@@ -230,7 +230,7 @@ SCHOOL2022_V2_READERS = {
 SCHOOL2022_V2_DEPENDENCIES = {
     **SCHOOL2022_LEGACY_DEPENDENCIES,
     "backend/app/services/recipe_nutrition_v2_contracts.py": "80d06b54aa5652aca048a12a210e2d4e004bc3a0",
-    "backend/app/services/school2022_corpus_prepared.py": "84b63122d5de3875063f3ebc345ba6712e87a71a",
+    "backend/app/services/school2022_corpus_prepared.py": "928033b33541028e00f6b67cbee7ca225fb032c8",
 }
 
 
