@@ -319,11 +319,13 @@ class SqlAlchemyRecipeNutritionV2UnitOfWork(_Repositories, SqlAlchemyUnitOfWork)
         recipe = self.recipes.get(recipe_id)
         versions = self.versions.list_for_recipe(recipe_id)
         return bool(
-            recipe is not None and not recipe.is_active
+            recipe is not None
+            and not recipe.is_active
             and recipe_id in self.recipes.inserted_inactive
             and recipe_id not in self.recipes.activated_here
             and self.versions.inserted_here(version_id)
-            and len(versions) == 1 and versions[0].id == version_id
+            and len(versions) == 1
+            and versions[0].id == version_id
             and versions[0].version_number == 1
             and versions[0].created_from_version_id is None
         )
@@ -340,8 +342,10 @@ class SqlAlchemyRecipeNutritionV2UnitOfWork(_Repositories, SqlAlchemyUnitOfWork)
 
     def commit(self) -> None:
         try:
-            if any(not self._is_new_inactive_root(recipe_id, version_id)
-                   for recipe_id, version_id in self._protected_roots.items()):
+            if any(
+                not self._is_new_inactive_root(recipe_id, version_id)
+                for recipe_id, version_id in self._protected_roots.items()
+            ):
                 raise RecipeNutritionV2PersistenceConflictError(
                     "School2022 V2 root must remain inactive through commit."
                 )

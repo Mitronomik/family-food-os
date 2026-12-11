@@ -161,8 +161,5 @@ jobs:
       - name: Focused lint and format
         run: |
           files=(backend/app/services/school2022_corpus_prepared.py backend/app/services/prepared_recipe_activation.py backend/app/services/recipe_nutrition_v2.py backend/app/services/recipe_nutrition_v2_contracts.py backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py backend/app/seed/school2022_corpus_prepared.py backend/app/tests/test_school2022_corpus_prepared.py scripts/publish_school2022_corpus_prepared.py)
-          python -m ruff check --fix "${files[@]}" || true
-          python -m ruff format "${files[@]}"
-          git diff -- "${files[@]}"
           python -m ruff check "${files[@]}"
-          git diff --exit-code -- "${files[@]}"
+          python -m ruff format --check "${files[@]}"

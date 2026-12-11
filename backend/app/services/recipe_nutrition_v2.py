@@ -518,7 +518,9 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2ConflictError(
                 "Нет действующего допуска School2022 V2 для этой версии."
             )
-        school_decision = not corpus_decision and is_school_decision(detail, spec, amounts)
+        school_decision = not corpus_decision and is_school_decision(
+            detail, spec, amounts
+        )
         if school_decision and not matches_school_successor(
             uow, detail, spec, amounts, historical=existing is not None, publishing=True
         ):
@@ -760,15 +762,19 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Нет применимого решения School2022 V2."
             )
-        school_decision = not corpus_decision and is_school_decision(detail, prepared, by_code)
+        school_decision = not corpus_decision and is_school_decision(
+            detail, prepared, by_code
+        )
         if school_decision and not matches_school_successor(
             scope, detail, prepared, by_code, historical=historical
         ):
             raise RecipeNutritionV2UnavailableError(
                 "Отсутствует применимое решение по составу готовой порции School2022."
             )
-        if corpus_decision or school_decision or is_prepared_mr_decision(
-            detail.version, prepared, by_code
+        if (
+            corpus_decision
+            or school_decision
+            or is_prepared_mr_decision(detail.version, prepared, by_code)
         ):
             expected_provenance = prepared_value_provenance(
                 detail.recipe.canonical_code, prepared, prepared.source_id

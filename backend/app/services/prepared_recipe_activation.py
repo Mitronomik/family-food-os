@@ -87,7 +87,9 @@ def activate_prepared_recipe(
     recipe = catalogue.get_by_code(spec.recipe_code)
     detail = catalogue.get_latest_verified(recipe.id)
     if is_corpus_decision(detail, spec, dict(spec.expected_available_amounts)):
-        raise PreparedRecipeActivationError("School2022 V2 requires guarded activation.")
+        raise PreparedRecipeActivationError(
+            "School2022 V2 requires guarded activation."
+        )
 
     try:
         canonical = nutrition.prepared_canonical_nutrition(detail.version.id)
@@ -221,7 +223,9 @@ def activate_prepared_recipe_batch(
         recipe = catalogue.get_by_code(spec.recipe_code)
         detail = catalogue.get_latest_verified(recipe.id)
         if is_corpus_decision(detail, spec, dict(spec.expected_available_amounts)):
-            raise PreparedRecipeActivationError("School2022 V2 requires guarded activation.")
+            raise PreparedRecipeActivationError(
+                "School2022 V2 requires guarded activation."
+            )
 
         try:
             canonical = nutrition.prepared_canonical_nutrition(detail.version.id)

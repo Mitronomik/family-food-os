@@ -14,6 +14,7 @@ from app.domain.recipe_nutrition_v2 import (
     PREPARED_RECIPE_CALCULATION_VERSION,
     REGISTRY_VERSION,
 )
+from app.services import school2022_prepared_source as v1
 from app.services.food_recipes import (
     TrustedRecipeIngredientSeed,
     TrustedRecipeSeed,
@@ -21,13 +22,15 @@ from app.services.food_recipes import (
     _fixture_persisted_seed,
     trusted_recipe_seed_matches,
 )
-from app.services.mr_prepared_mineral_decisions import seed_digest, source_metadata_digest
+from app.services.mr_prepared_mineral_decisions import (
+    seed_digest,
+    source_metadata_digest,
+)
 from app.services.recipe_nutrition_v2_contracts import sealed_prepared_amounts
 from app.services.school2022_prepared_decisions import (
     is_school_decision,
     matches_school_successor,
 )
-from app.services import school2022_prepared_source as v1
 
 RULE = "SCHOOL2022_CORPUS_PREPARED_FIELDS_V2"
 PACKAGE = "data/curation/school2022-corpus-prepared-v2/"
@@ -66,7 +69,14 @@ class ManifestPin:
 
     @property
     def key(self):
-        return (RULE, EDITION, self.revision, self.sha256, self.independent_review_reference, self.targets)
+        return (
+            RULE,
+            EDITION,
+            self.revision,
+            self.sha256,
+            self.independent_review_reference,
+            self.targets,
+        )
 
 
 # Accepted #382 authorizes the mechanism, not the contents of a candidate file.
@@ -113,8 +123,10 @@ def _validate_record(record, pin):
     variant = record["source_variant_id"]
     output = _positive(record["source_output_g"])
     _require(
-        isinstance(code, str) and code.startswith("SCHOOL2022_")
-        and type(number) is int and number >= 1
+        isinstance(code, str)
+        and code.startswith("SCHOOL2022_")
+        and type(number) is int
+        and number >= 1
         and sid.startswith("ru-school2022:recipe:")
         and variant.startswith(sid + ":source-variant:")
         and record["source_route_id"].startswith(variant + ":selection:")
@@ -129,81 +141,133 @@ def _validate_record(record, pin):
         and _sha(record["process_sha256"]),
         "Не совпадают источник, редакция или идентичность School2022 V2.",
     )
-    _require(_positive(record["base_servings"]) == 1
-             and _positive(record["source_original_servings"]) == 1,
-             "V2 требует точный однопорционный исходный выход.")
-    _require(record["canonical_name"] and record["source_output_text"]
-             and record["steps"] and all(isinstance(s, str) and s.strip() for s in record["steps"])
-             and record["process_resource_review"],
-             "Нет полного reviewed seed School2022 V2.")
+    _require(
+        _positive(record["base_servings"]) == 1
+        and _positive(record["source_original_servings"]) == 1,
+        "V2 требует точный однопорционный исходный выход.",
+    )
+    _require(
+        record["canonical_name"]
+        and record["source_output_text"]
+        and record["steps"]
+        and all(isinstance(s, str) and s.strip() for s in record["steps"])
+        and record["process_resource_review"],
+        "Нет полного reviewed seed School2022 V2.",
+    )
     pages = record["source_pdf_pages"]
-    _require(isinstance(pages, list) and len(pages) == 2
-             and all(type(x) is int and x > 0 for x in pages)
-             and pages[0] <= pages[1], "Некорректные страницы School2022 V2.")
+    _require(
+        isinstance(pages, list)
+        and len(pages) == 2
+        and all(type(x) is int and x > 0 for x in pages)
+        and pages[0] <= pages[1],
+        "Некорректные страницы School2022 V2.",
+    )
     fields, unknown = record["fields"], record["unknown"]
-    _require(isinstance(fields, dict) and isinstance(unknown, dict)
-             and "ENERGY_KCAL" in fields and len(fields) >= 2
-             and set(fields) <= set(FIELDS)
-             and not (set(fields) & set(unknown))
-             and set(fields) | set(unknown) == set(NUTRIENT_CODES)
-             and all(isinstance(v, str) and v for v in unknown.values()),
-             "Некорректная partition нутриентов School2022 V2.")
+    _require(
+        isinstance(fields, dict)
+        and isinstance(unknown, dict)
+        and "ENERGY_KCAL" in fields
+        and len(fields) >= 2
+        and set(fields) <= set(FIELDS)
+        and not (set(fields) & set(unknown))
+        and set(fields) | set(unknown) == set(NUTRIENT_CODES)
+        and all(isinstance(v, str) and v for v in unknown.values()),
+        "Некорректная partition нутриентов School2022 V2.",
+    )
     for nutrient, evidence in fields.items():
         column, unit = FIELDS[nutrient]
         _require(
-            evidence["column"] == column and evidence["unit"] == unit
+            evidence["column"] == column
+            and evidence["unit"] == unit
             and evidence["method"] == "PUBLISHER_DECLARED_METHOD_NOT_STATED"
             and _positive(evidence["output_g"]) == output
-            and _positive(evidence["amount"]) == _positive(evidence["lexeme"].replace(",", "."))
-            and type(evidence["page"]) is int and pages[0] <= evidence["page"] <= pages[1]
-            and type(evidence["row"]) is int and evidence["row"] > 0
+            and _positive(evidence["amount"])
+            == _positive(evidence["lexeme"].replace(",", "."))
+            and type(evidence["page"]) is int
+            and pages[0] <= evidence["page"] <= pages[1]
+            and type(evidence["row"]) is int
+            and evidence["row"] > 0
             and _sha(evidence["row_sha256"]),
             f"Неверное основание поля School2022 V2: {nutrient}.",
         )
     _require(record["ingredients"], "Нет ингредиентов School2022 V2.")
     for ingredient in record["ingredients"]:
         _require(
-            ingredient["food_code"] and ingredient["source_label"]
-            and ingredient["form_review"] and ingredient["mapping_reference"]
+            ingredient["food_code"]
+            and ingredient["source_label"]
+            and ingredient["form_review"]
+            and ingredient["mapping_reference"]
             and _positive(ingredient["gross_g"]) >= _positive(ingredient["net_g"]),
             "Неполная форма/масса School2022 V2.",
         )
     old = v1.school_card_for_recipe(code)
-    _require(old is None or number > old.parent_version_number + int(old.hold_reason is None),
-             "School2022 V2 не заменяет закреплённые версии V1.")
+    _require(
+        old is None
+        or number > old.parent_version_number + int(old.hold_reason is None),
+        "School2022 V2 не заменяет закреплённые версии V1.",
+    )
     parents = record["predecessors"]
     _require(isinstance(parents, list), "Некорректная цепочка School2022 V2.")
     if record["kind"] == "NEW_INACTIVE_ROOT":
         _require(number == 1 and not parents, "Корень V2 не имеет предшественника.")
     else:
-        _require(record["kind"] == "ACTIVE_SUCCESSOR" and number > 1
-                 and [p["version"] for p in parents] == list(range(1, number)),
-                 "Неполная цепочка предшественников School2022 V2.")
+        _require(
+            record["kind"] == "ACTIVE_SUCCESSOR"
+            and number > 1
+            and [p["version"] for p in parents] == list(range(1, number)),
+            "Неполная цепочка предшественников School2022 V2.",
+        )
         for parent in parents:
-            _require(all(_sha(parent[k]) for k in (
-                "seed_sha256", "authority_metadata_sha256", "authority_value_sha256"
-            )), "Нет закреплённой цепочки предшественников School2022 V2.")
-    _require(record["activation_status"] in (
-        "HOLD_ROLE_PORTION_SHOPPING_AP_EP_AND_EXCLUSION_REVIEW",
-        "REVIEWED_PASS",
-    ), "Неизвестный статус активации.")
+            _require(
+                all(
+                    _sha(parent[k])
+                    for k in (
+                        "seed_sha256",
+                        "authority_metadata_sha256",
+                        "authority_value_sha256",
+                    )
+                ),
+                "Нет закреплённой цепочки предшественников School2022 V2.",
+            )
+    _require(
+        record["activation_status"]
+        in (
+            "HOLD_ROLE_PORTION_SHOPPING_AP_EP_AND_EXCLUSION_REVIEW",
+            "REVIEWED_PASS",
+        ),
+        "Неизвестный статус активации.",
+    )
     if record["activation_status"] == "REVIEWED_PASS":
-        _require(bool(record.get("activation_review_reference")),
-                 "Активация требует отдельного review.")
+        _require(
+            bool(record.get("activation_review_reference")),
+            "Активация требует отдельного review.",
+        )
 
 
 def _load(raw: bytes, pin: ManifestPin):
-    _require(_sha(pin.sha256) and hashlib.sha256(raw).hexdigest() == pin.sha256,
-             "Нарушена независимая контрольная сумма School2022 V2.")
-    _require(pin.path == f"{PACKAGE}revision-{pin.revision}.json"
-             and re.fullmatch(r"[A-Za-z0-9_-]+", pin.revision) is not None
-             and bool(pin.independent_review_reference),
-             "Не утверждён locator manifest School2022 V2.")
-    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs,
-                     parse_float=_reject_float, parse_constant=_reject_float)
-    _require(obj["schema"] == RULE and obj["edition_sha256"] == EDITION
-             and obj["revision"] == pin.revision and obj["owner_decision"] == OWNER_DECISION,
-             "Manifest School2022 V2 не соответствует принятому решению.")
+    _require(
+        _sha(pin.sha256) and hashlib.sha256(raw).hexdigest() == pin.sha256,
+        "Нарушена независимая контрольная сумма School2022 V2.",
+    )
+    _require(
+        pin.path == f"{PACKAGE}revision-{pin.revision}.json"
+        and re.fullmatch(r"[A-Za-z0-9_-]+", pin.revision) is not None
+        and bool(pin.independent_review_reference),
+        "Не утверждён locator manifest School2022 V2.",
+    )
+    obj = json.loads(
+        raw.decode("utf-8"),
+        object_pairs_hook=_pairs,
+        parse_float=_reject_float,
+        parse_constant=_reject_float,
+    )
+    _require(
+        obj["schema"] == RULE
+        and obj["edition_sha256"] == EDITION
+        and obj["revision"] == pin.revision
+        and obj["owner_decision"] == OWNER_DECISION,
+        "Manifest School2022 V2 не соответствует принятому решению.",
+    )
     records = obj["records"]
     _require(isinstance(records, list) and records, "Пустой manifest School2022 V2.")
     identities, sources = set(), set()
@@ -211,12 +275,20 @@ def _load(raw: bytes, pin: ManifestPin):
         _validate_record(record, pin)
         key = (record["canonical_code"], record["version_number"])
         source_key = (record["source_recipe_id"], record["version_number"])
-        _require(key not in identities and source_key not in sources,
-                 "Повторяющаяся версия или источник School2022 V2.")
+        _require(
+            key not in identities and source_key not in sources,
+            "Повторяющаяся версия или источник School2022 V2.",
+        )
         identities.add(key)
         sources.add(source_key)
-    targets = tuple((r['canonical_code'], r['version_number'], r['source_recipe_id']) for r in records)
-    _require(targets == pin.targets, 'Не совпадает независимый индекс идентичностей School2022 V2.')
+    targets = tuple(
+        (r["canonical_code"], r["version_number"], r["source_recipe_id"])
+        for r in records
+    )
+    _require(
+        targets == pin.targets,
+        "Не совпадает независимый индекс идентичностей School2022 V2.",
+    )
     return tuple(records)
 
 
@@ -228,8 +300,10 @@ def approved_entries():
         for record in _load((ROOT / pin.path).read_bytes(), pin):
             key = (record["canonical_code"], record["version_number"])
             source_key = (record["source_recipe_id"], record["version_number"])
-            _require(key not in seen and source_key not in seen_source,
-                     "Конфликт утверждённых manifest School2022 V2.")
+            _require(
+                key not in seen and source_key not in seen_source,
+                "Конфликт утверждённых manifest School2022 V2.",
+            )
             seen.add(key)
             seen_source.add(source_key)
             result.append((pin, record))
@@ -270,8 +344,10 @@ def seed_for(record):
                     food_ingredient_code=row["food_code"],
                     quantity=_positive(row["net_g"]),
                     unit="g",
-                    source_amount_text=(f"{row['source_label']}: брутто {row['gross_g']} г; "
-                                        f"нетто {row['net_g']} г"),
+                    source_amount_text=(
+                        f"{row['source_label']}: брутто {row['gross_g']} г; "
+                        f"нетто {row['net_g']} г"
+                    ),
                     normalization_note="School2022: точные массы исходной карты; форма закреплена manifest.",
                 )
                 for row in record["ingredients"]
@@ -311,12 +387,15 @@ def spec_for(record):
 
 
 def _marked(detail, source):
-    return detail.version.change_note.startswith(RULE) or source.review_reference.startswith(PACKAGE)
+    return detail.version.change_note.startswith(
+        RULE
+    ) or source.review_reference.startswith(PACKAGE)
 
 
 def _matching_entry(detail, entries):
     matches = [
-        (pin, row) for pin, row in entries
+        (pin, row)
+        for pin, row in entries
         if row["canonical_code"] == detail.recipe.canonical_code
         and row["version_number"] == detail.version.version_number
     ]
@@ -327,7 +406,8 @@ def is_corpus_decision(detail, source, amounts):
     if _marked(detail, source):
         return True
     is_school = (
-        detail.version.source_name == "ru-school2022" or source.source_name == "ru-school2022"
+        detail.version.source_name == "ru-school2022"
+        or source.source_name == "ru-school2022"
         or detail.version.source_document_sha256 == EDITION
         or source.source_document_sha256 == EDITION
         or detail.version.source_recipe_id.startswith("ru-school2022:")
@@ -340,11 +420,14 @@ def is_corpus_decision(detail, source, amounts):
     # Known targets still fail closed if their manifest is missing/corrupt.
     return any(
         number == detail.version.version_number
-        and (code == detail.recipe.canonical_code
-             or source_id == detail.version.source_recipe_id)
+        and (
+            code == detail.recipe.canonical_code
+            or source_id == detail.version.source_recipe_id
+        )
         for pin in APPROVED_MANIFESTS
         for code, number, source_id in pin.targets
     )
+
 
 def _sealed(scope, detail, authority):
     amounts = sealed_prepared_amounts(scope, detail, authority)
@@ -354,8 +437,10 @@ def _sealed(scope, detail, authority):
         authority.registry_version != REGISTRY_VERSION
         or authority.nutrient_set_version != NUTRIENT_SET_VERSION
         or authority.recipe_calculation_version != PREPARED_RECIPE_CALCULATION_VERSION
-        or any(v.registry_version != REGISTRY_VERSION
-               for v in scope.prepared.list_values(detail.version.id))
+        or any(
+            v.registry_version != REGISTRY_VERSION
+            for v in scope.prepared.list_values(detail.version.id)
+        )
     ):
         return None
     return amounts
@@ -374,7 +459,10 @@ def matches_corpus_decision(scope, detail, source, amounts, *, historical):
             not trusted_recipe_seed_matches(scope, detail, spec.trusted_recipe_seed)
             or source_metadata_digest(source) != source_metadata_digest(spec)
             or amounts != dict(spec.expected_available_amounts)
-            or any(i.optional or scope.bindings.get(i.id) is not None for i in detail.ingredients)
+            or any(
+                i.optional or scope.bindings.get(i.id) is not None
+                for i in detail.ingredients
+            )
             or not detail.ingredients
         ):
             return False
@@ -382,7 +470,10 @@ def matches_corpus_decision(scope, detail, source, amounts, *, historical):
         if persisted is not None and _sealed(scope, detail, persisted) != amounts:
             return False
         if row["kind"] == "NEW_INACTIVE_ROOT":
-            return detail.version.version_number == 1 and detail.version.created_from_version_id is None
+            return (
+                detail.version.version_number == 1
+                and detail.version.created_from_version_id is None
+            )
 
         # Exact immutable ancestor chain; never infer a parent from a current name.
         current = detail
@@ -391,40 +482,51 @@ def matches_corpus_decision(scope, detail, source, amounts, *, historical):
             if current.version.created_from_version_id is None:
                 return False
             parent = scope.versions.get_detail(current.version.created_from_version_id)
-            if (parent is None or parent.recipe.id != detail.recipe.id
-                    or parent.version.version_number != parent_pin["version"]
-                    or parent.version.source_document_sha256 != EDITION
-                    or parent.version.source_recipe_id != row["source_recipe_id"]
-                    or parent.version.source_output_g != spec.output_mass_g):
+            if (
+                parent is None
+                or parent.recipe.id != detail.recipe.id
+                or parent.version.version_number != parent_pin["version"]
+                or parent.version.source_document_sha256 != EDITION
+                or parent.version.source_recipe_id != row["source_recipe_id"]
+                or parent.version.source_output_g != spec.output_mass_g
+            ):
                 return False
             authority = scope.prepared.get_authority(parent.version.id)
             old_amounts = _sealed(scope, parent, authority)
             if (
                 old_amounts is None
                 or authority.value_sha256 != parent_pin["authority_value_sha256"]
-                or source_metadata_digest(authority) != parent_pin["authority_metadata_sha256"]
-                or seed_digest(_fixture_persisted_seed(scope, parent)) != parent_pin["seed_sha256"]
+                or source_metadata_digest(authority)
+                != parent_pin["authority_metadata_sha256"]
+                or seed_digest(_fixture_persisted_seed(scope, parent))
+                != parent_pin["seed_sha256"]
             ):
                 return False
             if is_corpus_decision(parent, authority, old_amounts):
-                if not matches_corpus_decision(scope, parent, authority, old_amounts,
-                                               historical=historical):
+                if not matches_corpus_decision(
+                    scope, parent, authority, old_amounts, historical=historical
+                ):
                     return False
             elif is_school_decision(parent, authority, old_amounts):
-                if not matches_school_successor(scope, parent, authority, old_amounts,
-                                                historical=historical):
+                if not matches_school_successor(
+                    scope, parent, authority, old_amounts, historical=historical
+                ):
                     return False
             elif set(old_amounts) != {"ENERGY_KCAL"}:
                 return False
             if latest_parent_amounts is None:
                 # A nutrition-only successor cannot change the approved recipe.
                 parent_seed = _fixture_persisted_seed(scope, parent)
-                expected_seed = replace(parent_seed, change_note=detail.version.change_note)
-                if seed_digest(expected_seed) != seed_digest(spec.trusted_recipe_seed.version):
+                expected_seed = replace(
+                    parent_seed, change_note=detail.version.change_note
+                )
+                if seed_digest(expected_seed) != seed_digest(
+                    spec.trusted_recipe_seed.version
+                ):
                     return False
-                if source_metadata_digest(replace(
-                    authority, review_reference=spec.review_reference
-                )) != source_metadata_digest(spec):
+                if source_metadata_digest(
+                    replace(authority, review_reference=spec.review_reference)
+                ) != source_metadata_digest(spec):
                     return False
                 latest_parent_amounts = old_amounts
             current = parent
@@ -447,8 +549,11 @@ def guard_corpus_fresh(uow, detail, source):
         return False
     recipe = detail.recipe
     if record["kind"] == "ACTIVE_SUCCESSOR":
-        return (recipe.is_active and not source.require_recipe_inactive
-                and uow.is_fresh_recipe_head(recipe.id, detail.version.id))
+        return (
+            recipe.is_active
+            and not source.require_recipe_inactive
+            and uow.is_fresh_recipe_head(recipe.id, detail.version.id)
+        )
     if recipe.is_active or not source.require_recipe_inactive:
         return False
     # Card/edition is conservatively unique across all historical recipe identities.
@@ -457,8 +562,10 @@ def guard_corpus_fresh(uow, detail, source):
     for other in uow.recipes.list_all():
         if other.id == recipe.id:
             continue
-        if any(v.source_recipe_id == record["source_recipe_id"]
-               and v.source_document_sha256 == EDITION
-               for v in uow.versions.list_for_recipe(other.id)):
+        if any(
+            v.source_recipe_id == record["source_recipe_id"]
+            and v.source_document_sha256 == EDITION
+            for v in uow.versions.list_for_recipe(other.id)
+        ):
             return False
     return uow.protect_new_inactive_root(recipe.id, detail.version.id)
