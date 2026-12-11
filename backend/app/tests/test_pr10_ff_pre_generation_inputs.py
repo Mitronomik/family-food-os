@@ -397,5 +397,7 @@ def test_school_v2_rejects_changed_policy_dependency(monkeypatch):
         return source_blob(root, path)
 
     monkeypatch.setattr(inputs, "_source_blob", changed)
-    with pytest.raises(inputs.PreflightNoGo, match=f"source Git blob drift: {relative}"):
+    with pytest.raises(
+        inputs.PreflightNoGo, match=f"source Git blob drift: {relative}"
+    ):
         inputs._assert_source_integrity()
