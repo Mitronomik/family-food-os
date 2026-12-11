@@ -7,6 +7,13 @@ on:
       - '.github/workflows/retained-catalogue-replay.yml'
       - 'scripts/validate_full_retained_catalogue.py'
       - 'scripts/test_validate_full_retained_catalogue.py'
+      - 'backend/app/services/school2022_corpus_prepared.py'
+      - 'backend/app/services/recipe_nutrition_v2*.py'
+      - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py'
+      - 'backend/app/seed/school2022_corpus_prepared.py'
+      - 'backend/app/tests/test_school2022_corpus_prepared.py'
+      - 'data/curation/school2022-corpus-prepared-v2/**'
+      - 'scripts/publish_school2022_corpus_prepared.py'
       - 'data/curation/corpus-v03-reconciliation/generated/**'
       - 'data/curation/r1e-corpus-blockers/**'
       - 'data/curation/v22-13-map-a/**'
@@ -111,6 +118,9 @@ jobs:
                             'admitted_fields': 407, 'exact_replay': 37,
                             'version_ids_stable': True, 'new_380_publications': 0}))
           PY
+      - name: V2 new-root and successor acceptance on non-personal catalogue
+        run: |
+          python -m pytest -q backend/app/tests/test_school2022_corpus_prepared.py --tb=short
       - name: Accepted writer, provenance, history and consumer tests
         run: |
           python -m pytest -q \

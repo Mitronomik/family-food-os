@@ -38,3 +38,25 @@ other source families are independent. This is not a reduction of #380 scope.
 The production allowlist must remain empty for this revision until independent
 review accepts the exact manifest. Test-only injection is allowed only on
 ephemeral non-personal SQLite and must not be a public or runtime override.
+
+## Runtime candidate delivery
+
+The separate manifest boundary is implemented in
+[School2022 V2](../../backend/app/services/school2022_corpus_prepared.py).
+The [operator](../../backend/app/seed/school2022_corpus_prepared.py)
+uses the existing writer in one UoW per unit, with separate root/successor
+guards, inactive root commit protection, exact replay and guarded activation.
+The concrete candidate manifest remains **not approved** in production;
+the active/historical pin sets are empty until independent review accepts
+exact bytes. There is no runtime override. The CLI
+`python -m scripts.publish_school2022_corpus_prepared --database <copy.sqlite>`
+refuses completion when no approved entries exist.
+
+The [tests](../../backend/app/tests/test_school2022_corpus_prepared.py)
+inject test-only pins and use a disposable DC4 catalogue to exercise the
+two real candidate roots, cold read, replay, rejection and an isolated
+successor fixture. No test receipt is production authority. Current role
+and individual portion/Shopping applicability are not admitted; activation
+is separately held. Required full backend/launcher and independent reviews
+remain pending, plus all remaining source groups. This is a bounded runtime
+candidate for #380, not final acceptance.
