@@ -57,7 +57,9 @@ def install_test_pin(monkeypatch, tmp_path, obj=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(raw)
     pin = policy.ManifestPin(path, manifest["revision"], hashlib.sha256(raw).hexdigest(),
-                             "TEST_ONLY_NO_PRODUCTION_REVIEW")
+                             "TEST_ONLY_NO_PRODUCTION_REVIEW",
+                             tuple((r["canonical_code"], r["version_number"], r["source_recipe_id"])
+                                   for r in manifest["records"]))
     monkeypatch.setattr(policy, "ROOT", tmp_path)
     monkeypatch.setattr(policy, "APPROVED_MANIFESTS", (pin,))
     monkeypatch.setattr(policy, "ACTIVE_PINS", frozenset({pin.key}))
@@ -337,3 +339,27 @@ def test_active_successor_exact_parent_and_deactivated_replay(engine, monkeypatc
     catalogue.deactivate(catalogue.get_by_code(RICE).id)
     assert publisher.publish_one(engine, RICE, 2).version_id == result.version_id
     assert not catalogue.get_by_code(RICE).is_active
+
+
+def test_legacy_dispatch_does_not_open_later_packages(engine, admitted, monkeypatch):
+    # The independent target index must not route unrelated old roots.
+    from types import SimpleNamespace
+
+    def unexpected_read(*args):
+        pytest.fail("Legacy dispatch opened a later source package")
+
+    monkeypatch.setattr(policy, "approved_entries", unexpected_read)
+    monkeypatch.setattr(policy.v1, "school_cards", unexpected_read)
+    detail = SimpleNamespace(
+        recipe=SimpleNamespace(canonical_code="SCHOOL2022_LEGACY"),
+        version=SimpleNamespace(
+            version_number=1, change_note="legacy", source_name="ru-school2022",
+            source_document_sha256=policy.EDITION,
+            source_recipe_id="ru-school2022:recipe:legacy",
+        ),
+    )
+    source = SimpleNamespace(review_reference="legacy", source_name="ru-school2022",
+                             source_document_sha256=policy.EDITION)
+    assert not policy.is_corpus_decision(detail, source, {})
+    detail.recipe.canonical_code = RICE
+    assert policy.is_corpus_decision(detail, source, {})

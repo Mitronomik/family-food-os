@@ -147,8 +147,18 @@ jobs:
       - run: python -m pip install -e './backend[test]' 'ruff==0.16.10'
       - name: Full backend and launcher regression
         run: python -m pytest -q backend/app/tests launcher/tests --tb=short
+  focused-format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'ruff==0.16.10'
       - name: Focused lint and format
-        if: always()
         run: |
           files=(backend/app/services/school2022_corpus_prepared.py backend/app/services/prepared_recipe_activation.py backend/app/services/recipe_nutrition_v2.py backend/app/services/recipe_nutrition_v2_contracts.py backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py backend/app/seed/school2022_corpus_prepared.py backend/app/tests/test_school2022_corpus_prepared.py scripts/publish_school2022_corpus_prepared.py)
           python -m ruff check --fix "${files[@]}" || true

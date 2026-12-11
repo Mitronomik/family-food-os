@@ -62,10 +62,11 @@ class ManifestPin:
     revision: str
     sha256: str
     independent_review_reference: str
+    targets: tuple[tuple[str, int, str], ...]
 
     @property
     def key(self):
-        return (RULE, EDITION, self.revision, self.sha256, self.independent_review_reference)
+        return (RULE, EDITION, self.revision, self.sha256, self.independent_review_reference, self.targets)
 
 
 # Accepted #382 authorizes the mechanism, not the contents of a candidate file.
@@ -214,6 +215,8 @@ def _load(raw: bytes, pin: ManifestPin):
                  "Повторяющаяся версия или источник School2022 V2.")
         identities.add(key)
         sources.add(source_key)
+    targets = tuple((r['canonical_code'], r['version_number'], r['source_recipe_id']) for r in records)
+    _require(targets == pin.targets, 'Не совпадает независимый индекс идентичностей School2022 V2.')
     return tuple(records)
 
 
@@ -311,13 +314,6 @@ def _marked(detail, source):
     return detail.version.change_note.startswith(RULE) or source.review_reference.startswith(PACKAGE)
 
 
-def _old_v1_target(detail):
-    card = v1.school_card_for_recipe(detail.recipe.canonical_code)
-    return card is not None and detail.version.version_number <= (
-        card.parent_version_number + int(card.hold_reason is None)
-    )
-
-
 def _matching_entry(detail, entries):
     matches = [
         (pin, row) for pin, row in entries
@@ -339,20 +335,16 @@ def is_corpus_decision(detail, source, amounts):
     )
     if not is_school:
         return False
-    try:
-        # Never route original V1 versions into a new policy solely by edition.
-        if _old_v1_target(detail):
-            return False
-        return any(
-            row["version_number"] == detail.version.version_number
-            and (row["canonical_code"] == detail.recipe.canonical_code
-                 or row["source_recipe_id"] == detail.version.source_recipe_id)
-            for _pin, row in approved_entries()
-        )
-    except (OSError, ValueError, TypeError, KeyError, ArithmeticError):
-        # Non-V1 School data must not fall through if the V2 policy is corrupt.
-        return True
-
+    # Dispatch from the separately reviewed identity index, never by opening
+    # a later source package during a legacy energy-only receipt.
+    # Known targets still fail closed if their manifest is missing/corrupt.
+    return any(
+        number == detail.version.version_number
+        and (code == detail.recipe.canonical_code
+             or source_id == detail.version.source_recipe_id)
+        for pin in APPROVED_MANIFESTS
+        for code, number, source_id in pin.targets
+    )
 
 def _sealed(scope, detail, authority):
     amounts = sealed_prepared_amounts(scope, detail, authority)
