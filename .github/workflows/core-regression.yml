@@ -1,0 +1,403 @@
+name: Core regression
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/core-regression.yml'
+      - '.github/workflows/nutrient-registry-v2.yml'
+      - '.github/workflows/partial-nutrition-profiles.yml'
+      - '.github/workflows/retained-catalogue-replay.yml'
+      - '.github/workflows/usda-release-monitor.yml'
+      - 'backend/app/db/migration_lineage.py'
+      - 'backend/app/db/migrations.py'
+      - 'backend/app/domain/food_composition.py'
+      - 'backend/app/domain/food_ingredients.py'
+      - 'backend/app/domain/food_recipes.py'
+      - 'backend/app/domain/meal_patterns.py'
+      - 'backend/app/domain/meal_plans.py'
+      - 'backend/app/domain/nutrient_method_adapters.py'
+      - 'backend/app/domain/nutrient_vector.py'
+      - 'backend/app/domain/nutrition.py'
+      - 'backend/app/domain/nutrition_methodology.py'
+      - 'backend/app/domain/planner.py'
+      - 'backend/app/domain/recipe_nutrition_v2.py'
+      - 'backend/app/domain/usda_cooking_yields_release2.py'
+      - 'backend/app/migrations/versions/0034_partial_nutrition_profiles.py'
+      - 'backend/app/migrations/versions/0035_versioned_nutrient_registry.py'
+      - 'backend/app/migrations/versions/0038_transformation_applicability.py'
+      - 'backend/app/migrations/versions/0039_recipe_ingredient_composition_binding.py'
+      - 'backend/app/migrations/versions/0040_recipe_version_source_output.py'
+      - 'backend/app/migrations/versions/0041_meal_pattern_energy_allocation.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_composition_repository.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_composition_scope.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_ingredient_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_ingredient_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_recipe_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_recipe_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/foodos_publication.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_pattern_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_pattern_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_plan_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_plan_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrient_vector_repository.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrient_vector_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrition_publication.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrition_read_scope.py'
+      - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py'
+      - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2_tables.py'
+      - 'backend/app/seed/planner_energy_allocation_v04.py'
+      - 'backend/app/seed/r1b_reviewed_recipes.py'
+      - 'backend/app/seed/ru_nut_db_r1a.py'
+      - 'backend/app/seed/ru_nut_db_step8_butter.py'
+      - 'backend/app/seed/ru_school2022_step10a_binding.py'
+      - 'backend/app/seed/ru_school2022_step9_recipe.py'
+      - 'backend/app/seed/school2022_corpus_prepared.py'
+      - 'backend/app/services/food_composition.py'
+      - 'backend/app/services/food_composition_contracts.py'
+      - 'backend/app/services/food_recipes.py'
+      - 'backend/app/services/meal_patterns.py'
+      - 'backend/app/services/meal_plans.py'
+      - 'backend/app/services/nutrient_vector_contracts.py'
+      - 'backend/app/services/nutrition_methodology.py'
+      - 'backend/app/services/nutrition_publication.py'
+      - 'backend/app/services/nutrition_publication_contracts.py'
+      - 'backend/app/services/planner.py'
+      - 'backend/app/services/recipe_expected_hot_yield.py'
+      - 'backend/app/services/recipe_nutrition_v2*.py'
+      - 'backend/app/services/recipe_nutrition_v2.py'
+      - 'backend/app/services/recipe_nutrition_v2_contracts.py'
+      - 'backend/app/services/school2022_corpus_prepared.py'
+      - 'backend/app/tests/persistence/test_food_ingredient_repository.py'
+      - 'backend/app/tests/table_guards.py'
+      - 'backend/app/tests/test_food_composition.py'
+      - 'backend/app/tests/test_food_ingredient_domain.py'
+      - 'backend/app/tests/test_foodos_batch_*.py'
+      - 'backend/app/tests/test_foodos_cooking_yields.py'
+      - 'backend/app/tests/test_foodos_v7_publication.py'
+      - 'backend/app/tests/test_foodos_v7_staging.py'
+      - 'backend/app/tests/test_foodos_yield_composition.py'
+      - 'backend/app/tests/test_meal_plans.py'
+      - 'backend/app/tests/test_migration_lineage.py'
+      - 'backend/app/tests/test_migration_runner_rebuild.py'
+      - 'backend/app/tests/test_nutrient_registry_v2.py'
+      - 'backend/app/tests/test_nutrient_vector.py'
+      - 'backend/app/tests/test_nutrition_methodology_service.py'
+      - 'backend/app/tests/test_partial_nutrition_profile_migration.py'
+      - 'backend/app/tests/test_planner.py'
+      - 'backend/app/tests/test_planner_application_boundary.py'
+      - 'backend/app/tests/test_planner_energy_allocation_v04.py'
+      - 'backend/app/tests/test_r1b_reviewed_recipes.py'
+      - 'backend/app/tests/test_recipe_expected_hot_yield.py'
+      - 'backend/app/tests/test_recipe_nutrition_v2.py'
+      - 'backend/app/tests/test_recipe_nutrition_v2_migration.py'
+      - 'backend/app/tests/test_recipe_source_output.py'
+      - 'backend/app/tests/test_ru_nut_db_r1a_publication.py'
+      - 'backend/app/tests/test_ru_nut_db_step8_butter_publication.py'
+      - 'backend/app/tests/test_ru_school2022_step10a_binding.py'
+      - 'backend/app/tests/test_ru_school2022_step9_recipe_publication.py'
+      - 'backend/app/tests/test_school2022_corpus_prepared.py'
+      - 'backend/app/tests/test_step10b_planner_mealplan_v2.py'
+      - 'backend/app/tests/test_transactional_nutrition_publication.py'
+      - 'backend/app/tests/test_transformation_applicability.py'
+      - 'backend/app/tests/test_transformation_applicability_migration.py'
+      - 'backend/app/tests/test_transformation_applicability_repository.py'
+      - 'backend/app/tests/test_usda_release_*.py'
+      - 'backend/pyproject.toml'
+      - 'data/curation/corpus-v03-reconciliation/generated/**'
+      - 'data/curation/dc4-corpus-readiness/**'
+      - 'data/curation/foodos-v7/**'
+      - 'data/curation/full-retained-recipe-catalogue-v1/**'
+      - 'data/curation/mr-prepared-minerals-v1/**'
+      - 'data/curation/nutrient-registry-v2/**'
+      - 'data/curation/planner-energy-allocation-v04/**'
+      - 'data/curation/pr4-data2/**'
+      - 'data/curation/pr4/**'
+      - 'data/curation/pr6-close/**'
+      - 'data/curation/r1a-planner-capacity-dependencies/**'
+      - 'data/curation/r1b-reviewed-recipes/**'
+      - 'data/curation/r1e-corpus-blockers/**'
+      - 'data/curation/recipe-assembly-a-*/**'
+      - 'data/curation/ru-nut-db-step8-butter-runtime/**'
+      - 'data/curation/ru-school2022-step9-recipe-runtime/**'
+      - 'data/curation/russian-methodology/reference-compatibility.json'
+      - 'data/curation/school2022-corpus-prepared-v2/**'
+      - 'data/curation/school2022-prepared-nutrition-v1/**'
+      - 'data/curation/v22-13-map-a/**'
+      - 'docs/family-food/**'
+      - 'launcher/**'
+      - 'pytest.ini'
+      - 'scripts/foodos_batch_*.py'
+      - 'scripts/foodos_cooking_yields.py'
+      - 'scripts/foodos_publication_*.py'
+      - 'scripts/foodos_v7_*.py'
+      - 'scripts/foodos_yield_application.py'
+      - 'scripts/import_foodos_v7.py'
+      - 'scripts/monitor_usda_releases.py'
+      - 'scripts/publish_foodos_catalogue.py'
+      - 'scripts/publish_foodos_profile.py'
+      - 'scripts/publish_school2022_corpus_prepared.py'
+      - 'scripts/test_validate_full_retained_catalogue.py'
+      - 'scripts/update_usda_releases.py'
+      - 'scripts/usda_monitor_checkpoint.py'
+      - 'scripts/usda_release_*.py'
+      - 'scripts/validate_full_retained_catalogue.py'
+      - 'scripts/verify_foodos_*.py'
+      - 'state/**'
+  push:
+    paths:
+      - '.github/workflows/core-regression.yml'
+      - '.github/workflows/nutrient-registry-v2.yml'
+      - '.github/workflows/usda-release-monitor.yml'
+      - 'backend/app/db/migration_lineage.py'
+      - 'backend/app/db/migrations.py'
+      - 'backend/app/domain/food_composition.py'
+      - 'backend/app/domain/food_recipes.py'
+      - 'backend/app/domain/meal_patterns.py'
+      - 'backend/app/domain/meal_plans.py'
+      - 'backend/app/domain/nutrient_method_adapters.py'
+      - 'backend/app/domain/nutrient_vector.py'
+      - 'backend/app/domain/nutrition.py'
+      - 'backend/app/domain/planner.py'
+      - 'backend/app/domain/recipe_nutrition_v2.py'
+      - 'backend/app/domain/usda_cooking_yields_release2.py'
+      - 'backend/app/migrations/versions/0035_versioned_nutrient_registry.py'
+      - 'backend/app/migrations/versions/0038_transformation_applicability.py'
+      - 'backend/app/migrations/versions/0039_recipe_ingredient_composition_binding.py'
+      - 'backend/app/migrations/versions/0040_recipe_version_source_output.py'
+      - 'backend/app/migrations/versions/0041_meal_pattern_energy_allocation.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_composition_repository.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_composition_scope.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_composition_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_recipe_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/food_recipe_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/foodos_publication.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_pattern_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_pattern_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_plan_repositories.py'
+      - 'backend/app/persistence/sqlalchemy_core/meal_plan_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrient_vector_repository.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrient_vector_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrition_publication.py'
+      - 'backend/app/persistence/sqlalchemy_core/nutrition_read_scope.py'
+      - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py'
+      - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2_tables.py'
+      - 'backend/app/persistence/sqlalchemy_core/ru_food_data.py'
+      - 'backend/app/seed/planner_energy_allocation_v04.py'
+      - 'backend/app/seed/r1b_reviewed_recipes.py'
+      - 'backend/app/seed/ru_nut_db_r1a.py'
+      - 'backend/app/seed/ru_nut_db_step8_butter.py'
+      - 'backend/app/seed/ru_school2022_step10a_binding.py'
+      - 'backend/app/seed/ru_school2022_step9_recipe.py'
+      - 'backend/app/services/food_composition.py'
+      - 'backend/app/services/food_composition_contracts.py'
+      - 'backend/app/services/food_recipes.py'
+      - 'backend/app/services/meal_patterns.py'
+      - 'backend/app/services/meal_plans.py'
+      - 'backend/app/services/nutrient_vector_contracts.py'
+      - 'backend/app/services/nutrition_methodology.py'
+      - 'backend/app/services/nutrition_publication.py'
+      - 'backend/app/services/nutrition_publication_contracts.py'
+      - 'backend/app/services/planner.py'
+      - 'backend/app/services/recipe_expected_hot_yield.py'
+      - 'backend/app/services/recipe_nutrition_v2.py'
+      - 'backend/app/services/recipe_nutrition_v2_contracts.py'
+      - 'backend/app/tests/persistence/test_recipe_source_corpus_persistence.py'
+      - 'backend/app/tests/test_artifact_audit_operations_migration.py'
+      - 'backend/app/tests/test_database_foundation.py'
+      - 'backend/app/tests/test_family_food_identity_migration.py'
+      - 'backend/app/tests/test_food_composition_migration.py'
+      - 'backend/app/tests/test_foodos_batch_*.py'
+      - 'backend/app/tests/test_foodos_cooking_yields.py'
+      - 'backend/app/tests/test_foodos_v7_publication.py'
+      - 'backend/app/tests/test_foodos_v7_staging.py'
+      - 'backend/app/tests/test_foodos_yield_composition.py'
+      - 'backend/app/tests/test_household_migration.py'
+      - 'backend/app/tests/test_meal_pattern_migration.py'
+      - 'backend/app/tests/test_meal_plan_migration.py'
+      - 'backend/app/tests/test_meal_plans.py'
+      - 'backend/app/tests/test_planner.py'
+      - 'backend/app/tests/test_planner_application_boundary.py'
+      - 'backend/app/tests/test_planner_energy_allocation_v04.py'
+      - 'backend/app/tests/test_r1b_reviewed_recipes.py'
+      - 'backend/app/tests/test_recipe_expected_hot_yield.py'
+      - 'backend/app/tests/test_recipe_nutrition_v2.py'
+      - 'backend/app/tests/test_recipe_nutrition_v2_migration.py'
+      - 'backend/app/tests/test_recipe_source_output.py'
+      - 'backend/app/tests/test_ru_nut_db_r1a_publication.py'
+      - 'backend/app/tests/test_ru_nut_db_step8_butter_publication.py'
+      - 'backend/app/tests/test_ru_school2022_step10a_binding.py'
+      - 'backend/app/tests/test_ru_school2022_step9_recipe_publication.py'
+      - 'backend/app/tests/test_step10b_planner_mealplan_v2.py'
+      - 'backend/app/tests/test_transactional_nutrition_publication.py'
+      - 'backend/app/tests/test_transformation_applicability.py'
+      - 'backend/app/tests/test_transformation_applicability_migration.py'
+      - 'backend/app/tests/test_transformation_applicability_repository.py'
+      - 'backend/app/tests/test_usda_release_*.py'
+      - 'backend/pyproject.toml'
+      - 'data/curation/foodos-v7/**'
+      - 'data/curation/nutrient-registry-v2/**'
+      - 'data/curation/planner-energy-allocation-v04/**'
+      - 'data/curation/r1a-planner-capacity-dependencies/**'
+      - 'data/curation/r1b-reviewed-recipes/**'
+      - 'data/curation/ru-nut-db-step8-butter-runtime/**'
+      - 'data/curation/ru-school2022-step9-recipe-runtime/**'
+      - 'data/curation/russian-methodology/reference-compatibility.json'
+      - 'launcher/**'
+      - 'pytest.ini'
+      - 'scripts/audit_pr6_composition_core.py'
+      - 'scripts/foodos_batch_*.py'
+      - 'scripts/foodos_cooking_yields.py'
+      - 'scripts/foodos_publication_*.py'
+      - 'scripts/foodos_v7_*.py'
+      - 'scripts/foodos_yield_application.py'
+      - 'scripts/import_foodos_v7.py'
+      - 'scripts/monitor_usda_releases.py'
+      - 'scripts/publish_foodos_catalogue.py'
+      - 'scripts/publish_foodos_profile.py'
+      - 'scripts/update_usda_releases.py'
+      - 'scripts/usda_monitor_checkpoint.py'
+      - 'scripts/usda_release_*.py'
+      - 'scripts/verify_foodos_*.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Verify source revisions and select exact regression targets
+        id: targets
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          [[ "$EVENT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+            git diff --check "$PR_BASE"..."$PR_HEAD"
+            head_tree="$(git rev-parse "$PR_HEAD^{tree}")"
+            merge_tree="$(git rev-parse "$EVENT_SHA^{tree}")"
+            if [[ "$head_tree" == "$merge_tree" ]] && git merge-base --is-ancestor "$PR_BASE" "$PR_HEAD"; then
+              printf 'targets=[{"kind":"primary","sha":"%s"}]\n' "$PR_HEAD" >> "$GITHUB_OUTPUT"
+              echo "Exact head and integration tree match: $head_tree"
+            else
+              printf 'targets=[{"kind":"primary","sha":"%s"},{"kind":"integration","sha":"%s"}]\n' "$PR_HEAD" "$EVENT_SHA" >> "$GITHUB_OUTPUT"
+              echo "Different integration tree or ancestry: both revisions require regression."
+            fi
+          else
+            printf 'targets=[{"kind":"primary","sha":"%s"}]\n' "$EVENT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+  backend-regression:
+    name: backend-regression (${{ matrix.shard }})${{ matrix.target.kind == 'integration' && ' [integration]' || '' }}
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.preflight.outputs.targets) }}
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      AI_ENABLED: 'false'
+      SHARD: ${{ matrix.shard }}
+      SHARD_COUNT: '8'
+      TARGET_SHA: ${{ matrix.target.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.target.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: python -m pip install -e './backend[test]'
+      - name: Full backend regression shard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$AI_ENABLED" = false
+          inventory="$(mktemp)"
+          trap 'rm -f "$inventory"' EXIT
+          find backend/app/tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print0 | LC_ALL=C sort -z > "$inventory"
+          mapfile -d '' -t files < "$inventory"
+          test "${#files[@]}" -ge "$SHARD_COUNT"
+          selected=()
+          for index in "${!files[@]}"; do
+            if (( index % SHARD_COUNT == SHARD )); then
+              selected+=("${files[$index]}")
+            fi
+          done
+          printf 'backend shard %s/%s: %s of %s files\n' "$SHARD" "$SHARD_COUNT" "${#selected[@]}" "${#files[@]}"
+          printf '%s\n' "${selected[@]}"
+          test "${#selected[@]}" -gt 0
+          python -m pytest -q "${selected[@]}" --tb=short --durations=25
+
+  launcher-regression:
+    name: launcher-regression${{ matrix.target.kind == 'integration' && ' [integration]' || '' }}
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.preflight.outputs.targets) }}
+    env:
+      AI_ENABLED: 'false'
+      TARGET_SHA: ${{ matrix.target.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ matrix.target.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: python -m pip install -e './backend[test]'
+      - name: Full launcher regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$AI_ENABLED" = false
+          python -m pytest -q launcher/tests --tb=short --durations=25
+
+  regression-gate:
+    if: always()
+    needs: [preflight, backend-regression, launcher-regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+      BACKEND_RESULT: ${{ needs.backend-regression.result }}
+      LAUNCHER_RESULT: ${{ needs.launcher-regression.result }}
+    steps:
+      - name: Require every applicable regression job to succeed
+        run: |
+          set -euo pipefail
+          test "$PREFLIGHT_RESULT" = success
+          test "$BACKEND_RESULT" = success
+          test "$LAUNCHER_RESULT" = success
