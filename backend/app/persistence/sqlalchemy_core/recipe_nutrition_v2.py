@@ -264,6 +264,23 @@ class SqlAlchemyRecipeNutritionV2ReadScope(_Repositories, SqlAlchemyReadOnlyScop
         return self
 
 
+class _StagedRecipes(SqlAlchemyRecipeRepository):
+    def __init__(self, connection: Connection) -> None:
+        super().__init__(connection)
+        self.inserted_inactive: set[UUID] = set()
+        self.activated_here: set[UUID] = set()
+
+    def add(self, recipe) -> None:
+        super().add(recipe)
+        if not recipe.is_active:
+            self.inserted_inactive.add(recipe.id)
+
+    def set_active(self, recipe_id, *, active, updated_at) -> None:
+        super().set_active(recipe_id, active=active, updated_at=updated_at)
+        if active:
+            self.activated_here.add(recipe_id)
+
+
 class _StagedRecipeVersions(SqlAlchemyRecipeVersionRepository):
     def __init__(self, connection: Connection) -> None:
         super().__init__(connection)
@@ -279,6 +296,14 @@ class _StagedRecipeVersions(SqlAlchemyRecipeVersionRepository):
 
 class SqlAlchemyRecipeNutritionV2UnitOfWork(_Repositories, SqlAlchemyUnitOfWork):
     @cached_property
+    def recipes(self) -> _StagedRecipes:
+        return _StagedRecipes(self.adapter_connection)
+
+    @cached_property
+    def _protected_roots(self) -> dict[UUID, UUID]:
+        return {}
+
+    @cached_property
     def versions(self) -> _StagedRecipeVersions:
         return _StagedRecipeVersions(self.adapter_connection)
 
@@ -290,12 +315,36 @@ class SqlAlchemyRecipeNutritionV2UnitOfWork(_Repositories, SqlAlchemyUnitOfWork)
         head = self.versions.list_for_recipe(recipe_id)
         return bool(head and head[-1].id == version_id)
 
+    def _is_new_inactive_root(self, recipe_id: UUID, version_id: UUID) -> bool:
+        recipe = self.recipes.get(recipe_id)
+        versions = self.versions.list_for_recipe(recipe_id)
+        return bool(
+            recipe is not None and not recipe.is_active
+            and recipe_id in self.recipes.inserted_inactive
+            and recipe_id not in self.recipes.activated_here
+            and self.versions.inserted_here(version_id)
+            and len(versions) == 1 and versions[0].id == version_id
+            and versions[0].version_number == 1
+            and versions[0].created_from_version_id is None
+        )
+
+    def protect_new_inactive_root(self, recipe_id: UUID, version_id: UUID) -> bool:
+        if not self._is_new_inactive_root(recipe_id, version_id):
+            return False
+        self._protected_roots[recipe_id] = version_id
+        return True
+
     def __enter__(self) -> Self:
         super().__enter__()
         return self
 
     def commit(self) -> None:
         try:
+            if any(not self._is_new_inactive_root(recipe_id, version_id)
+                   for recipe_id, version_id in self._protected_roots.items()):
+                raise RecipeNutritionV2PersistenceConflictError(
+                    "School2022 V2 root must remain inactive through commit."
+                )
             super().commit()
         except IntegrityError as exc:
             raise RecipeNutritionV2PersistenceConflictError(
