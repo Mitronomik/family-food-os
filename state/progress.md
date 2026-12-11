@@ -1,3 +1,7 @@
+## 12 декабря — #380: exact target receipts and three authority proposals
+
+`946e584910002d8d74701d5a7965aaf329eb5bfe` 32/32 PASS. Actual V2 receipt 36 tests, ordinary potato 1/1/12/0, next candidate group 17/17 identity hashes and 13 distinct active UUID owners, no source duplicate, zero writes. [Точные предложения пакетного допуска](../docs/family-food/school2022-next-authority-batch-2026-12-12.md): three exact unpinned proposals and all seven subset policy/compatibility hashes. Primary PDF pp14/73/81 and archived card/process/row hashes rechecked; new evidence clarifications only, scientific numbers unchanged. Candidate and accepted potato bytes unchanged. No new approval, no publication beyond potato, new docs/data CI pending.
+
 ## 12 декабря — #380: next simple side candidate batch
 
 [Simple sides batch and readback](../docs/family-food/school2022-simple-sides-and-shared-form-batch-2026-12-12.md): verified retained PDF/member and qualification ZIP, visual pp14/81/135, source facts/digests checked; two independent candidate-only records SHA-256 `d835e8219596f028d561473d711bb193dc5dc04f4c7f4e50050cd61950dfb0d2`, 7 source rows and 24 positive fields, 84 UNKNOWN. Target readback test added for cabbage/beet/bulgur, no runtime or policy changes, CI pending. Apple role and chicken branch/process held. No new ordinary publication beyond accepted potato. Full #320 remains open.
