@@ -60,3 +60,140 @@ and individual portion/Shopping applicability are not admitted; activation
 is separately held. Required full backend/launcher and independent reviews
 remain pending, plus all remaining source groups. This is a bounded runtime
 candidate for #380, not final acceptance.
+
+## Independent source recovery and factual check — 2026-12-11 continuation
+
+**Scope:** source facts and candidate-only process correction, not approval of
+the complete manifest. Reviewed input HEAD `b1c9b4d528ae73c1aa6f51f511d5bbc0eddcfbdd`,
+candidate Git blob `4b4dc5e30c24c0ed0ba8730d3c5acb9c7ac26819`;
+accepted main `b5ed6042589117d3dea4d2f55e1aae9b492e2397`. #382 and #383 accepted. No change of rule,
+runtime, database, activation, current/historical pins, D3 or release gates.
+
+### Actual retrieval and source check
+
+- Fresh authorized Drive download of existing
+  `School2022-qualification-batch-2026-12-11.zip`, 172762 bytes,
+  SHA-256 `abd4342bfa69baeaaa5cc81b70a03e0f2de40312ecd9c8fdd0813fb0b65db00c`;
+  ZIP CRC and every SHA256SUMS entry verified locally. Read all 265
+  source-fields, 471 route-qualification and 399 ingredient-leads records.
+- Recovered exact primary PDF independently from the existing private corpus
+  archive without downloading unrelated members: checked segment-manifest
+  SHA-256 `4e4ca8d43e565e776f007179f1bd05bd5aa631db35b07f8b0a282ec14b02e384`,
+  parts 06 and 08 against that manifest, read central directory and the
+  complete member `corpus-work/packages/school2022/raw/source.pdf`.
+  Verified member CRC, 4102547 bytes, SHA-256
+  `c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d`.
+  This is exact member verification, not a fresh verification of the full
+  206692075-byte archive. No private IDs, raw bytes or rendered pages committed.
+- Rendered and visually checked PDF pages 4, 71, 72, 76, 261, 262; extracted
+  page 266 text for iodized salt. Source age 7–11, side dish, named output
+  150 g for both; all 8 gross/net ingredient rows and 24 positive source
+  values match the existing candidate. Cross-checked derivative package
+  card/process hashes, variant/route IDs, output, exact 24 lexemes/amounts,
+  row hashes, page/line and ingredient label/code leads: zero mismatches.
+  Actual cell order K then Ca, I/Se in micrograms. Do not admit additional
+  macros or zero fields. §1.5 already describes source-level cooking losses;
+  no second retention calculation.
+- Corrected candidate process paraphrases only: rice repeated warm washes and
+  hot butter; potato small tubers whole, hot potato at least 80 °C, milk
+  added in 2–3 stages, original institutional layer/machine and service
+  temperature retained as source constraints in process_resource_review.
+  Source/card/process digests, all amounts, unknowns, ingredients, roles,
+  rights basis, activation HOLD and candidate-only review state unchanged.
+  No claim of home-process equivalence. Potato gross/net 171.4/126 g
+  implies ~26.49% loss, distinct from §1.4's general 25%; preserve exact
+  card masses, do not derive a universal procurement factor.
+- Existing normative factual-use rule remains the basis; no new license
+  conclusion or scientific definition. Full Data acceptance of exact
+  ingredient bindings and revised seed still pending.
+
+### Six reusable dependency classes (search leads, not accepted bindings)
+
+Source form evidence: §1.4 p4 sets 2.5% milk and 72.5% butter;
+appendix 2 p261 requires unsalted butter, p262 identifies polished rice
+groats, p266 describes iodized salt (iodine 40 ± 15 µg/g). Do not infer
+specific variety, supplier quality, new nutrient content or a universal
+mass conversion. Source water and potatoes retain recipe context.
+
+| Canonical candidate | Occurrences in 399 outside-V1 routes | Priority occurrences in 85 routes | Prior accepted evidence / required check |
+|---|---:|---:|---|
+| RICE_GROATS | 29 | 3 | R3-B Druzhba porridge ingredient 0; R3-C lazy cabbage rolls ingredient 2; verify exact dry polished groats identity, not cooked rice or generic flour. |
+| POTATO | 65 | 11 | R3-C potato/beef casserole ingredient 0; PR3 ingredients.csv POTATO; retain raw edible/gross separation. |
+| MILK_2_5 | 88 | 21 | R2 identity-only publication-specs.json new_identity_only_foods/0; R3-A/B reuse; no unsupported heat-treatment narrowing. |
+| BUTTER_PEASANT_72_5_UNSALTED | 148 | 40 | Step8 butter publication record/platform and form_binding, R3-B omelet ingredient 3; 72.5% unsalted form. |
+| SALT_IODIZED | 243 | 59 | R3-B omelet ingredient 4, R3-C boiled chicken ingredient 3; check exact accepted iodized identity, no new iodine mass inference. |
+| WATER | 245 | 62 | PR3 ingredients.csv WATER, R3-C boiled chicken ingredient 4; distinguish retained input from drained/process-only water. |
+
+Union: 818 unique-prior-label occurrences across 376 routes / 217 cards
+of 399 inspected routes; priority union 196/491 occurrences across
+83/85 routes / 82/84 cards. Only the two current candidates have every
+ingredient in these six unique leads among the priority routes. Outside
+priority also 53-19з and two branches of 54-7г (rice pripushchennyi):
+not automatically eligible; 54-7г source p72 has alternative process
+paths, 53-19з lacks the strict output pair. Reuse shared dependency review,
+not a blanket admission of 217 cards. Counts overlap and are not unique
+recipe totals.
+
+Exact accepted references checked at input HEAD:
+- [R3-A specs](../../data/curation/r3a-school2022-main-batch/publication-specs.json)
+  blob ab40c2b8c6a646a60d72922faea451225e875697 and
+  [identity review](../../data/curation/r3a-school2022-main-batch/food-identity-review.json)
+  blob 2def51f5b95a04d1263d132e201ef71ec1f2df7e.
+- [R3-B specs](../../data/curation/r3b-school2022-breakfast-batch/publication-specs.json)
+  blob 96d134265a8c256e34ad985670feed8ca56c295d and
+  [identity review](../../data/curation/r3b-school2022-breakfast-batch/food-identity-review.json)
+  blob 5985436867a0acf7fb26a67871998709821755d4.
+- [R3-C frozen batch](../../data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json)
+  blob c11fd55695c655fee5add14a3416a27527771e75.
+- [R2 milk identity](../../data/curation/r2-breakfast-capacity/publication-specs.json)
+  blob 9951b8105d6cabdf22e173ab1315f8f2418d5bf9;
+  [Step8 butter form](../../data/curation/ru-nut-db-step8-butter-runtime/publication.json)
+  blob 8d2e0dc35092402a1d71f2ed2593e938ffe6c730;
+  [PR3 ingredient seed](../../data/seed/food_ingredients/ingredients.csv)
+  blob 6c5edfa35367d7c69e362905a07ddf4b76524acd.
+
+### Verification checkpoint and precise next task
+
+Input HEAD CI 32/32 SUCCESS: Core run 48796344914, 11/11 jobs;
+5659 backend passed over 284 distinct files, launcher 643 passed / 2 skipped.
+[Specialized replay](https://github.com/Mitronomik/family-food-os/actions/runs/48796344531)
+11 ledger + 23 V2 + 233 legacy tests PASS, Ruff PASS, accepted #379
+37 fresh/replay / 407 fields, new #380 production 0.
+[PR10 frozen A/B](https://github.com/Mitronomik/family-food-os/actions/runs/48796344545)
+33 tests and identical independent A/B rematerialization:
+A d160b995b680d11cf9e04f3f97c0d01cd1c65ecd2518e685b8e3cfa783e0a885,
+B 9a9260a4a8d849fa4284ff64b861d8c2db74d15777b04ca5d3741d25f1f0089f.
+Previous runtime code and test files unchanged in this candidate correction.
+New candidate exact-HEAD CI and independent review remain required.
+
+Next bounded implementation under accepted #382 (not a new architecture):
+resolve the six actual FoodIngredient identities in a disposable migrated
+DC4 catalogue; compare the exact accepted creation/identity and source-form
+evidence, record portable semantic fingerprint and target-resolved UUID
+(not guessed or fixture UUID). In the reviewed manifest replace proposed
+mapping only when supported; independently pin the complete entry and
+validate the persisted ingredient IDs against the actual code owner and
+reviewed form/identity at writer, current/historical read and replay.
+Reject missing/proposed form, changed semantic identity, wrong UUID/rebind,
+unknown or broader/narrower form; preserve unrelated current nutrition
+updates and old V1 authority. No global mutable mapping or new schema.
+Use the existing UoW and verifier; tests need positive root and successor,
+wrong/stale form, collision/rebind, tampered manifest and cold/replay refusal,
+and preserve frozen A/B with exact compatible source pins. Do not simply
+enable the current candidate allowlist. Once independently accepted,
+run the ordinary publisher on a nonpersonal catalogue without TEST_ONLY
+pins, report BEFORE/AFTER and replay; keep inactive until separate
+role/portion/Shopping/exclusion authority. Continue all eligible independent
+groups; full #380 scope unchanged. No current production publications.
+
+Reproduction: follow [artifact recovery](artifact-recovery.md) and its private
+inventory for original corpus and qualification ZIP. After full verified
+restore (or exact verified member retrieval as above), use
+`unzip -p "$CORPUS" corpus-work/packages/school2022/raw/source.pdf > "$PDF"`,
+verify the exact PDF SHA, inspect `pdftotext -layout -f 71 -l 72 "$PDF" -`
+and p76, §1.4/1.5 p4, appendix 2. Read the existing qualification package
+JSONL and recompute unique prior-lead occurrence/card/route counts;
+see the package README for original pinned scripts. Do not unpack or
+publish restricted archive contents into Git. No full local application
+runtime or independent final Data/Engineering acceptance was performed
+in this continuation. New source candidate is not an approved manifest.
