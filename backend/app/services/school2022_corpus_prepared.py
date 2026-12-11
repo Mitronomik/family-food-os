@@ -116,6 +116,78 @@ def _positive(value):
     return number
 
 
+def food_identity_snapshot(food):
+    """Portable identity fields; UUID is resolved separately in the target."""
+    return {
+        "canonical_code": food.canonical_code,
+        "canonical_name": food.canonical_name,
+        "category_code": food.category_code,
+        "default_unit": food.default_unit.value,
+    }
+
+
+def food_identity_sha256(identity):
+    raw = json.dumps(
+        identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _validate_ingredient_binding(ingredient):
+    binding = ingredient.get("identity_binding")
+    _require(
+        ingredient.get("form_review") == "REVIEWED_EXACT_FORM"
+        and isinstance(binding, dict),
+        "School2022 V2: отсутствует проверенная привязка формы ингредиента.",
+    )
+    expected = binding.get("expected")
+    _require(
+        isinstance(expected, dict)
+        and set(expected)
+        == {"canonical_code", "canonical_name", "category_code", "default_unit"}
+        and all(isinstance(v, str) and v.strip() for v in expected.values())
+        and expected["canonical_code"] == ingredient["food_code"]
+        and expected["default_unit"] == "g"
+        and _sha(binding.get("identity_sha256"))
+        and food_identity_sha256(expected) == binding["identity_sha256"],
+        "School2022 V2: неверный отпечаток идентичности ингредиента.",
+    )
+    reference = binding.get("creation_reference")
+    form = binding.get("source_form_evidence")
+    _require(
+        isinstance(reference, str)
+        and reference.startswith("data/")
+        and "#" in reference
+        and isinstance(binding.get("creation_git_blob"), str)
+        and re.fullmatch(r"[a-f0-9]{40}", binding["creation_git_blob"]) is not None
+        and isinstance(form, str)
+        and bool(form.strip()),
+        "School2022 V2: отсутствует основание идентичности и формы.",
+    )
+
+
+def _ingredient_identities_match(scope, detail, record, *, require_active=False):
+    """Check persisted UUIDs against the exact reviewed code owner and identity."""
+    expected_rows = record["ingredients"]
+    if len(detail.ingredients) != len(expected_rows):
+        return False
+    for actual, expected_row in zip(detail.ingredients, expected_rows, strict=True):
+        expected = expected_row["identity_binding"]["expected"]
+        owner = scope.food_ingredients.get_by_code(expected_row["food_code"])
+        resolved = scope.food_ingredients.get(actual.food_ingredient_id)
+        if (
+            owner is None
+            or resolved is None
+            or owner.id != actual.food_ingredient_id
+            or resolved.id != owner.id
+            or food_identity_snapshot(owner) != expected
+            or food_identity_snapshot(resolved) != expected
+            or (require_active and not owner.is_active)
+        ):
+            return False
+    return True
+
+
 def _validate_record(record, pin):
     code = record["canonical_code"]
     number = record["version_number"]
@@ -200,6 +272,11 @@ def _validate_record(record, pin):
             and _positive(ingredient["gross_g"]) >= _positive(ingredient["net_g"]),
             "Неполная форма/масса School2022 V2.",
         )
+        _validate_ingredient_binding(ingredient)
+    _require(
+        record.get("source_review") == "REVIEWED_EXACT_SOURCE_AND_SEED",
+        "School2022 V2: источник и seed не приняты.",
+    )
     old = v1.school_card_for_recipe(code)
     _require(
         old is None
@@ -267,6 +344,10 @@ def _load(raw: bytes, pin: ManifestPin):
         and obj["revision"] == pin.revision
         and obj["owner_decision"] == OWNER_DECISION,
         "Manifest School2022 V2 не соответствует принятому решению.",
+    )
+    _require(
+        obj.get("review_state") == "REVIEWED_EXACT_MANIFEST",
+        "School2022 V2: кандидат не является проверенным manifest.",
     )
     records = obj["records"]
     _require(isinstance(records, list) and records, "Пустой manifest School2022 V2.")
@@ -457,6 +538,7 @@ def matches_corpus_decision(scope, detail, source, amounts, *, historical):
         spec = spec_for(row)
         if (
             not trusted_recipe_seed_matches(scope, detail, spec.trusted_recipe_seed)
+            or not _ingredient_identities_match(scope, detail, row)
             or source_metadata_digest(source) != source_metadata_digest(spec)
             or amounts != dict(spec.expected_available_amounts)
             or any(
@@ -516,6 +598,10 @@ def matches_corpus_decision(scope, detail, source, amounts, *, historical):
                 return False
             if latest_parent_amounts is None:
                 # A nutrition-only successor cannot change the approved recipe.
+                if tuple(i.food_ingredient_id for i in parent.ingredients) != tuple(
+                    i.food_ingredient_id for i in detail.ingredients
+                ):
+                    return False
                 parent_seed = _fixture_persisted_seed(scope, parent)
                 expected_seed = replace(
                     parent_seed, change_note=detail.version.change_note
@@ -545,7 +631,9 @@ def guard_corpus_fresh(uow, detail, source):
     if found is None:
         return False
     pin, record = found
-    if pin.key not in ACTIVE_PINS:
+    if pin.key not in ACTIVE_PINS or not _ingredient_identities_match(
+        uow, detail, record, require_active=True
+    ):
         return False
     recipe = detail.recipe
     if record["kind"] == "ACTIVE_SUCCESSOR":

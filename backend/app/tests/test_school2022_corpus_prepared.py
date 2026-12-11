@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from decimal import Decimal
@@ -14,6 +15,7 @@ from app.persistence.sqlalchemy_core.food_recipe_uow import (
 )
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyPreparedRecipeNutritionRepository,
+    SqlAlchemyRecipeNutritionV2ReadScope,
 )
 from app.seed import school2022_corpus_prepared as publisher
 from app.services import school2022_corpus_prepared as policy
@@ -52,12 +54,18 @@ def engine(database):
 
 def install_test_pin(monkeypatch, tmp_path, obj=None):
     """Only tests can explicitly inject a pin; never a production config option."""
-    raw = (
-        (policy.ROOT / CANDIDATE).read_bytes()
+    manifest = (
+        json.loads((policy.ROOT / CANDIDATE).read_bytes())
         if obj is None
-        else (json.dumps(obj, ensure_ascii=False, sort_keys=True).encode())
+        else copy.deepcopy(obj)
     )
-    manifest = json.loads(raw)
+    # Exercise the approved boundary only under test-local pins.
+    manifest["review_state"] = "REVIEWED_EXACT_MANIFEST"
+    for record in manifest["records"]:
+        record["source_review"] = "REVIEWED_EXACT_SOURCE_AND_SEED"
+        for ingredient in record["ingredients"]:
+            ingredient["form_review"] = "REVIEWED_EXACT_FORM"
+    raw = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode()
     path = policy.PACKAGE + f"revision-{manifest['revision']}.json"
     out = tmp_path / path
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -91,6 +99,131 @@ def test_no_production_pin_or_write(database, engine):
     with pytest.raises(RecipeNutritionV2ConflictError):
         publisher.publish_one(engine, RICE, 1)
     assert _rows(database) == before
+
+
+def test_candidate_identity_receipt(database, engine):
+    """Read the actual six code owners from the disposable accepted DC4 seed."""
+    before = _rows(database)
+    candidate = json.loads((policy.ROOT / CANDIDATE).read_bytes())
+    expected = {}
+    for record in candidate["records"]:
+        for ingredient in record["ingredients"]:
+            code = ingredient["food_code"]
+            binding = ingredient["identity_binding"]
+            assert ingredient["form_review"].startswith("PROPOSED_")
+            assert expected.setdefault(code, binding) == binding
+    assert len(expected) == 6
+    receipt = []
+    with SqlAlchemyRecipeNutritionV2ReadScope(engine) as scope:
+        for code, binding in sorted(expected.items()):
+            food = scope.food_ingredients.get_by_code(code)
+            assert food is not None and food.is_active
+            assert scope.food_ingredients.get(food.id) == food
+            actual = policy.food_identity_snapshot(food)
+            assert actual == binding["expected"]
+            assert policy.food_identity_sha256(actual) == binding["identity_sha256"]
+            receipt.append(
+                {
+                    "canonical_code": code,
+                    "target_uuid": str(food.id),
+                    "identity_sha256": policy.food_identity_sha256(actual),
+                    "creation_git_blob": binding["creation_git_blob"],
+                }
+            )
+    assert len({row["target_uuid"] for row in receipt}) == 6
+    assert _rows(database) == before
+    print(
+        json.dumps(
+            {
+                "scope": "DISPOSABLE_DC4_IDENTITY_READBACK",
+                "review": "CANDIDATE_ONLY_NO_PRODUCTION_AUTHORITY",
+                "identities": receipt,
+                "writes": 0,
+            },
+            sort_keys=True,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "damage", ["candidate", "source", "proposed", "missing", "wrong_code", "wrong_digest"]
+)
+def test_unreviewed_or_invalid_identity_binding_rejected(admitted, damage):
+    pin, obj = admitted
+    record = obj["records"][0]
+    ingredient = record["ingredients"][0]
+    if damage == "candidate":
+        obj["review_state"] = "CANDIDATE_ONLY_NO_ACTIVE_OR_HISTORICAL_PERMISSION"
+    elif damage == "source":
+        record["source_review"] = "PENDING"
+    elif damage == "proposed":
+        ingredient["form_review"] = "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM"
+    elif damage == "missing":
+        ingredient.pop("identity_binding")
+    elif damage == "wrong_code":
+        ingredient["identity_binding"]["expected"]["canonical_code"] = "WATER"
+    else:
+        ingredient["identity_binding"]["identity_sha256"] = "0" * 64
+    raw = json.dumps(obj, ensure_ascii=False).encode()
+    with pytest.raises(ValueError):
+        policy._load(raw, replace(pin, sha256=hashlib.sha256(raw).hexdigest()))
+
+
+def _change_rice_identity(database):
+    # Adversarial mutation only in a disposable test catalogue.
+    with sqlite3.connect(database.path) as connection:
+        connection.execute(
+            "UPDATE food_ingredients SET category_code = ? WHERE canonical_code = ?",
+            ("dairy", "RICE_GROATS"),
+        )
+
+
+def test_fresh_rejects_changed_identity_without_partial_write(database, engine, admitted):
+    _change_rice_identity(database)
+    before = _rows(database)
+    with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
+        publisher.publish_one(engine, RICE, 1)
+    assert _rows(database) == before
+    assert publisher.publish_one(engine, POTATO, 1).status == "FRESH"
+
+
+@pytest.mark.parametrize("damage", ["identity", "rebind"])
+def test_cold_read_and_replay_reject_changed_ingredient(
+    database, engine, admitted, damage
+):
+    receipt = publisher.publish_one(engine, RICE, 1)
+    if damage == "identity":
+        _change_rice_identity(database)
+    else:
+        with sqlite3.connect(database.path) as connection:
+            connection.execute(
+                """UPDATE food_recipe_ingredients
+                   SET food_ingredient_id = (
+                       SELECT id FROM food_ingredients WHERE canonical_code = 'WATER'
+                   )
+                   WHERE position = 1 AND recipe_version_id IN (
+                       SELECT v.id FROM food_recipe_versions v
+                       JOIN food_recipes r ON r.id = v.recipe_id
+                       WHERE r.canonical_code = ?
+                   )""",
+                (RICE,),
+            )
+    before = _rows(database)
+    cold = publisher.create_sqlite_engine(database)
+    try:
+        service = publisher.create_recipe_nutrition_v2_service(cold)
+        for reader in (
+            service.prepared_canonical_nutrition,
+            service.prepared_historical_canonical_nutrition,
+            service.neutral_consumption_projection,
+        ):
+            with pytest.raises(RecipeNutritionV2UnavailableError):
+                reader(receipt.version_id)
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            publisher.publish_one(cold, RICE, 1)
+        assert _rows(database) == before
+    finally:
+        cold.dispose()
 
 
 def test_two_real_source_candidates_fresh_cold_replay_and_unknown(

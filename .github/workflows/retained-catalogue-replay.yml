@@ -120,7 +120,7 @@ jobs:
           PY
       - name: V2 new-root and successor acceptance on non-personal catalogue
         run: |
-          python -m pytest -q backend/app/tests/test_school2022_corpus_prepared.py --tb=short
+          python -m pytest -q -s backend/app/tests/test_school2022_corpus_prepared.py --tb=short
       - name: Accepted writer, provenance, history and consumer tests
         run: |
           python -m pytest -q \

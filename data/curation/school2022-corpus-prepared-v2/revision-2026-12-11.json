@@ -39,7 +39,19 @@
           "net_g": "54",
           "food_code": "RICE_GROATS",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "RICE_GROATS",
+              "canonical_name": "Крупа рисовая",
+              "category_code": "grains",
+              "default_unit": "g"
+            },
+            "identity_sha256": "1bdcf9243b1d085ee6cc9af615573649f274d19fe661d8dd78b9b152759809f1",
+            "creation_reference": "data/curation/ru-nut-db-step4-runtime/publication.json#/records/4/platform",
+            "creation_git_blob": "dd94080f06af02e6b1647bf3b10dde4867cd7c86",
+            "source_form_evidence": "School2022 appendix 2 p262 polished rice groats; dry input. Step4 source DB/103 generic rice groats, INPUT. Verify compatibility before approval."
+          }
         },
         {
           "source_label": "масло сливочное",
@@ -47,7 +59,19 @@
           "net_g": "6.8",
           "food_code": "BUTTER_PEASANT_72_5_UNSALTED",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "BUTTER_PEASANT_72_5_UNSALTED",
+              "canonical_name": "Масло сливочное крестьянское 72,5% несолёное",
+              "category_code": "fats_oils",
+              "default_unit": "g"
+            },
+            "identity_sha256": "cff82445cfa57998817569db8a06e68571af521b18cd6b4069fc5103872489fa",
+            "creation_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform",
+            "creation_git_blob": "8d2e0dc35092402a1d71f2ed2593e938ffe6c730",
+            "source_form_evidence": "School2022 §1.4 72.5%, appendix 2 p261 unsalted; Step8 form_binding covers no-added-salt form only."
+          }
         },
         {
           "source_label": "соль поваренная йодированная",
@@ -55,7 +79,19 @@
           "net_g": "0.5",
           "food_code": "SALT_IODIZED",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "SALT_IODIZED",
+              "canonical_name": "Соль поваренная йодированная",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "de814e962f85148dd8721f8397d33413f5507dcf6f877956f48b4ead758dfe87",
+            "creation_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2",
+            "creation_git_blob": "4575303889a663255fa21ca1c3ce79ba8f510e93",
+            "source_form_evidence": "School2022 exact iodized table salt label and appendix 2 p266; R1-G identity only, no iodine mass inference."
+          }
         },
         {
           "source_label": "вода",
@@ -63,7 +99,19 @@
           "net_g": "324",
           "food_code": "WATER",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "WATER",
+              "canonical_name": "Вода питьевая",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "07e9412f3bfe677b4cb6663d3ff095a426e423334a679479471baa4018a75472",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#WATER",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 54-6г measured water input, drained after cooking; not final edible mass, rinse water separate."
+          }
         }
       ],
       "steps": [
@@ -289,7 +337,19 @@
           "net_g": "126",
           "food_code": "POTATO",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "POTATO",
+              "canonical_name": "Картофель",
+              "category_code": "vegetables",
+              "default_unit": "g"
+            },
+            "identity_sha256": "17581f86d2ee174589b24525de521ba75d577d4d9eada4998b4888d4cca9468b",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#POTATO",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 54-11г raw tuber, peeled net input; R3-C 54-26м potato row. Gross/net are card-specific."
+          }
         },
         {
           "source_label": "молоко",
@@ -297,7 +357,19 @@
           "net_g": "24",
           "food_code": "MILK_2_5",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "MILK_2_5",
+              "canonical_name": "Молоко 2,5%",
+              "category_code": "dairy",
+              "default_unit": "g"
+            },
+            "identity_sha256": "70c72d77a57e5e1b1b351a666493f3e4f7d1cca17542e19c08b2a3058e58cec6",
+            "creation_reference": "data/curation/r2-breakfast-capacity/publication-specs.json#/new_identity_only_foods/0",
+            "creation_git_blob": "9951b8105d6cabdf22e173ab1315f8f2418d5bf9",
+            "source_form_evidence": "School2022 §1.4 2.5% milk, no narrower heat treatment identity; R3-A/B accepted reuse."
+          }
         },
         {
           "source_label": "масло сливочное",
@@ -305,7 +377,19 @@
           "net_g": "6.8",
           "food_code": "BUTTER_PEASANT_72_5_UNSALTED",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "BUTTER_PEASANT_72_5_UNSALTED",
+              "canonical_name": "Масло сливочное крестьянское 72,5% несолёное",
+              "category_code": "fats_oils",
+              "default_unit": "g"
+            },
+            "identity_sha256": "cff82445cfa57998817569db8a06e68571af521b18cd6b4069fc5103872489fa",
+            "creation_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform",
+            "creation_git_blob": "8d2e0dc35092402a1d71f2ed2593e938ffe6c730",
+            "source_form_evidence": "School2022 §1.4 72.5%, appendix 2 p261 unsalted; Step8 form_binding covers no-added-salt form only."
+          }
         },
         {
           "source_label": "соль поваренная йодированная",
@@ -313,7 +397,19 @@
           "net_g": "0.5",
           "food_code": "SALT_IODIZED",
           "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
-          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity"
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "SALT_IODIZED",
+              "canonical_name": "Соль поваренная йодированная",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "de814e962f85148dd8721f8397d33413f5507dcf6f877956f48b4ead758dfe87",
+            "creation_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2",
+            "creation_git_blob": "4575303889a663255fa21ca1c3ce79ba8f510e93",
+            "source_form_evidence": "School2022 exact iodized table salt label and appendix 2 p266; R1-G identity only, no iodine mass inference."
+          }
         }
       ],
       "steps": [

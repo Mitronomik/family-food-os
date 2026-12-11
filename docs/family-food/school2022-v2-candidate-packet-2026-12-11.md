@@ -197,3 +197,65 @@ see the package README for original pinned scripts. Do not unpack or
 publish restricted archive contents into Git. No full local application
 runtime or independent final Data/Engineering acceptance was performed
 in this continuation. New source candidate is not an approved manifest.
+
+## Exact ingredient identity guard — continuation candidate
+
+Input HEAD `8bd30ac73f3267fcf4feb2449ab10ff2eb8130cb`: all 32 workflows SUCCESS.
+[Core regression](https://github.com/Mitronomik/family-food-os/actions/runs/48816404616):
+5659 backend passed over 284 distinct files, launcher 643 passed / 2 skipped.
+[Specialized replay](https://github.com/Mitronomik/family-food-os/actions/runs/48816404897):
+11 ledger, 23 V2 and 233 legacy tests PASS, Ruff PASS.
+[PR10 A/B](https://github.com/Mitronomik/family-food-os/actions/runs/48816404728):
+33 passed; original A/B SHA values above reproduced. No additional publication.
+
+The accepted creation sources for six proposed codes were reopened and
+the exact identity fields transcribed into the candidate's new
+`identity_binding` (expected code, Russian canonical name, category, unit,
+portable SHA-256, creation locator/blob and source-form evidence).
+Rice comes from Step4 FIC DB/103, milk from the R2 identity-only manifest,
+butter from Step8, iodized salt from R1-G, potato and drinking water from PR3.
+Each is a candidate for independent form review, not a new identity decision.
+In particular generic FIC rice groats still require confirmation against
+polished groats in the source; do not infer a new scientific equivalence.
+
+The existing V2 boundary now refuses a candidate-only manifest even with
+a matching self-hash in an adversarial test. Approved manifest, source/seed
+and row-level form-review states and identity evidence are required in
+addition to the external policy pin. Writer and current/historical/replay
+compare each persisted ingredient UUID with its current exact code owner
+and the resolved semantic identity with the pinned manifest's expected
+fields. A fresh publication also requires active ingredient identities.
+The immediate parent UUID sequence of a nutrition-only successor must
+match its new version. Historical read does not by itself require a food
+to remain active; current/historical authority permissions remain separate.
+The portable digest excludes random target UUID, dates, current nutrient
+profiles, and mutable allergen/storage/quantity metadata; it is not a
+claim that a name alone proves a source form, or protection against arbitrary
+database reconstruction. Source form evidence remains subject to independent
+Data review; no new source authority is established. No schema change.
+
+Added focused tests for candidate/unreviewed/missing/malformed identity
+evidence, actual six-identity readback from a disposable accepted DC4,
+same-code semantic mutation, wrong persisted UUID, no-write refusal,
+cold ordinary/historical/neutral read and exact replay. The synthetic
+test helper explicitly promotes a copied manifest only under test-local
+pins; production allowlists and actual candidate review statuses remain
+unchanged. Existing root/successor/revocation/replay tests are retained.
+The existing replay CI emits the read-only six-identity receipt with
+target-local UUIDs (not production pins). To reproduce in an exact checkout
+with the accepted backend test environment:
+`AI_ENABLED=false python -m pytest -q -s backend/app/tests/test_school2022_corpus_prepared.py::test_candidate_identity_receipt`.
+Run the entire V2 test file, existing focused CI, and full central
+regression. The exact changed draft V2 policy blob must be checked against
+unchanged historical A/B before final acceptance; original frozen pins
+and older accepted V1 compatibility are untouched. No local full checkout
+or application execution available in this session (GitHub DNS failure).
+Candidate CI and independent Engineering/QA/Data review are required.
+
+**Next:** inspect actual CI receipt for six identities and exact candidate
+tests, verify all source-form mappings (especially rice) and independent
+review of final manifest bytes. Only after acceptance set external manifest
+pins and run ordinary publisher on nonpersonal DC4, FRESH/EXACT_REPLAY/cold
+read and before/after. Preserve activation HOLD; no adult portions,
+Shopping/AP-EP authority or new release decision. Continue all independent
+eligible groups under original #380 scope. Production publications 0.

@@ -1,3 +1,7 @@
+## 11 декабря — #380: guard точной идентичности ингредиентов (candidate)
+
+Вход `8bd30ac73f3267fcf4feb2449ab10ff2eb8130cb` 32/32 SUCCESS, 284 уникальных файла, 5659 backend, 643 launcher/2 skips, 11/23/233 tests и PR10 A/B PASS. Подготовлены шесть кандидатных identity seals, V2 guard и отрицательные тесты; новый CI pending, подтверждённой production authority нет. [Детали](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#exact-ingredient-identity-guard--continuation-candidate).
+
 ## 11 декабря — #380: CI-OPT-1 PASS и проверка двух первичных карт
 
 #383 и его post-merge CI приняты; #380 синхронизирован, на `b1c9b4d528ae73c1aa6f51f511d5bbc0eddcfbdd` CI 32/32 SUCCESS, Core 5659 backend/643 launcher + 2 skips, 284 файла, 11/23/233 focused и 33 PR10 tests, A/B прежние. [Фактическая сверка](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#independent-source-recovery-and-factual-check--2026-12-11-continuation): exact PDF, 24 поля/8 ингредиентных строк подтверждены, исправлена транскрипция процесса, 6 зависимостей дают 818 leads, не новые привязки. Новых production записей и взрослых назначений 0; финальное согласование и текущий CI остаются открыты.
