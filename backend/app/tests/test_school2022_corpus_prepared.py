@@ -278,13 +278,18 @@ def test_potato_candidate_can_be_qualified_independently(
     ).read_bytes()
     candidate = json.loads(raw)
     assert candidate["review_state"] == full["review_state"]
-    assert candidate["review_state"] == "CANDIDATE_ONLY_NO_ACTIVE_OR_HISTORICAL_PERMISSION"
+    assert (
+        candidate["review_state"] == "CANDIDATE_ONLY_NO_ACTIVE_OR_HISTORICAL_PERMISSION"
+    )
     original = next(row for row in full["records"] if row["canonical_code"] == POTATO)
     assert candidate["records"] == [
         {
             **original,
             "review_reference": (
-                policy.PACKAGE + "revision-2026-12-11-potato-only.json#" + POTATO + ".v1"
+                policy.PACKAGE
+                + "revision-2026-12-11-potato-only.json#"
+                + POTATO
+                + ".v1"
             ),
         }
     ]
