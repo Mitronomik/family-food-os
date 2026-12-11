@@ -342,6 +342,7 @@
 86|1/4 cup|oats|quick cooking|
 86|2 clove|garlic|finely chopped|
 86|1/4 tsp|black pepper||
+86|1/4 tsp|salt||
 88|1/2 lb|ground beef|drain fat|
 88|1/2 can|kidney beans|low sodium; about 8 oz; drained|BD
 88|1/2 can|vegetarian beans|low sodium; about 8 oz|BX

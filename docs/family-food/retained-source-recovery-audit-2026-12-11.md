@@ -1,6 +1,6 @@
 # Recovered source qualification — 2026-12-11 (#380)
 
-**Status:** source verification; bounded runtime replay pending. Base `0c604ef8d86d3d5921ed8869797926467d0f8ca3`; input inventory HEAD `07987fd4e5861edbbabbe5ddbefcd0d2336a3c9f`.
+**Status:** source verification and accepted V1 runtime replay complete; new corpus qualification and independent gate review open. Base `0c604ef8d86d3d5921ed8869797926467d0f8ca3`; input inventory HEAD `07987fd4e5861edbbabbe5ddbefcd0d2336a3c9f`.
 
 [Recovery receipt](../../data/curation/full-retained-recipe-catalogue-v1/recovered-source-audit.json)
 and [265 per-card dispositions](../../data/curation/full-retained-recipe-catalogue-v1/school2022-source-disposition.jsonl).
@@ -24,8 +24,12 @@ No private source text, supplier candidate links, archive or database is committ
   records. Retained mirror data, not official-primary verification for all
   214 or household applicability.
 - FNS430 exact recovered curation archive: [verified recovery](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7614324096).
-  Pinned original PDF still missing; GovInfo text exists but download and
-  screenshot failed. Do not equate transcript with visual/hash verification.
+  The owner supplied the original PDF; SHA-256 matches the historical pin,
+  4367674 bytes. All 533 panel values and 41 masses/servings matched; the
+  missing salt on printed p87 was restored (370 listed ingredient rows).
+  The extra bullet on p81 is the continuation of the turnip alternative.
+  Exact p68 volume is 1 1/4 cups, 449 g. Full ingredient/form/variant and
+  method/rights qualification remains open. See the continuation below.
 
 ## Common School2022 qualification queue
 
@@ -60,5 +64,46 @@ No restricted artifacts are delivered to CI; the workflow is not an ingestion
 platform. PR4-DATA2 historical corpus validation is separate. This proves
 accepted catalogue reproducibility if successful, not new publication from the
 169 source candidates. Independent reviews, remaining retained source families,
-FNS primary evidence, new parent qualification and new production publications
-remain pending. No new milestone or authority change is implied.
+FNS method/variant qualification, new parent qualification and new production
+publications remain pending. No new milestone or authority change is implied.
+
+## Owner-approved continuation (11 December)
+
+[Owner decision](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521)
+authorizes corpus-wide qualification with the same eleven School2022 fields,
+not unconditional publication. [Independent implementation contract gate #382](https://github.com/Mitronomik/family-food-os/pull/382)
+is open as Draft. V1 pins and existing runtime code are unchanged until the
+gate is reviewed and merged.
+
+The local qualification package `School2022-qualification-batch-2026-12-11.zip`
+(SHA-256 `abd4342bfa69baeaaa5cc81b70a03e0f2de40312ecd9c8fdd0813fb0b65db00c`, 172762 bytes) contains 265 source-field
+records, all 471 route records and 399 outside-V1 route ingredient-lead
+records, scripts, reproducible inputs and hashes. The 244 named pairs give
+2684 field slots: 2529 positive candidates and 155 printed zeros held.
+341 nonclinical procurement routes match output mass, including 270 outside
+V1 (169 cards). 85 outside-V1 routes (84 cards) have neither retained process
+choices nor unquantified process-input flags. This is a conservative priority
+screen, not proof of complete physical preparation. Across the 471 routes,
+2818 ingredient occurrences refer to draft identities; no production UUID
+binding is established by the retained archive. Prior R3-A/B/C exact-label
+leads across 399 outside-V1 routes give 29 routes with unique leads for all
+rows; of the 85 priority routes, six cards have unique leads for all rows.
+All candidates still require exact context and rights/role/portion review.
+Do not confuse label search leads with approved bindings.
+
+The original FNS430 archive remains immutable. Corrected internal package
+`FNS430-curation-batch-v2-2026-12-11.zip` (SHA-256 `a4f86a7d6dfe71b18930052e4913bb043d79f2da00f75d25190e62cd852753b1`, 387226 bytes)
+was rebuilt twice using pinned read-only FoodOS. Both base outputs match
+byte-for-byte; verify_batch PASS, 370 source rows, 326 form-filtered rows,
+5349 form-filtered links, 278 rows with 2280 unselected reference weights,
+23 direct mass conversions and 37 nominal package conversions. All 533
+source-native panel fields are unchanged. The PDF and both private ZIPs are
+stored in the owner-controlled source-artifacts folder; both new ZIPs were
+retrieved again and every internal checksum verified. Neither private payload
+nor private Drive IDs are published here. New canonical publication is zero.
+
+[Accepted catalogue replay on previous exact HEAD](https://github.com/Mitronomik/family-food-os/actions/runs/48745247709)
+completed SUCCESS, 37 fresh + 1 held, 37 exact replay + 1 held and 407 admitted
+fields; focused consumer/history/rollback and authority tests passed. This
+reproduces #379, not a new #380 production result. New HEAD CI and independent
+review are required. No publication or merge is claimed.

@@ -47,7 +47,37 @@
         "positive_source_candidate_fields": null
       }
     ],
-    "method": "Direct pdftotext -layout, unique named five-number macro and fourteen-number micro output, compare printed lexemes against retained output rows. No visual review of all pages or new nutrition authority."
+    "method": "Direct pdftotext -layout, unique named five-number macro and fourteen-number micro output, compare printed lexemes against retained output rows. No visual review of all pages or new nutrition authority.",
+    "corpus_qualification": {
+      "owner_decision": "https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521",
+      "contract_gate_pr": 382,
+      "contract_gate_state": "DRAFT_REVIEW_AND_MERGE_REQUIRED",
+      "private_package": "School2022-qualification-batch-2026-12-11.zip",
+      "private_package_sha256": "abd4342bfa69baeaaa5cc81b70a03e0f2de40312ecd9c8fdd0813fb0b65db00c",
+      "private_package_bytes": 172762,
+      "source_field_slots": 2684,
+      "positive_source_candidates": 2529,
+      "printed_zeros_held": 155,
+      "route_records": 471,
+      "ingredient_occurrences": 2818,
+      "draft_food_identities": 1664,
+      "retained_production_bindings": 0,
+      "nonclinical_procurement_matching_output_routes": 341,
+      "expanded_matching_routes": 270,
+      "expanded_matching_cards": 169,
+      "expanded_priority_routes": 85,
+      "expanded_priority_cards": 84,
+      "expanded_routes_screened_for_prior_label_leads": 399,
+      "expanded_all_unique_label_lead_routes": 29,
+      "priority_all_unique_label_lead_routes": 6,
+      "priority_occurrences": 491,
+      "priority_unique_label_leads": 356,
+      "priority_ambiguous_label_leads": 23,
+      "priority_no_label_lead": 112,
+      "source_or_material_review_routes": 130,
+      "zero_automatic_new_bindings": true,
+      "notes": "All identity leads remain non-authoritative; route mass match is not exact variant or portion applicability."
+    }
   },
   "ussr82": {
     "archive_sha256": "a42beb529d9e3f4d219908f37fdb2ed430229cee43c18d414ff817ed1ac81b97",
@@ -111,9 +141,36 @@
     "operator_package_bytes": 356676,
     "operator_package_sha256": "3cd582c5774f70571f886519a58739717c29f7dd421a8c3b34b92b167f58df1a",
     "recovered": true,
-    "primary_pdf_verified": false
+    "primary_pdf_verified": true,
+    "primary_pdf_sha256": "36582eae02afef1fbb3e9b5ae3e1a2409c73bb84a60e8c40d53e486fad56169e",
+    "primary_pdf_bytes": 4367674,
+    "source_panel_matches": 533,
+    "source_portion_and_serving_count_matches": 41,
+    "printed_bullets": 371,
+    "corrected_ingredient_rows": 370,
+    "correction": "Printed p87 row 15 salt 1/4 tsp; p81 extra continuation bullet is part of turnip alternative. p68 volume 1 1/4 cups (449g); not measured output.",
+    "corrected_package_sha256": "a4f86a7d6dfe71b18930052e4913bb043d79f2da00f75d25190e62cd852753b1",
+    "corrected_package_bytes": 387226,
+    "form_filtered_rows": 326,
+    "form_filtered_links": 5349,
+    "reference_weight_rows": 278,
+    "reference_weight_options": 2280,
+    "direct_mass_rows": 23,
+    "nominal_mass_rows": 37,
+    "repeat_base_outputs_byte_identical": true,
+    "publication_ready": 0
   },
   "id_set_digest_encoding": "sorted source IDs, UTF-8, LF after each ID",
   "new_production_records": 0,
-  "review_status": "OPERATOR_SOURCE_CHECK_ONLY"
+  "review_status": "OPERATOR_SOURCE_CHECK_ONLY",
+  "pr379_replay": {
+    "head": "755f2413ab58d43613690b9c943d7f18e40e73c7",
+    "run": 48745247709,
+    "conclusion": "success",
+    "fresh": 37,
+    "held": 1,
+    "replay": 37,
+    "admitted_fields": 407,
+    "new_380_publications": 0
+  }
 }

@@ -55,6 +55,18 @@ jobs:
                   assert r[key] == original[key]
           assert sum(r['nonclinical_procurement_routes'] for r in data) == 376
           print('265 source dispositions, membership and route counts: PASS')
+          fns = json.loads((root / 'fns430-source-native.json').read_text())
+          facts = [line.split('|') for line in (root / 'fns430-ingredient-facts.txt').read_text().splitlines() if line and not line.startswith('#')]
+          assert len(fns['rows']) == 41 and len(facts) == 370
+          assert all(len(line) == 5 for line in facts)
+          counts = Counter(int(line[0]) for line in facts)
+          assert all(counts[r['printed_card_pages'][0]] == r['listed_ingredient_rows'] for r in fns['rows'])
+          values = [v for r in fns['rows'] for v in r['source_native_panel_lexemes'].values()]
+          assert len(values) == 533 and values.count('0') == 25
+          assert sum(v.startswith('<') for v in values) == 3
+          assert ['86', '1/4 tsp', 'salt', '', ''] in facts
+          assert all(r['publication_ready'] is False for r in fns['rows'])
+          print('FNS corrected 370 ingredient rows, 533 panels, no publication promotion: PASS')
           PY
       - name: Rebuild non-personal DC4 catalogue and run accepted writer twice
         shell: bash

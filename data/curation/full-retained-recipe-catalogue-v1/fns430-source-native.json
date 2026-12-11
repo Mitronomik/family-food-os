@@ -1,12 +1,11 @@
 {
-  "schema": "FNS430_SOURCE_NATIVE_REVIEW_V1",
+  "schema": "FNS430_SOURCE_NATIVE_REVIEW_V2",
   "baseline": "0c604ef8d86d3d5921ed8869797926467d0f8ca3",
   "source_url": "https://fns-prod.azureedge.us/sites/default/files/resource-files/HarvestofRecipes.pdf",
-  "reported_saved_pdf_sha256_not_reverified": "36582eae02afef1fbb3e9b5ae3e1a2409c73bb84a60e8c40d53e486fad56169e",
   "operator_package": "FNS430-curation-batch.zip",
   "operator_package_sha256": "3cd582c5774f70571f886519a58739717c29f7dd421a8c3b34b92b167f58df1a",
   "status": "RESEARCH_ONLY_NOT_PRODUCTION",
-  "basis": "Source-native published portion; previous web-text transcription, local PDF and panel semantics not independently reverified. Percent DV is not nutrient mass. Displayed zeros and less-than lexemes retained, no canonical mapping. Source sections are not admitted Planner roles.",
+  "basis": "Pinned original PDF: 533/533 panel lexemes, 41/41 declared portion masses and servings compared. Printed ingredient count corrected on p87; p81 continuation bullet is not a separate ingredient. No new method/rights/variant authority or full ingredient semantic review. Percent DV is not nutrient mass; printed zeros and LT retained; source sections are not admitted Planner roles.",
   "rows": [
     {
       "source_id": "FNS430:p12",
@@ -964,7 +963,7 @@
       "declared_servings": 6,
       "declared_portion_g": 449,
       "declared_portion_sum_g": 2694,
-      "mass_status": "HOLD_WEB_REPRESENTATION_CONFLICT_ON_VOLUME_NOT_GRAMS",
+      "mass_status": "DECLARED_NOT_MEASURED",
       "listed_ingredient_rows": 8,
       "form_filtered_candidate_rows": 7,
       "reference_weight_rows": 6,
@@ -986,7 +985,8 @@
         "calcium_pct_dv": "7",
         "iron_pct_dv": "20"
       },
-      "publication_ready": false
+      "publication_ready": false,
+      "verified_serving_measure": "1 1/4 cups"
     },
     {
       "source_id": "FNS430:p68",
@@ -1315,9 +1315,9 @@
       "declared_portion_g": 298,
       "declared_portion_sum_g": 1788,
       "mass_status": "DECLARED_NOT_MEASURED",
-      "listed_ingredient_rows": 14,
-      "form_filtered_candidate_rows": 11,
-      "reference_weight_rows": 10,
+      "listed_ingredient_rows": 15,
+      "form_filtered_candidate_rows": 12,
+      "reference_weight_rows": 11,
       "direct_mass_conversion_rows": 1,
       "nominal_content_conversion_rows": 3,
       "existing_pr4_data2_source_id": null,
@@ -1443,5 +1443,9 @@
       },
       "publication_ready": false
     }
-  ]
+  ],
+  "verified_pdf_sha256": "36582eae02afef1fbb3e9b5ae3e1a2409c73bb84a60e8c40d53e486fad56169e",
+  "verified_pdf_bytes": 4367674,
+  "corrected_operator_package": "FNS430-curation-batch-v2-2026-12-11.zip",
+  "corrected_operator_package_sha256": "a4f86a7d6dfe71b18930052e4913bb043d79f2da00f75d25190e62cd852753b1"
 }
