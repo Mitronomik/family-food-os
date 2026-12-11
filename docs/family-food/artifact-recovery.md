@@ -104,8 +104,9 @@ All eleven Drive data objects and both JSON manifests have matching provider
 SHA-256 and size metadata; every file was reported not shared. No public links,
 permissions changes or private object IDs are committed. The v0.3 segment
 manifest is in `corpus-v03-segments/corpus-v03-segment-manifest.json`.
-Fresh download of all bytes from Drive and runtime replay by a separate
-operator remain NOT_RUN. Git contents access works, but direct
+Fresh byte download from Drive and reconstruction in a new local directory
+were verified in the continuation session. Independent operator review and
+application runtime replay remain NOT_RUN. Git contents access works, but direct
 `git ls-remote` failed DNS in this environment. FNS-430 originals/derived
 curation package and a clean application catalogue replay are still open.
 
@@ -149,39 +150,56 @@ This is supplier source data, not the FamilyFoodOS application database.
   searches and recent-file metadata enumeration. Do not equate search absence
   with deletion. Other corpus source identities still need individual checks.
 
-For Drive recovery of v0.3, download all eight named parts and manifest into
-the same new private directory. Verify each part against the ordered manifest,
-then concatenate in exactly that order and verify the whole archive. Example
-on macOS/Linux (from the private directory):
+### Fresh Drive retrieval and source validation — continuation receipt
+
+All eight parts, three original ZIPs, segment manifest and private index were
+downloaded directly from Drive in the continuation session. No earlier local
+artifact bytes were used as input. All sizes and pinned SHA-256 values matched;
+four reconstructed/retrieved archives (244867170 bytes) passed CRC checks.
+The private index and segment manifest match the digests above. The recovered
+corpus manifest and all 1320 members, nine repository input-lock files, nested
+USSR82 v22.13 ZIP, FoodOS 54 checksum entries and inner SQLite hash matched.
+Read-only SQLite integrity_check returned ok; 8291 catalog rows, 169 paths,
+276 card routes, 8937 facets, 54120 search terms and 670868 nutrient values
+were counted without changing the source. Direct corpus inspection reproduced
+1473 distinct routes and 479 cards (265 School2022, 214 MR); 377/376 material/
+procurement routes, respectively 228/227 cards, and zero production-ready
+routes under the retained historical source contract. This is source-level
+recovery and validation, not current application runtime qualification.
+
+The operator helper [restore_segmented_artifact.py](../../scripts/restore_segmented_artifact.py)
+uses independently pinned manifest and archive hashes, streams and validates
+each segment, handles the connector's appended .bin suffix, rejects ambiguous
+or missing files and never overwrites an existing destination. It leaves no
+published output on invalid input. It was executed on the actual eight freshly
+downloaded parts and reproduced the exact 206692075-byte archive. Twelve
+synthetic tests passed, including bad pins, missing/duplicate/reordered parts,
+tampering, short/oversized parts, path escape, ambiguous suffix, and existing
+output preservation. No application runtime or database writer was executed.
+
+From a checkout, download the segment manifest and the eight parts into an
+empty private directory. Use a separate existing private output directory:
 
 ```bash
-python3 - <<'PY'
-import hashlib, json
-from pathlib import Path
-m = json.loads(Path("corpus-v03-segment-manifest.json").read_text())
-out = Path(m["original"]["name"])
-assert not out.exists(), "Use a fresh destination"
-for part in m["parts"]:
-    p = Path(part["name"])
-    with p.open("rb") as f:
-        assert hashlib.file_digest(f, "sha256").hexdigest() == part["sha256"]
-    assert p.stat().st_size == part["bytes"]
-with out.open("xb") as dst:
-    for part in m["parts"]:
-        with Path(part["name"]).open("rb") as src:
-            for chunk in iter(lambda: src.read(1048576), b""):
-                dst.write(chunk)
-with out.open("rb") as f:
-    assert hashlib.file_digest(f, "sha256").hexdigest() == m["original"]["sha256"]
-assert out.stat().st_size == m["original"]["bytes"]
-print("Verified exact archive; still validate source/member manifests before use.")
-PY
+python -m scripts.restore_segmented_artifact \
+  --manifest /private/download/corpus-v03-segment-manifest.json \
+  --parts-dir /private/download \
+  --output /private/restored/FamilyFoodOS-corpus-0.3.0-2026-09-20.zip \
+  --manifest-sha256 4e4ca8d43e565e776f007179f1bd05bd5aa631db35b07f8b0a282ec14b02e384 \
+  --archive-sha256 c0d90020798b2998e841328b9081f06f8197efda084b852aa8457fd41a5ce8ea
+python -m unittest scripts.test_restore_segmented_artifact
 ```
 
-The original SHA-256 in the repository's existing input lock is the independent
-anchor; verify that value too. The script assumes trusted downloaded manifest
-metadata; use the known private folder and exact expected filenames. Full
-download from Drive and reconstruction by a fresh agent are not yet a receipt.
+Check the output against the existing input-lock before further processing.
+The manifest is independently pinned in this document; do not substitute a
+digest obtained only from the file being checked.
+
+FNS430 PDF: both official USDA and GovInfo web text are accessible (98 pages,
+41 listed recipes), but raw file download and page rendering failed in this
+session. No PDF bytes or exact hash were verified; original internal derivative
+ZIP was not found. Use an authorized local download, verify the existing
+digest, preserve the PDF and recover the original derivative. A newly generated
+package must carry its own revision and digest, not claim the old ZIP identity.
 
 ## Concrete recovery runbook
 
@@ -229,8 +247,8 @@ or reproducible reacquisition, and a clean replay receipt for each dependent
 catalogue path. Unrecoverable inputs require explicit disposition under existing
 source authority; they cannot be silently removed from the backlog.
 
-This amendment makes no runtime, API, persistence or UI changes. No real data
-or source files are introduced. It cannot certify rights, access, recovery or
-publication absent actual verification. Independent review, fresh Drive byte retrieval and clean full runtime rebuild
-remain pending. Four archive recovery receipts are verified; FNS artifacts and
-application replay remain open. No milestone or PR #380 publication is advanced.
+This amendment makes no runtime, API, persistence or UI changes. No restricted source data
+or application runtime files are introduced. It cannot certify rights, access, recovery or
+publication absent actual verification. Independent review and clean full application runtime rebuild remain pending.
+Four archive recovery receipts and direct Drive retrieval are verified; FNS
+artifacts and application replay remain open. No milestone or PR #380 publication is advanced.
