@@ -1,0 +1,95 @@
+name: Retained catalogue replay
+
+on:
+  pull_request:
+    paths:
+      - 'data/curation/full-retained-recipe-catalogue-v1/**'
+      - '.github/workflows/retained-catalogue-replay.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  accepted-catalogue-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e './backend[test]'
+      - name: Validate recovered source disposition membership
+        run: |
+          python - <<'PY'
+          import json, hashlib
+          from collections import Counter
+          from pathlib import Path
+          root = Path('data/curation/full-retained-recipe-catalogue-v1')
+          def read(name):
+              return [json.loads(line) for line in (root / name).read_text().splitlines()]
+          expected = {r['source_id']: r for r in read('v03-and-dc4-inventory.jsonl')
+                      if r['cohort'] == 'v03_ru-school2022'}
+          data = read('school2022-source-disposition.jsonl')
+          assert len(data) == len(expected) == 265
+          assert {r['source_id'] for r in data} == set(expected)
+          assert all(r['publication_ready'] is False for r in data)
+          assert Counter(r['source_pair_disposition'] for r in data) == {
+              'ACCEPTED_379_PARENT_NAMED_PAIR': 37,
+              'OUTSIDE_379_NAMED_PAIR_PROCUREMENT': 169,
+              'OUTSIDE_379_NAMED_PAIR_NO_PROCUREMENT': 38,
+              'NO_UNIQUE_NAMED_PAIR': 21,
+          }
+          for r in data:
+              original = expected[r['source_id']]
+              for key in ('route_count', 'nonclinical_procurement_routes', 'nonclinical_material_routes'):
+                  assert r[key] == original[key]
+          assert sum(r['nonclinical_procurement_routes'] for r in data) == 376
+          print('265 source dispositions, membership and route counts: PASS')
+          PY
+      - name: Rebuild non-personal DC4 catalogue and run accepted writer twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          FAMILY_FOOD_DB_PATH="$tmp/catalogue.sqlite" python -m app.seed.dc4_a3_russian_step_corrections > "$tmp/seed.json"
+          python -m scripts.publish_school2022_prepared_portions --database "$tmp/catalogue.sqlite" > "$tmp/fresh.json"
+          python -m scripts.publish_school2022_prepared_portions --database "$tmp/catalogue.sqlite" > "$tmp/replay.json"
+          python - "$tmp" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from collections import Counter
+          root = Path(sys.argv[1])
+          def read(name):
+              return json.loads((root / name).read_text())
+          seed, fresh, replay = (read(n) for n in ('seed.json', 'fresh.json', 'replay.json'))
+          assert seed['active_recipe_count'] == seed['eligible_count'] == 51
+          assert Counter(r['status'] for r in fresh) == {'FRESH': 37, 'HELD': 1}
+          assert Counter(r['status'] for r in replay) == {'EXACT_REPLAY': 37, 'HELD': 1}
+          assert sum(len(r['admitted']) for r in fresh) == 407
+          assert [r['version_id'] for r in fresh] == [r['version_id'] for r in replay]
+          print(json.dumps({'active': 51, 'fresh': 37, 'held': 1,
+                            'admitted_fields': 407, 'exact_replay': 37,
+                            'version_ids_stable': True, 'new_380_publications': 0}))
+          PY
+      - name: Accepted writer, provenance, history and consumer tests
+        run: |
+          python -m pytest -q \
+            backend/app/tests/test_school2022_prepared_authority.py \
+            backend/app/tests/test_school2022_prepared_publication.py \
+            backend/app/tests/test_school2022_legacy_replay.py \
+            backend/app/tests/test_school2022_prepared_consumers.py \
+            backend/app/tests/test_mr_prepared_minerals.py \
+            backend/app/tests/test_mr_prepared_portions.py \
+            backend/app/tests/test_pr4_data2_research.py --tb=short
