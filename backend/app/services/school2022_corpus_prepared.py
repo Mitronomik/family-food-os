@@ -82,9 +82,19 @@ class ManifestPin:
 # Accepted #382 authorizes the mechanism, not the contents of a candidate file.
 # Add exact reviewed manifest pins only after independent Data acceptance.
 # No environment variable, payload or file-supplied digest can enable these.
-APPROVED_MANIFESTS: tuple[ManifestPin, ...] = ()
-ACTIVE_PINS: frozenset[tuple] = frozenset()
-HISTORICAL_PINS: frozenset[tuple] = frozenset()
+POTATO_REVIEWED_PIN = ManifestPin(
+    path=PACKAGE + "revision-2026-12-11-potato-reviewed-r1.json",
+    revision="2026-12-11-potato-reviewed-r1",
+    sha256="0a4db93e1346b782cbb60801bd1a8295fad628be8923f361aa8db3005cf058b7",
+    independent_review_reference=(
+        "docs/family-food/"
+        "school2022-v2-potato-publication-authority-2026-12-11.md#final-acceptance"
+    ),
+    targets=(("SCHOOL2022_54_11G_MASHED_POTATO", 1, "ru-school2022:recipe:54-11г"),),
+)
+APPROVED_MANIFESTS: tuple[ManifestPin, ...] = (POTATO_REVIEWED_PIN,)
+ACTIVE_PINS: frozenset[tuple] = frozenset({POTATO_REVIEWED_PIN.key})
+HISTORICAL_PINS: frozenset[tuple] = frozenset({POTATO_REVIEWED_PIN.key})
 
 
 def _require(ok, message):
