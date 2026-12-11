@@ -71,6 +71,22 @@ class LedgerTests(unittest.TestCase):
             "existing_pr4_data2_source_id"] = "HARV6-GARDEN-PASTA-SALAD"
         self.reject({path: json.dumps(data).encode()}, "FNS overlaps")
 
+    def test_reject_same_count_numeric_tamper(self):
+        path = ledger.PACKAGE + "fns430-source-native.json"
+        data = json.loads((ledger.ROOT / path).read_text())
+        data["rows"][0]["source_native_panel_lexemes"]["energy_kcal"] = "215"
+        self.reject({path: json.dumps(data).encode()}, "Frozen extraction mismatch")
+
+    def test_reject_same_count_ingredient_tamper(self):
+        path = ledger.PACKAGE + "fns430-ingredient-facts.txt"
+        raw = (ledger.ROOT / path).read_bytes().replace(b"86|1/4 tsp|black pepper", b"86|1/2 tsp|black pepper", 1)
+        self.reject({path: raw}, "Frozen extraction mismatch")
+
+    def test_reject_unreviewed_ledger_status_change(self):
+        path, raw = self.alter_row("other-recipe-inventory.jsonl", lambda r: True,
+                                  lambda r: r.update(status="READY"))
+        self.reject({path: raw}, "Frozen extraction mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

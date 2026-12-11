@@ -117,9 +117,11 @@ subsets. Run `python -m scripts.validate_full_retained_catalogue` and
 an exact checkout. The verifier checks 17 independent accepted-base Git blob
 pins, all 1039 cohort memberships, exact crosswalk/route joins, historic
 blockers, DC4 links, USSR82 CSV shards, PR4/PR6 joins, donor references and
-known overlaps, School dispositions and corrected FNS facts. Eight tests
+known overlaps, School dispositions and corrected FNS facts. Eleven tests
 include duplicate keys, wrong references/counts, attempted promotion, and
-input/digest substitution. CI executes them before accepted runtime replay.
+input/digest substitution. Five frozen extraction blobs from static-reviewed
+b4eb1a55 additionally reject same-count nutrient/ingredient/status changes;
+new reviewed corrections require explicit new pins. CI executes them before accepted runtime replay.
 The static scope covers the existing ledger, not the still-unreconciled
 additional retained source families; it grants no new scientific authority.
 Previous HEAD b4eb1a55 replay (233 focused tests) is review evidence, not

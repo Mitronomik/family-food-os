@@ -50,6 +50,15 @@ EXPECTED = {
     "RECIPE_ASSEMBLY_RECOVERY_review": 3,
     "USSR82_v22_13_index": 350
 }
+# Frozen extraction bytes from the independently static-reviewed b4eb1a55.
+# These pins protect accounting evidence, not scientific publication authority.
+EXTRACT_PINS = {
+    "v03-and-dc4-inventory.jsonl": "e4794858da1adee5de5a53ffb20622cebd7e2596",
+    "other-recipe-inventory.jsonl": "e77a04f5a2220f56cd205431c990208d74279e1a",
+    "school2022-source-disposition.jsonl": "55901186f431e5fd4c4c6ff2b7dcf11f636ae167",
+    "fns430-source-native.json": "6d3af68806d85bfa8c6315b7a07c85cb3613eb80",
+    "fns430-ingredient-facts.txt": "1d36a816085b8c11b9c4f7d036a55bd6ab8f6150"
+}
 FNS_PDF = "36582eae02afef1fbb3e9b5ae3e1a2409c73bb84a60e8c40d53e486fad56169e"
 FNS_FIELDS = set("""energy_kcal protein_g fat_g carbohydrate_g fiber_g
 saturated_fat_g cholesterol_mg sodium_mg sugars_g vitamin_a_pct_dv
@@ -288,6 +297,9 @@ def validate(read_bytes=None):
     require(len(values) == 533 and values.count("0") == 25
             and sum(v.startswith("<") for v in values) == 3, "FNS panel counts")
     require(len(ledger) + len(panels) == 1039, "Total memberships")
+    # After semantic joins, reject unreviewed same-count value or text changes.
+    for name, digest in EXTRACT_PINS.items():
+        require(blob(read(PACKAGE + name)) == digest, f"Frozen extraction mismatch: {name}")
     return {"memberships": 1039, "v03_routes": len(routes), "crosswalks": len(cross),
             "input_blobs": len(PINS), "dc4_codes": len(dc4),
             "fns_ingredient_rows": len(facts), "fns_fields": len(values),
