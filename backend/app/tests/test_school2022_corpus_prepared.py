@@ -196,7 +196,7 @@ def test_activation_in_root_uow_rolls_back(database, engine, admitted):
         with publisher.SqlAlchemyRecipeNutritionV2UnitOfWork(engine) as uow:
             reserve_recipe_catalogue_write(uow)
             catalogue.reconcile_seed_in_scope(uow, (spec.trusted_recipe_seed,), strict_history=True)
-            result = nutrition.publish_prepared_in_scope(uow, spec)
+            nutrition.publish_prepared_in_scope(uow, spec)
             recipe = uow.recipes.get_by_code(RICE)
             catalogue._activate_after_policy_check_in_scope(
                 uow, recipe.id, now=recipe.created_at
