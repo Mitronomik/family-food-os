@@ -3,10 +3,9 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from functools import lru_cache
 from pathlib import Path
 
 from app.domain.recipe_nutrition_v2 import (
@@ -168,6 +167,9 @@ def _validate_record(record, pin):
             and _positive(ingredient["gross_g"]) >= _positive(ingredient["net_g"]),
             "Неполная форма/масса School2022 V2.",
         )
+    old = v1.school_card_for_recipe(code)
+    _require(old is None or number > old.parent_version_number + int(old.hold_reason is None),
+             "School2022 V2 не заменяет закреплённые версии V1.")
     parents = record["predecessors"]
     _require(isinstance(parents, list), "Некорректная цепочка School2022 V2.")
     if record["kind"] == "NEW_INACTIVE_ROOT":
@@ -189,7 +191,6 @@ def _validate_record(record, pin):
                  "Активация требует отдельного review.")
 
 
-@lru_cache(maxsize=32)
 def _load(raw: bytes, pin: ManifestPin):
     _require(_sha(pin.sha256) and hashlib.sha256(raw).hexdigest() == pin.sha256,
              "Нарушена независимая контрольная сумма School2022 V2.")
@@ -220,7 +221,7 @@ def approved_entries():
     seen, seen_source = set(), set()
     result = []
     for pin in APPROVED_MANIFESTS:
-        # Read bytes anew on each call; the cache only memoizes exact verified bytes.
+        # Re-read and parse exact verified bytes; no mutable cached manifest object.
         for record in _load((ROOT / pin.path).read_bytes(), pin):
             key = (record["canonical_code"], record["version_number"])
             source_key = (record["source_recipe_id"], record["version_number"])
@@ -424,6 +425,15 @@ def matches_corpus_decision(scope, detail, source, amounts, *, historical):
             elif set(old_amounts) != {"ENERGY_KCAL"}:
                 return False
             if latest_parent_amounts is None:
+                # A nutrition-only successor cannot change the approved recipe.
+                parent_seed = _fixture_persisted_seed(scope, parent)
+                expected_seed = replace(parent_seed, change_note=detail.version.change_note)
+                if seed_digest(expected_seed) != seed_digest(spec.trusted_recipe_seed.version):
+                    return False
+                if source_metadata_digest(replace(
+                    authority, review_reference=spec.review_reference
+                )) != source_metadata_digest(spec):
+                    return False
                 latest_parent_amounts = old_amounts
             current = parent
         return (

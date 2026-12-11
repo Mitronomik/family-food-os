@@ -8,6 +8,7 @@ from app.domain.food_recipes import Recipe
 from app.domain.recipe_nutrition_v2 import RecipeNutritionAuthorityKind
 from app.services.food_recipes import FoodRecipeCatalogueService
 from app.services.planner import PlannerAdmissionBlocker, PlannerService
+from app.services.school2022_corpus_prepared import is_corpus_decision
 from app.services.recipe_nutrition_v2 import (
     PreparedPublicationDisposition,
     RecipeNutritionV2Service,
@@ -85,6 +86,8 @@ def activate_prepared_recipe(
 ) -> PreparedRecipeActivationResult:
     recipe = catalogue.get_by_code(spec.recipe_code)
     detail = catalogue.get_latest_verified(recipe.id)
+    if is_corpus_decision(detail, spec, dict(spec.expected_available_amounts)):
+        raise PreparedRecipeActivationError("School2022 V2 requires guarded activation.")
 
     try:
         canonical = nutrition.prepared_canonical_nutrition(detail.version.id)
@@ -217,6 +220,8 @@ def activate_prepared_recipe_batch(
     for spec in reviewed:
         recipe = catalogue.get_by_code(spec.recipe_code)
         detail = catalogue.get_latest_verified(recipe.id)
+        if is_corpus_decision(detail, spec, dict(spec.expected_available_amounts)):
+            raise PreparedRecipeActivationError("School2022 V2 requires guarded activation.")
 
         try:
             canonical = nutrition.prepared_canonical_nutrition(detail.version.id)
