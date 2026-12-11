@@ -1,6 +1,6 @@
 # School2022 corpus-wide prepared-output qualification — Implementation Contract Gate
 
-**Owner decision:** [#320, 2026-12-11](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521). Owner approved batch qualification of every corresponding School2022 card under the previously proposed conditions. **Status:** owner scope APPROVED; independent contract review and merge NOT_RUN. Runtime implementation must not begin before this gate is reviewed and merged. Base `0c604ef8d86d3d5921ed8869797926467d0f8ca3` (#379). Continuation of [#380](https://github.com/Mitronomik/family-food-os/pull/380); gate isolated from that PR.
+**Owner decision:** [#320, 2026-12-11](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521). Owner approved batch qualification of every corresponding School2022 card under the previously proposed conditions. **Status:** owner scope APPROVED; initial independent review REQUEST CHANGES; P1/P2 correction in this revision; repeat review and merge pending. Runtime implementation must not begin before this gate is reviewed and merged. Base `0c604ef8d86d3d5921ed8869797926467d0f8ca3` (#379). Continuation of [#380](https://github.com/Mitronomik/family-food-os/pull/380); gate isolated from that PR.
 
 ## Goal / scope / non-goals
 
@@ -101,25 +101,151 @@ The source-only audit cannot supersede the verified runtime catalogue.
 ## Runtime design (after independent review and merge only)
 
 Existing `PREPARED_OUTPUT_V1`, reviewed spec, RecipeVersion, SQLAlchemy Core
-UoW and Decimal; no new persistence. Current `school2022_prepared_source.py`
-and `school2022_prepared_decisions.py` explicitly seal V1 to 38 parent cards.
-Do not loosen `is_school_decision` or replace V1 pins to admit arbitrary
-nonenergy profiles. Add a separately versioned reviewed decision manifest
-and validation branch in the existing writer/reader trust boundary, preserving
-V1 verification and historical replay byte-for-byte. The new validation
-must distinguish a verified initial new Recipe from an exact successor;
-bind complete seed, immutable source/variant and field-value partition,
-not caller-supplied review text. Missing or corrupt manifest fails closed.
-If implementation cannot preserve old invariants without schema/authority
-change, stop the dependent work and amend this gate; do not broaden silently.
+UoW and Decimal; no new persistence. Current
+[writer](../../backend/app/services/recipe_nutrition_v2.py),
+[School2022 decisions](../../backend/app/services/school2022_prepared_decisions.py)
+and [source policy](../../backend/app/services/school2022_prepared_source.py)
+seal V1 to 38 parent cards. The current fresh expanded-profile guard requires
+active Recipe and `is_fresh_recipe_head`; the latter tracks only version
+insertion in the current UoW. Neither proves fresh Recipe identity. Do not
+remove the active guard globally, weaken V1, or infer identity insertion from
+timestamps or a caller flag.
 
-One transaction per independent recipe publication. Reserve write before
-reading identities/versions. Fresh new Recipe + version + exact profile
-commit atomically; successor requires exact prior lineage and next version.
-Identical replay returns original UUID and no new rows. Conflicting identity,
-source, values, missing rights, old lineage, incompatible composition,
-concurrent writer or invalid variant rejects/rolls back that unit.
-Retain existing prepared/profile/Composition authority exclusivity.
+### P1 — two disjoint publication paths
+
+Apply [R1-F publication and activation](r1f-cooked-nutrition-authority-gate.md#13-recipe-publication--activation-order)
+and the existing [activation boundary](../../backend/app/services/prepared_recipe_activation.py).
+The approved V2 manifest selects exactly one path per unit. Reserve the existing
+catalogue writer lock before checking identity or lineage. Use a single-use,
+caller-owned Recipe Nutrition UoW; no intermediate commit. A manifest entry
+cannot switch paths based on a collision or a missing profile.
+
+| Guard | Existing active successor | New inactive root |
+| --- | --- | --- |
+| Identity | Exact existing reviewed Recipe and active latest pinned parent | Reviewed new identity; no existing canonical code or equivalent source/variant in current, inactive or historical catalogue |
+| Version | Exact complete prior lineage; insert next version in this UoW, parent ID matches pinned current head | Insert Recipe and root v1 in this same UoW; no predecessor, no older versions |
+| Fresh proof | Active Recipe and existing fresh-head check; exact parent and new version/seed/authority pins | Repository-owned tracking of successful Recipe insert AND version-detail insert in the same one-shot UoW/connection; re-read only root and latest head, inactive at commit |
+| Authority | Existing accepted exact energy retained; at least one newly qualified field; preserve other independently approved values | Independently accepted exact positive ENERGY_KCAL for the same selected variant, output and serving basis; all qualified positive fields, explicit UNKNOWN remainder |
+| Result | Atomic successor + profile; existing active state unchanged | Atomic inactive Recipe + v1 + profile, no implicit activation |
+
+For the new-root branch, extend the existing UoW/repository staging proof only
+as needed to track Recipe insertions (analogous to the existing staged
+RecipeVersion repository); no new table, direct SQL escape hatch or public
+flag. Require the exact reviewed canonical code/seed, complete resolved
+ingredient identities and rights, source/variant uniqueness and zero
+previous authority/value/binding rows. If either identity or version existed
+in a separate committed transaction without the complete exact reviewed
+profile, return typed CONFLICT without filling the partial state. A previously
+committed full root is replay only; a different or active initial write is
+not fresh. No fake parent, temporary activation, inactive successor waiver,
+or adoption of a pre-existing orphan. If current interfaces cannot prove
+these requirements within the accepted UoW, stop for gate amendment.
+
+If no additional field qualifies, an existing recipe is HELD/no-write;
+do not generate a redundant successor. For a new card with energy only,
+this V2 expansion does not itself authorize a new root: use the already
+accepted separately reviewed energy-only path if its own full criteria hold,
+otherwise HOLD. Missing or nonpositive energy cannot be substituted by
+macronutrient arithmetic and blocks a new prepared profile.
+
+Exact replay of a committed V2 root or successor is a read-only comparison
+of the original complete persisted receipt, not a second fresh publication.
+It returns the same IDs and values only under the permission matrix below.
+A reviewed deactivated recipe is never reactivated by replay; historical
+lineage can locate a previous receipt but cannot make it a new current head.
+Fresh activation is a separate explicit application command following
+existing reviewed admission: current exact version, current authority,
+positive energy, supported role, serving, ingredient/exclusion/allergen
+conditions and applicable release constraints. Internal current-authority
+diagnostic reading of an inactive prepared profile is permitted for review
+and activation checks; it is not Planner admission or consumption.
+Activation must recheck the same head and authority under the existing
+guarded write boundary; stale or revoked state refuses activation. Failure
+of activation leaves the successfully committed inactive publication
+unchanged; no partial activation and no rollback of immutable history.
+
+### P2 — independently pinned decision and read/replay permissions
+
+Use a distinct rule identifier `SCHOOL2022_CORPUS_PREPARED_FIELDS_V2`.
+The future reviewed publication manifest is immutable, versioned and sealed
+by exact-byte SHA-256, with a pinned schema, rule version, source edition
+SHA and approved decision reference. Writer and reader must load the same
+repository-local allowlisted tuple (rule, edition, manifest revision,
+independent digest, approved decision reference) from the existing trusted
+policy/code boundary, **outside** the manifest and caller payload. The
+concrete digest is not invented in this gate: freeze it only after
+independent Data review of the actual per-card manifest and accept it in
+the bounded runtime delivery. A new manifest revision or changed digest
+requires reviewed policy acceptance; no mutable path or self-declared hash
+confers authority. Recompute digest before parsing, validate schema and
+unique exact keys/field partition, and fail closed for absent, unknown,
+corrupt, duplicate, mismatched or unapproved data. Retain all V1 pins and
+old manifests for historical reads; never replace the V1 digest.
+
+Each entry pins publication kind, canonical recipe identity, exact complete
+seed fingerprint (ingredients, quantities/forms, process, source serving
+basis, Russian steps), source ID/edition/variant/output, per-card rights,
+prior lineage or new root decision. Each available code including energy
+pins its actual field header, source page/row/column or independently
+reviewed energy witness, print lexeme, unit, denominator, method, normalized
+Decimal and source-row digest. Explicit UNKNOWN partition covers every
+remaining registry code with reason; do not silently substitute zero or a
+different nutrient definition. Verify exact source and accepted mapping
+against the independently reviewed manifest before persistence.
+
+Reuse canonical
+[prepared row provenance](../../backend/app/services/recipe_nutrition_v2_contracts.py)
+and value-set sealing as in
+[MR minerals](mr-prepared-minerals-contract.md) and
+[MR fat/thiamin](mr-prepared-fat-thiamin-contract.md).
+Each persisted row must have exactly canonical provenance for its recipe
+code, source name/ID/edition/locator/document SHA and review reference that
+resolves the externally pinned rule/manifest/card/variant entry (including
+its per-field evidence). Use the existing provenance shape if sufficient;
+do not add persistence columns. Writer and ordinary/neutral/historical
+reader and replay validate registry, exact partition, metadata, lineage,
+every row provenance and amounts against the approved entry, then verify the
+stored seal; a self-consistent rehashed wrong row is not valid. Dispatch
+first on actual source identity/edition/card/code and requested/persisted
+fields as well as policy markers; a missing/edited marker cannot route a
+School expanded profile through generic energy-only or unreviewed prepared
+authority. V1 and MR dispatch, original independently accepted energy-only
+paths and exact historical semantics are preserved. An unavailable/revoked
+prepared authority cannot silently fall back to Composition/legacy nutrition.
+
+Use separate accepted active-use and historical-read allowlists keyed by
+rule + edition + manifest revision/digest; V1 and V2 permissions are
+independent even for the same PDF. Keep review evidence and immutable
+versions on withdrawal, not mutable value edits.
+
+| V2 state | Fresh publication | Current authority / new assignments or activation | Historical read | Exact replay |
+| --- | --- | --- | --- | --- |
+| Active + historical permission | Allowed only by fresh branch guards | Exact current authority; assignment/activation still separately gated | Exact verified receipt with archive access | Exact receipt, zero writes |
+| Current revoked, historical permitted | Denied | Denied, no fallback | Exact verified receipt only, with existing rights/access | Exact historical receipt, zero writes and no activation |
+| Historical permission removed (even if current permitted) | Only if separately current-authorized | Current approved use only | Denied | Denied as historical receipt |
+| Both revoked, or applicable rights/access invalid | Denied | Denied | Denied | Denied |
+
+Current authorization of a rule does not authorize an old version as a new
+assignment; use the existing current-head/activation and consumer contracts.
+On a successor with inherited fields, require the applicable active authority
+for inherited and new values for current use/fresh writes; historical access
+requires all corresponding historical rights for the exact receipt. A V2
+withdrawal cannot revoke V1 by implication, and a V1 historical replay must
+not disclose revoked V2 data. A deactivation alone is not scientific or
+historical-rights withdrawal; it blocks new selection and does not change
+persisted source facts. Historical receipts do not grant rights to real
+household data; existing Household scope and access policy apply.
+
+### Transaction and rollback
+
+One UoW per independent publication; rollback on failure after Recipe insert,
+after version/ingredients/steps, before or during values, authority or commit,
+including uniqueness races and mismatched provenance. Re-read after acquiring
+the writer lock; two identical concurrent attempts converge on one committed
+unit plus exact replay, or typed conflict without partial records. Preserve
+prepared/Composition exclusivity and all accepted history. Separate activation
+transaction may fail independently. No runtime work before reviewed merge.
+If proof requires new schema or authority infrastructure, stop and amend.
 
 | Preservation boundary | Required invariant |
 | --- | --- |
@@ -133,7 +259,23 @@ Retain existing prepared/profile/Composition authority exclusivity.
 ## Tests and acceptance
 
 Review independent Data/source, Architecture and adversarial QA before runtime
-delivery. Reject wrong PDF, card, output, alternative, column order, unit,
+delivery. [Initial review P1/P2](https://github.com/Mitronomik/family-food-os/pull/382#issuecomment-7615356906)
+requires repeat review on this corrected HEAD. Additional acceptance:
+- Positive fresh active successor and inactive new root with exact energy;
+  cold read and exact replay of both, activation separately, no-write
+  replay of a deactivated recipe and no replay-induced activation.
+- Reject orphan separately committed Recipe or root, partial values/profile,
+  stale/foreign head or parent, duplicate source variant, active initial
+  write, inactive successor, absent/zero energy and energy-only V2 bypass.
+  Inject failures after identity, version, values, authority and at commit;
+  test activation conflict/rollback separately.
+- Reject a valid-looking replacement manifest accompanied by its own hash,
+  unknown rule/revision, duplicate keys/fields, resealed wrong field, row
+  provenance or source/edition/variant (including energy), and marker removal.
+  Check ordinary, neutral, historical reads and replay, independent current
+  and historical withdrawal for V1/V2 and inherited fields, wrong rights,
+  unchanged V1 37 exact receipts and held 54-1т. No generic fallback.
+ Reject wrong PDF, card, output, alternative, column order, unit,
 tampered source/pin/rights, fake review reference, quantity or food form,
 new zero, unknown protein/carbohydrate mapping, process-only additions,
 ambiguous servings, incorrect role, old parent, mixed authority and arbitrary
