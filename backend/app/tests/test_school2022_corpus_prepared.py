@@ -260,9 +260,9 @@ def test_active_initial_write_rejected(database, engine, admitted):
             (replace(spec.trusted_recipe_seed, initial_is_active=True),),
             strict_history=True,
         )
-        publisher.create_recipe_nutrition_v2_service(
-            engine
-        ).publish_prepared_in_scope(uow, spec)
+        publisher.create_recipe_nutrition_v2_service(engine).publish_prepared_in_scope(
+            uow, spec
+        )
     assert _rows(database) == before
 
 
