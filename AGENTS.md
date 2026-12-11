@@ -214,3 +214,13 @@ Persist durable decisions in `docs/`; execution authorization/focus in
 `state/current-focus.md`, verified progress in `state/progress.md`, and continuation
 context in `state/handoff.md`. Link to canonical detail instead of duplicating it.
 Chat history alone is not durable project memory.
+
+For data work that creates, changes or depends on external artifacts, follow
+[artifact recovery and handoff](docs/family-food/artifact-recovery.md).
+Preserve authorized inputs and outputs in durable, access-controlled storage,
+record exact identity and a usable retrieval procedure, and prove recovery from
+a clean environment before claiming the affected delivery complete. A local
+path, temporary chat attachment, hash without a retrievable copy, or expiring
+CI artifact alone is not a completed handoff. Missing sources block only their
+dependent work; report the actual recovery state and continue independent
+approved work. Never publish restricted sources, credentials or private data.
