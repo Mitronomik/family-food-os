@@ -1,3 +1,7 @@
+## 11 декабря — #380: production-policy test correction
+
+Input `c2c65eba5353113741fc9f95991b115534a49b3a`: 32/32 workflows SUCCESS. [Исправление тестов production-policy](../docs/family-food/school2022-v2-production-policy-test-readiness-2026-12-11.md). Removed dependence of two negative tests and synthetic predecessor setup on permanently empty live policy; added ordinary reviewed-root test with exact cold reads, replay and before/after, skip reason visible in CI. Historical PR body archived. Runtime/authority/manifests unchanged; actual production publication NOT_RUN, new CI pending, independent acceptance still open.
+
 ## 11 декабря — #380: shared carrot source-fact review
 
 `2bc933e92bd19d52142f52f0c2f8983a88a20a81`: все 32 workflows SUCCESS. [Пакетная сверка моркови](../docs/family-food/school2022-carrot-shared-form-review-2026-12-11.md): exact retained PDF/ZIP verification; 139/139 matches, 135 routes, 59 cards, 61 distinct rows, including 23 priority occurrences / 22 cards. Candidate generic CARROT supported by R3-B/R3-C and p264; not global equivalence. 13 routes / 5 cards candidate-only reduction of label ambiguity; 54-27з butter process gap, 54-3т sugar process gap, 54-8г further qualification. No independent final approval or new publications; production 0. Docs/state only.

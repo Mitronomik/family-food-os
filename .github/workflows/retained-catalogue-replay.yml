@@ -116,11 +116,11 @@ jobs:
           assert [r['version_id'] for r in fresh] == [r['version_id'] for r in replay]
           print(json.dumps({'active': 51, 'fresh': 37, 'held': 1,
                             'admitted_fields': 407, 'exact_replay': 37,
-                            'version_ids_stable': True, 'new_380_publications': 0}))
+                            'version_ids_stable': True, 'v2_publications_in_v1_replay': 0}))
           PY
       - name: V2 new-root and successor acceptance on non-personal catalogue
         run: |
-          python -m pytest -q -s backend/app/tests/test_school2022_corpus_prepared.py --tb=short
+          python -m pytest -q -s -rs backend/app/tests/test_school2022_corpus_prepared.py --tb=short
       - name: Accepted writer, provenance, history and consumer tests
         run: |
           python -m pytest -q \

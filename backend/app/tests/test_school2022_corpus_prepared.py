@@ -92,13 +92,139 @@ def admitted(monkeypatch, tmp_path):
     return install_test_pin(monkeypatch, tmp_path)
 
 
-def test_no_production_pin_or_write(database, engine):
+@pytest.fixture
+def empty_policy(monkeypatch):
+    """Test-local absence of authority, independent of live production pins."""
+    monkeypatch.setattr(policy, "APPROVED_MANIFESTS", ())
+    monkeypatch.setattr(policy, "ACTIVE_PINS", frozenset())
+    monkeypatch.setattr(policy, "HISTORICAL_PINS", frozenset())
+
+
+def test_no_production_pin_or_write(database, engine, empty_policy):
     assert not policy.APPROVED_MANIFESTS
+    assert not policy.ACTIVE_PINS
+    assert not policy.HISTORICAL_PINS
     before = _rows(database)
     assert publisher.publish_corpus(database) == ()
-    with pytest.raises(RecipeNutritionV2ConflictError):
-        publisher.publish_one(engine, RICE, 1)
+    for code in (RICE, POTATO):
+        with pytest.raises(RecipeNutritionV2ConflictError):
+            publisher.publish_one(engine, code, 1)
     assert _rows(database) == before
+
+
+def test_production_policy_publishes_and_replays_approved_roots(database):
+    """Exercise real reviewed pins on disposable DC4, never TEST_ONLY pins."""
+    entries = policy.approved_entries()
+    keys = {pin.key for pin, _ in entries}
+    assert policy.ACTIVE_PINS <= keys
+    assert policy.HISTORICAL_PINS <= keys
+    assert all(
+        "TEST_ONLY" not in pin.independent_review_reference for pin, _ in entries
+    )
+    before = _rows(database)
+    if not entries:
+        assert publisher.publish_corpus(database) == ()
+        assert _rows(database) == before
+        pytest.skip("NO_ADMITTED_MANIFEST: ordinary V2 publication NOT_RUN")
+
+    # The first publication is an inactive root. Test all such roots for
+    # which both current use and historical replay are actually authorized.
+    # A successor or revoked entry has different prerequisites/permissions.
+    roots = [
+        row
+        for pin, row in entries
+        if row["kind"] == "NEW_INACTIVE_ROOT"
+        and pin.key in policy.ACTIVE_PINS
+        and pin.key in policy.HISTORICAL_PINS
+    ]
+    if not roots:
+        pytest.skip("No reviewed root with current and historical permissions")
+    roots.sort(key=lambda row: (row["canonical_code"], row["version_number"]))
+
+    def publish(engine):
+        # Use the normal corpus operator for the first admitted root batch.
+        # If later policy contains successors/revocations, exercise these
+        # independent roots through the same ordinary per-record writer.
+        if len(roots) == len(entries):
+            return publisher.publish_corpus(database)
+        return tuple(
+            publisher.publish_one(engine, row["canonical_code"], row["version_number"])
+            for row in roots
+        )
+
+    initial = publisher.create_sqlite_engine(database)
+    try:
+        fresh = publish(initial)
+    finally:
+        initial.dispose()
+
+    expected_keys = [(row["canonical_code"], row["version_number"]) for row in roots]
+    assert [(r.recipe_code, r.version_number) for r in fresh] == expected_keys
+    assert all(r.status == "FRESH" and r.version_id is not None for r in fresh)
+    assert len({r.version_id for r in fresh}) == len(roots)
+    after = _rows(database)
+    assert before.keys() == after.keys()
+    assert all(before[name] <= after[name] for name in before)
+    expected_deltas = {
+        "food_recipes": len(roots),
+        "food_recipe_versions": len(roots),
+        "food_recipe_ingredients": sum(len(row["ingredients"]) for row in roots),
+        "food_recipe_steps": sum(len(row["steps"]) for row in roots),
+        "recipe_prepared_nutrition_authorities": len(roots),
+        "recipe_prepared_nutrient_values": sum(len(row["fields"]) for row in roots),
+    }
+    for name, count in expected_deltas.items():
+        assert after[name].total() - before[name].total() == count
+
+    cold = publisher.create_sqlite_engine(database)
+    try:
+        service = publisher.create_recipe_nutrition_v2_service(cold)
+        catalogue = publisher.create_food_recipe_catalogue_service(cold)
+        for row, receipt in zip(roots, fresh, strict=True):
+            assert set(receipt.available_fields) == set(row["fields"])
+            recipe = catalogue.get_by_code(receipt.recipe_code)
+            assert recipe is not None and not recipe.is_active
+            detail = catalogue.get_latest_verified(recipe.id)
+            assert detail.version.id == receipt.version_id
+            assert detail.version.version_number == row["version_number"]
+            assert detail.version.source_output_g == Decimal(row["source_output_g"])
+            for reader in (
+                service.prepared_canonical_nutrition,
+                service.prepared_historical_canonical_nutrition,
+            ):
+                canonical = reader(receipt.version_id)
+                for code, field in row["fields"].items():
+                    assert canonical.per_serving_amount(code) == Decimal(field["amount"])
+                for code in row["unknown"]:
+                    assert canonical.per_serving_amount(code) is None
+            assert service.neutral_consumption_projection(
+                receipt.version_id
+            ).exact_energy_ready
+        replay = publish(cold)
+        assert [r.status for r in replay] == ["EXACT_REPLAY"] * len(fresh)
+        assert [(r.recipe_code, r.version_number) for r in replay] == expected_keys
+        assert [r.version_id for r in replay] == [r.version_id for r in fresh]
+        assert [r.available_fields for r in replay] == [
+            r.available_fields for r in fresh
+        ]
+        for receipt in replay:
+            assert not catalogue.get_by_code(receipt.recipe_code).is_active
+        assert _rows(database) == after
+    finally:
+        cold.dispose()
+
+    print(
+        json.dumps(
+            {
+                "scope": "ORDINARY_PRODUCTION_POLICY_DISPOSABLE_DC4",
+                "fresh": len(fresh),
+                "exact_replay": len(replay),
+                "available_fields": sum(len(r.available_fields) for r in fresh),
+                "activated": 0,
+            },
+            sort_keys=True,
+        )
+    )
 
 
 def test_candidate_identity_receipt(database, engine):
@@ -269,7 +395,7 @@ def test_cold_read_and_replay_reject_changed_ingredient(
 
 
 def test_potato_candidate_can_be_qualified_independently(
-    database, engine, monkeypatch, tmp_path
+    database, engine, monkeypatch, tmp_path, empty_policy
 ):
     """Separate candidate unit: no rice authority or implicit activation."""
     full = json.loads((policy.ROOT / CANDIDATE).read_bytes())
@@ -573,7 +699,7 @@ def test_no_activation_for_current_candidates(engine, admitted):
 
 
 def test_active_successor_exact_parent_and_deactivated_replay(
-    engine, monkeypatch, tmp_path
+    engine, monkeypatch, tmp_path, empty_policy
 ):
     # Isolated fixture: create a real source seed but simulate an already
     # independently energy-approved predecessor. Not a production publication.
