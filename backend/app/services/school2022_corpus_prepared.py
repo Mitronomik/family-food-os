@@ -92,9 +92,38 @@ POTATO_REVIEWED_PIN = ManifestPin(
     ),
     targets=(("SCHOOL2022_54_11G_MASHED_POTATO", 1, "ru-school2022:recipe:54-11г"),),
 )
-APPROVED_MANIFESTS: tuple[ManifestPin, ...] = (POTATO_REVIEWED_PIN,)
-ACTIVE_PINS: frozenset[tuple] = frozenset({POTATO_REVIEWED_PIN.key})
-HISTORICAL_PINS: frozenset[tuple] = frozenset({POTATO_REVIEWED_PIN.key})
+BEET_REVIEWED_PIN = ManifestPin(
+    path=PACKAGE + "revision-2026-12-12-beet-authority-proposal-r1.json",
+    revision="2026-12-12-beet-authority-proposal-r1",
+    sha256="48afb9ef8babe723501f1521adc86ff0c6b5052bdf688b4f4ef53458a548f1db",
+    independent_review_reference=(
+        "docs/family-food/"
+        "school2022-next-authority-batch-2026-12-12.md#beet-acceptance"
+    ),
+    targets=(
+        (
+            "SCHOOL2022_54_13Z_BOILED_BEET_SALAD",
+            1,
+            "ru-school2022:recipe:54-13з",
+        ),
+    ),
+)
+APPROVED_MANIFESTS: tuple[ManifestPin, ...] = (
+    POTATO_REVIEWED_PIN,
+    BEET_REVIEWED_PIN,
+)
+ACTIVE_PINS: frozenset[tuple] = frozenset(
+    {
+        POTATO_REVIEWED_PIN.key,
+        BEET_REVIEWED_PIN.key,
+    }
+)
+HISTORICAL_PINS: frozenset[tuple] = frozenset(
+    {
+        POTATO_REVIEWED_PIN.key,
+        BEET_REVIEWED_PIN.key,
+    }
+)
 
 
 def _require(ok, message):

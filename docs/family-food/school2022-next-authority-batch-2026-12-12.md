@@ -1,6 +1,6 @@
 # School2022 V2 — three independent exact authority proposals
 
-Date 2026-12-12. Input HEAD `946e584910002d8d74701d5a7965aaf329eb5bfe`, accepted base `b5ed6042589117d3dea4d2f55e1aae9b492e2397`. **STATUS: SOURCE_FACTS_AND_TARGET_READBACK_PASS; INDEPENDENT_DATA_AUTHORITY_PENDING.** Preparation by the implementation author, not independent approval. The existing [potato acceptance](school2022-v2-potato-publication-authority-2026-12-11.md#final-acceptance) is untouched. No new authority installed. Each final-format JSON is named authority-proposal and is unpinned; its reviewed-state strings describe intended post-acceptance bytes required by the existing loader, not a claim that review has occurred. A separate reviewer must explicitly accept the exact artifact and bounded scientific/form/process predicates before any pin is installed. No automatic activation.
+Date 2026-12-12. Input HEAD `946e584910002d8d74701d5a7965aaf329eb5bfe`, accepted base `b5ed6042589117d3dea4d2f55e1aae9b492e2397`. **STATUS: BEET_AUTHORITY_ACCEPTED_AND_INSTALLED; CABBAGE_AND_BULGUR_HELD; RUNTIME_RECEIPT_PENDING.** Preparation by the implementation author, not independent approval. The existing [potato acceptance](school2022-v2-potato-publication-authority-2026-12-11.md#final-acceptance) is untouched. This document preserves the original exact proposal and records the later bounded decisions below. Only the beet proposal is now accepted and pinned alongside potato. Cabbage and bulgur remain unpinned; reviewed-state strings alone do not confer authority. No automatic activation.
 
 ## Actual verification receipt
 
@@ -16,7 +16,7 @@ Reopened mounted retained part06/08 bytes; verified size and SHA-256 against seg
 
 All 36 available values and all 126 UNKNOWN entries remain unchanged; method PUBLISHER_DECLARED_METHOD_NOT_STATED denotes absence of detailed analytical/calculation method, not absence of §1.5 generalized thermal losses. No second losses. Source rows, identities, quantities, preparation steps, rights, role, source variant/route, no predecessors, and activation HOLD preserved from historical candidate files. The only proposed per-record differences are review_reference/source_review, 10/3/4 form_review markers, and the explicit evidence/resource clarifications. Original candidate files unchanged. No raw nutrient or yield authority. Bounded factual-data rights only, not PDF redistribution.
 
-## Exact intended artifacts (unapproved until acceptance)
+## Exact intended artifacts (original proposal; dispositions below)
 
 | Unit | Manifest | Git blob | SHA-256 |
 | --- | --- | --- | --- |
@@ -26,9 +26,9 @@ All 36 available values and all 126 UNKNOWN entries remain unchanged; method PUB
 
 Each is exactly one new inactive root v1. Existing potato remains separately accepted. Actual bytes: cabbage 23779; beet 14206; bulgur 15227 UTF-8 bytes. Original candidate digests: cabbage 2e36f7cc5b04a9cfdcdcaeb60f97e7579d72cf7d1070f867f822c06d58ae8f72, simple sides d835e8219596f028d561473d711bb193dc5dc04f4c7f4e50050cd61950dfb0d2. Recomputed original Git blobs and SHA-256; all matched. Reverse the intended markers/locator and evidence-text edits and compare recursively: no scientific or seed quantity/step/identity changes. Verified actual 54-code registry partitions and portable identity fingerprints. No new canonical FoodIngredient.
 
-## Exact external policy proposals — not installed
+## Exact external policy proposals — original reviewed snapshot
 
-Current policy blob `5adb4963bdda29947e281c6b15839c966cfb8d43`, SHA-256 `eed6489551e9c7d1720916b6af6a51c915698e648b95c2f0c756accf76e0fe07`. Current PR10 compatibility blob `e1cf64d68a5e9576a5829d83cd7e57d7f694b1e6`, SHA-256 `85da75cd8eec84b800612e9cd53be7bbe7c001f840a1df30225b284de54878d7`. Preserve these actual files until independent acceptance. To avoid coupling decisions for three independent cards, each pin has its own acceptance anchor. Reviewer may accept all or any subset and must name the exact prospective policy/compatibility hashes for that subset. No reference is genuine until the appropriate acceptance anchor below records the actual accepted review URL and reviewer context.
+Pre-installation policy blob `5adb4963bdda29947e281c6b15839c966cfb8d43`, SHA-256 `eed6489551e9c7d1720916b6af6a51c915698e648b95c2f0c756accf76e0fe07`. Pre-installation PR10 compatibility blob `e1cf64d68a5e9576a5829d83cd7e57d7f694b1e6`, SHA-256 `85da75cd8eec84b800612e9cd53be7bbe7c001f840a1df30225b284de54878d7`. These are the exact historical input files for all seven prospective combinations. To avoid coupling decisions for three independent cards, each pin has its own acceptance anchor. Reviewer may accept all or any subset and must name the exact prospective policy/compatibility hashes for that subset. No reference is genuine until the appropriate acceptance anchor below records the actual accepted review URL and reviewer context.
 
 Full three-unit proposal: replace only the current three declarations (original potato pin definition remains byte-identical):
 
@@ -105,19 +105,23 @@ All-subset exact construction: take the selected pin definitions from the full b
 | beet+bulgur | `5fa8594f3423a8c796e244805cf8f8a891d3f7df` | `c93d4ceba2fca1b8065e3eb3bb65a57657b51888a0494e51708dda9801bede47` | `fa0a4515f5db75c540b1ad918da654ffe4c231f8` | `08a815ff647ce4cf89adb6dcc568e7fdaa65b47777e820c469a5f2d949db4f30` |
 | cabbage+beet+bulgur | `d669f0399bd404ba457cad1b47aab23c426b5947` | `2f2843476bcc9e5a419641f7e5a24315d978ad6866be5b9fac067c851c6fdb7b` | `ba583691b23e04b1f63cc6d15e5630ab7651bdd1` | `ae5804016d7931d910047d06058d80557e85dea4c9ed689e656a01f419b687b8` |
 
-These are computed exact-byte proposals, not executed or approved runtime changes. If source evidence requires any revision, or Ruff would change the actual reviewed policy bytes, re-freeze and review those changed bytes before installation. No runtime, test, workflow or compatibility change in this checkpoint.
+These are the original computed exact-byte proposals. Only the beet combination is accepted and installed; all other combinations remain unauthorized. If source evidence requires any revision, or Ruff would change the actual reviewed policy bytes, re-freeze and review those changed bytes before installation. The original proposal checkpoint had no runtime changes. The installation changes only the exact accepted policy and compatibility dependency; tests/workflows unchanged.
 
 ## Cabbage acceptance
 
-PENDING — no independent final acceptance of this unit. Record actual decision, reviewer context, immutable manifest SHA-256/blob, target tuple, permission keys, and selected exact policy/compatibility hashes here before installing. HOLD activation.
+**REQUEST_CHANGES — HOLD_EXACT_FORM_AND_PROCESS_RESOURCE_REVIEW.** [Bounded review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7638244957) at 505037a1e26112eb3c43a44c35d0293da2c2eced. The numeric source facts and target identities pass, but exact tomato puree 20% dry matter and complete process resources remain unresolved. Preserve source-specific concentration, prior R3-A/C as bounded evidence only, and actual unallocated water/butter; no inferred additional mass or energy-bearing input. No current/historical pin, no activation. Existing proposal bytes preserved.
 
 ## Beet acceptance
 
-PENDING — no independent final acceptance of this unit. Record actual decision, reviewer context, immutable manifest SHA-256/blob, target tuple, permission keys, and selected exact policy/compatibility hashes here before installing. HOLD activation.
+**ACCEPTED — bounded Data authority, 2026-12-12.** [Actual ACCEPTED review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7638244957) at exact HEAD `505037a1e26112eb3c43a44c35d0293da2c2eced`, base `b5ed6042589117d3dea4d2f55e1aae9b492e2397`. Reviewer: ChatGPT requested by owner, not author of the three proposals; prior PR10/CI and potato Data review disclosed. The owner supplied and authorized this bounded execution, not final independent engineering/QA acceptance of the full PR.
+
+Accepted manifest Git blob `a8624f334887ec96c93a27456f6d790928277115`, SHA-256 `48afb9ef8babe723501f1521adc86ff0c6b5052bdf688b4f4ef53458a548f1db`, 14206 bytes, target (SCHOOL2022_54_13Z_BOILED_BEET_SALAD, 1, ru-school2022:recipe:54-13з), NEW_INACTIVE_ROOT. Source 60 g/45.6 kcal, 12 available and 42 UNKNOWN. Published beet net 57 g is accepted only as source quantity, not measured raw peeled/cooked mass or AP/EP. No extra water, raw profile equivalence or household yield inference. Existing HOLD_ROLE_PORTION_SHOPPING_AP_EP_AND_EXCLUSION_REVIEW unchanged.
+
+Exact accepted and installed beet subset policy Git blob `84b63122d5de3875063f3ebc345ba6712e87a71a`, SHA-256 `f0bce0d3426ccf01310a51347dc2164ed57d7412620c8415b18e6baa4c16a8bf`; PR10 compatibility Git blob `a2efea8349adabf8cf2bc1513f555399fc7ebf2b`, SHA-256 `c366936d6e657958a430ff9769d277b60997f9618e141cfed27db788cf662494`. All recomputed and matched. Only potato + beet in APPROVED_MANIFESTS, ACTIVE_PINS and HISTORICAL_PINS. No cabbage, bulgur or rice. Manifest bytes and potato definition unchanged. Actual review linked before installation in the same commit, as requested. No activation, consumer eligibility, deployment or merge. Ordinary runtime receipt pending.
 
 ## Bulgur acceptance
 
-PENDING — no independent final acceptance of this unit. Record actual decision, reviewer context, immutable manifest SHA-256/blob, target tuple, permission keys, and selected exact policy/compatibility hashes here before installing. HOLD activation.
+**REQUEST_CHANGES — HOLD_EXACT_FORM_REVIEW.** [Bounded review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7638244957) at 505037a1e26112eb3c43a44c35d0293da2c2eced. Exact source facts pass, but generic dry BULGUR vs the source's selectively recommended durum procurement/form requires a bounded applicability decision. No guessed subtype, new raw nutrition profile, invented retention or pin. Existing proposal bytes preserved. HOLD activation.
 
 ## Execution evidence required after independent acceptance
 
@@ -134,3 +138,7 @@ After the genuine bounded review, install only its exact accepted subset. Existi
 | cabbage+beet+bulgur | 4 / 4 | 48 | 21 | 14 |
 
 Run existing rollback/revocation/tamper checks, full exact-head CI and frozen PR10 A/B. Distinguish the control DB receipt from deployment and household consumption. Qualified adult lunches and consumer assignments remain 0. No merge or activation; other retained groups remain in #320, including held chicken/drinks and remaining one-lead-short routes. Full independent final runtime review still required.
+
+## Beet-only execution checkpoint
+
+Reviewed input HEAD `505037a1e26112eb3c43a44c35d0293da2c2eced`: 32/32 CI SUCCESS, [Core](https://github.com/Mitronomik/family-food-os/actions/runs/48887838244) 11/11, backend 5672 passed, launcher 643 passed + 2 skips, V2 36 passed no skip, legacy 233, PR10 33 and historical A/B preserved. [Actual prior ordinary receipt](https://github.com/Mitronomik/family-food-os/actions/runs/48887839160/job/150346275133) 1 FRESH / 1 EXACT_REPLAY / 12 available / 0 activation. Exact accepted subset installed above. Require new-head ordinary real-policy FRESH 2 / EXACT_REPLAY 2 / 24 available / 84 UNKNOWN; six table deltas 2/2/7/8/2/24, unchanged all other rows, stable replay IDs, cold current/historical, all held roots absent, rollback/revocation/tamper, A/B and full CI. Increment over the prior demonstrated potato is only +1 root/profile and +12 values. No runtime execution result for this new commit claimed yet. Use existing disposable nonpersonal DC4 test under AI_ENABLED=false; no new infrastructure. Continue other independent groups after receipt. Cabbage/bulgur held separately; do not repeat numerical research.
