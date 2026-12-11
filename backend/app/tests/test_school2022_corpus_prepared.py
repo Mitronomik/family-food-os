@@ -194,7 +194,9 @@ def test_production_policy_publishes_and_replays_approved_roots(database):
             ):
                 canonical = reader(receipt.version_id)
                 for code, field in row["fields"].items():
-                    assert canonical.per_serving_amount(code) == Decimal(field["amount"])
+                    assert canonical.per_serving_amount(code) == Decimal(
+                        field["amount"]
+                    )
                 for code in row["unknown"]:
                     assert canonical.per_serving_amount(code) is None
             assert service.neutral_consumption_projection(
