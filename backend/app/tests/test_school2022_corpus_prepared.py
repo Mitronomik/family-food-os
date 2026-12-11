@@ -146,7 +146,8 @@ def test_candidate_identity_receipt(database, engine):
 
 
 @pytest.mark.parametrize(
-    "damage", ["candidate", "source", "proposed", "missing", "wrong_code", "wrong_digest"]
+    "damage",
+    ["candidate", "source", "proposed", "missing", "wrong_code", "wrong_digest"],
 )
 def test_unreviewed_or_invalid_identity_binding_rejected(admitted, damage):
     pin, obj = admitted
@@ -178,7 +179,9 @@ def _change_rice_identity(database):
         )
 
 
-def test_fresh_rejects_changed_identity_without_partial_write(database, engine, admitted):
+def test_fresh_rejects_changed_identity_without_partial_write(
+    database, engine, admitted
+):
     _change_rice_identity(database)
     before = _rows(database)
     with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
