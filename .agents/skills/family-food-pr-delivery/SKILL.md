@@ -23,7 +23,12 @@ hard project constraints govern; this Skill is execution guidance.
    task contract and DoD are in
    [agent-harness.md](../../../docs/family-food/agent-harness.md); consult them
    when preparing an incomplete task specification, not as a broad preload.
-3. Select checks from
+3. For external data artifacts, apply the [artifact recovery and handoff
+   contract](../../../docs/family-food/artifact-recovery.md) before declaring the
+   affected delivery complete. Preserve and verify the actual input/output bytes
+   or the approved reproducible retrieval path, record recovery evidence and
+   dependent blockers. This does not replace scientific authority or review.
+   Select checks from
    [verification-policy.md](../../../docs/family-food/verification-policy.md)
    and the task's required evidence. Run them, fix task-local defects and rerun
    affected verification. Broaden only for changed risk/surface, a failure/fix
