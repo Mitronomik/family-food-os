@@ -190,29 +190,64 @@ def test_fresh_rejects_changed_identity_without_partial_write(
     assert publisher.publish_one(engine, POTATO, 1).status == "FRESH"
 
 
+def _rebind_rice_row(connection, version_id):
+    return connection.execute(
+        """UPDATE food_recipe_ingredients
+           SET food_ingredient_id = (
+               SELECT id FROM food_ingredients WHERE canonical_code = 'WATER'
+           )
+           WHERE position = 1 AND recipe_version_id = ?""",
+        (version_id.hex,),
+    ).rowcount
+
+
+def _restore_with_wrong_ingredient(database, target_path, version_id):
+    """Corrupt a new test image during restore; reinstall every original trigger."""
+    with (
+        sqlite3.connect(database.path.as_uri() + "?mode=ro", uri=True) as src,
+        sqlite3.connect(target_path) as dst,
+    ):
+        triggers = []
+        for statement in src.iterdump():
+            if statement.startswith("CREATE TRIGGER"):
+                triggers.append(statement)
+            elif statement != "COMMIT;":
+                dst.execute(statement)
+        assert _rebind_rice_row(dst, version_id) == 1
+        for statement in triggers:
+            dst.execute(statement)
+        assert not dst.execute("PRAGMA foreign_key_check").fetchall()
+        source_triggers = src.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='trigger' ORDER BY name"
+        ).fetchall()
+        restored_triggers = dst.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='trigger' ORDER BY name"
+        ).fetchall()
+        assert restored_triggers == source_triggers
+    return replace(database, path=target_path)
+
+
 @pytest.mark.parametrize("damage", ["identity", "rebind"])
 def test_cold_read_and_replay_reject_changed_ingredient(
-    database, engine, admitted, damage
+    database, engine, admitted, damage, tmp_path
 ):
     receipt = publisher.publish_one(engine, RICE, 1)
     if damage == "identity":
         _change_rice_identity(database)
+        restored = database
+        original_rows = None
     else:
+        original_rows = _rows(database)
+        # Ordinary writes cannot rebind immutable ingredient rows.
         with sqlite3.connect(database.path) as connection:
-            connection.execute(
-                """UPDATE food_recipe_ingredients
-                   SET food_ingredient_id = (
-                       SELECT id FROM food_ingredients WHERE canonical_code = 'WATER'
-                   )
-                   WHERE position = 1 AND recipe_version_id IN (
-                       SELECT v.id FROM food_recipe_versions v
-                       JOIN food_recipes r ON r.id = v.recipe_id
-                       WHERE r.canonical_code = ?
-                   )""",
-                (RICE,),
-            )
-    before = _rows(database)
-    cold = publisher.create_sqlite_engine(database)
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+                _rebind_rice_row(connection, receipt.version_id)
+        assert _rows(database) == original_rows
+        restored = _restore_with_wrong_ingredient(
+            database, tmp_path / "rebound.sqlite", receipt.version_id
+        )
+    before = _rows(restored)
+    cold = publisher.create_sqlite_engine(restored)
     try:
         service = publisher.create_recipe_nutrition_v2_service(cold)
         for reader in (
@@ -224,7 +259,9 @@ def test_cold_read_and_replay_reject_changed_ingredient(
                 reader(receipt.version_id)
         with pytest.raises(RecipeNutritionV2ConflictError):
             publisher.publish_one(cold, RICE, 1)
-        assert _rows(database) == before
+        assert _rows(restored) == before
+        if original_rows is not None:
+            assert _rows(database) == original_rows
     finally:
         cold.dispose()
 

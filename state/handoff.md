@@ -1,3 +1,7 @@
+## 11 декабря — #380: DC4 identity receipt 6/6; исправление adversarial fixture
+
+Фактические шесть кодов/UUID сохранены в [квитанции](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#actual-disposable-dc4-readback-and-adversarial-fixture-correction). Не повторять исходную инвентаризацию, не использовать случайные UUID как production pins. Проверить новый CI, включая исправленный restored-copy rebind test и прежние A/B. Отдельно проверить научную применимость форм, особенно RICE_GROATS vs polished groats; только после независимого принятия точного manifest включать пины и делать обычный writer. #380 Draft, scope unchanged.
+
 ## 11 декабря — #380: guard точной идентичности ингредиентов (candidate)
 
 Вход `8bd30ac73f3267fcf4feb2449ab10ff2eb8130cb`, main `b5ed6042589117d3dea4d2f55e1aae9b492e2397`. Source PDF уже сверён; шесть ожидаемых identity fields взяты из exact accepted creation files. Кандидатный guard и тесты готовы к CI, не считать runtime proof до результата. [Команда read-only receipt и STOP](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#exact-ingredient-identity-guard--continuation-candidate). Не переносить UUID тестовой БД в production manifest; actual target owner проверяется при чтении и записи. Отдельно квалифицировать соответствие polished rice/общая FIC крупа. После CI и независимого принятия — ordinary publisher на nonpersonal DC4, затем все пригодные группы. Не сокращать scope. Старые записи ниже исторические.

@@ -1,3 +1,7 @@
+## 11 декабря — #380: DC4 identity receipt 6/6; исправление adversarial fixture
+
+Вход `f93296c4edf9740ebc5e2dbb7f70eb09ad057acb`: actual DC4 6/6 fingerprints, 0 writes; 32/33 V2 tests PASS, один fixture setup rejected by immutable trigger. Исправление только теста и handoff; новая регрессия ожидается. [Квитанция](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#actual-disposable-dc4-readback-and-adversarial-fixture-correction). Production 0.
+
 ## 11 декабря — #380: guard точной идентичности ингредиентов (candidate)
 
 Вход `8bd30ac73f3267fcf4feb2449ab10ff2eb8130cb` 32/32 SUCCESS, 284 уникальных файла, 5659 backend, 643 launcher/2 skips, 11/23/233 tests и PR10 A/B PASS. Подготовлены шесть кандидатных identity seals, V2 guard и отрицательные тесты; новый CI pending, подтверждённой production authority нет. [Детали](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#exact-ingredient-identity-guard--continuation-candidate).

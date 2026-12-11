@@ -1,3 +1,7 @@
+## 11 декабря — #380: DC4 identity receipt 6/6; исправление adversarial fixture
+
+На HEAD `f93296c4edf9740ebc5e2dbb7f70eb09ad057acb` получена фактическая квитанция 6/6 FoodIngredient в disposable DC4, точные UUID/отпечатки, 0 writes. V2 suite 32 passed/1 failed: штатный immutable trigger заблокировал подготовку отрицательного rebind. Тест исправлен через отдельное восстановление повреждённой копии со всеми исходными триггерами. [Квитанция и ограничения](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#actual-disposable-dc4-readback-and-adversarial-fixture-correction). Новый CI pending; независимая Data/Engineering/QA review форм и manifest, production pins пусты, 0 publications, activation HOLD.
+
 ## 11 декабря — #380: guard точной идентичности ингредиентов (candidate)
 
 На входном `8bd30ac73f3267fcf4feb2449ab10ff2eb8130cb` CI 32/32 SUCCESS, 5659 backend / 643 launcher + 2 skips, 23 V2 + 233 legacy, 33 PR10 tests, A/B прежние. В V2 добавлены candidate identity pins для шести продуктов и fail-closed guard code owner/UUID + reviewed fingerprint на writer/read/replay; тесты и read-only DC4 receipt подключены к CI. [Квитанция и ограничения](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#exact-ingredient-identity-guard--continuation-candidate). Следующий шаг — проверить exact-head CI/receipt, независимое Data/Engineering/QA review форм (особенно RICE_GROATS) и manifest; не включать allowlist до принятия. Production 0, activation HOLD, #380 Draft/full scope.

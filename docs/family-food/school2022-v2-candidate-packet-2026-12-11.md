@@ -259,3 +259,39 @@ pins and run ordinary publisher on nonpersonal DC4, FRESH/EXACT_REPLAY/cold
 read and before/after. Preserve activation HOLD; no adult portions,
 Shopping/AP-EP authority or new release decision. Continue all independent
 eligible groups under original #380 scope. Production publications 0.
+
+### Actual disposable DC4 readback and adversarial fixture correction
+
+The candidate run at `f93296c4edf9740ebc5e2dbb7f70eb09ad057acb`,
+[Retained catalogue replay job 150109371357](https://github.com/Mitronomik/family-food-os/actions/runs/48820970186/job/150109371357),
+emitted the actual six-code read-only receipt. All six expected identity
+fingerprints and exact code-owner lookups match, six unique target UUIDs,
+zero database changes. Independent static source comparison at the same
+HEAD also matched all six creation Git blobs and expected identity fields.
+
+| Code | Observed target-local UUID (disposable seed only) |
+| --- | --- |
+| BUTTER_PEASANT_72_5_UNSALTED | 4d70e767-34fa-4528-b5b0-5cae53f0e58d |
+| MILK_2_5 | 76e78fb3-438b-4a2d-95fb-9c77873fd304 |
+| POTATO | ea93a74f-0342-4d8e-a993-6b8eeb3a8577 |
+| RICE_GROATS | 707c0e75-1564-4a1e-8fca-fd56094c3076 |
+| SALT_IODIZED | 9d35b076-1088-425b-b57c-21260dd2b87e |
+| WATER | 46b473d9-8f8f-4a80-8919-f44b0be097bc |
+
+Identity SHA-256 values and creation references are in the candidate
+manifest blob `d3640ba184a21e4b82100d84f3c9c92da173df92`.
+Do not use these random target UUIDs as global production pins.
+This proves catalogue identity, not scientific form applicability.
+
+The focused V2 suite had 32 passed and 1 failed, not a full PASS.
+Failure was the negative rebind fixture itself: the normal
+`food_recipe_ingredients are immutable` trigger refused its direct
+UPDATE before reaching the cold reader. Ruff job 150109371849 passed.
+The test-only correction follows the existing MR adversarial restore:
+assert normal direct rebind fails and original DB is unchanged; restore
+a distinct disposable image, simulate the corrupted historical row before
+installing all original triggers, check FK integrity and exact trigger
+definitions, then require cold current/historical/neutral read and replay
+to reject without writes. No production trigger, schema, runtime service,
+source pin or authority changes in this correction. New exact-head CI
+and independent review remain required.
