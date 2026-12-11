@@ -1,3 +1,7 @@
+## 11 декабря — #380: shared carrot source-fact review
+
+`2bc933e92bd19d52142f52f0c2f8983a88a20a81`: все 32 workflows SUCCESS. [Пакетная сверка моркови](../docs/family-food/school2022-carrot-shared-form-review-2026-12-11.md): exact retained PDF/ZIP verification; 139/139 matches, 135 routes, 59 cards, 61 distinct rows, including 23 priority occurrences / 22 cards. Candidate generic CARROT supported by R3-B/R3-C and p264; not global equivalence. 13 routes / 5 cards candidate-only reduction of label ambiguity; 54-27з butter process gap, 54-3т sugar process gap, 54-8г further qualification. No independent final approval or new publications; production 0. Docs/state only.
+
 ## 11 декабря — #380: exact runtime CI и source-fact checkpoint
 
 `60c22cccbeb09e8f6d3a1e56e68399dafd2b4aa8`: 32/32 workflows SUCCESS, Core 11/11 jobs, Ruff PASS, 34 V2 + 233 legacy tests PASS, #379 37 fresh/replay + 1 held / 407 fields, 33 PR10 tests и неизменные A/B. [Квитанция CI и предметной проверки](../docs/family-food/school2022-v2-review-checkpoint-2026-12-11.md). Повторное получение exact School2022 PDF/ZIP: SHA/CRC PASS, 66/66 лексемы 6 карт, 12 row/6 card/6 process digests, 4/4 creation refs пюре. Повторно сверены две FNS карты и их варианты. Не получено отдельное окончательное independent multi-reviewer acceptance: ordinary publication NOT_RUN, new production 0, activation HOLD. Остальные группы открыты. Только docs/state изменены.
