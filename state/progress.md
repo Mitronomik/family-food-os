@@ -6027,4 +6027,3 @@ Owner explicitly changes #380 execution strategy: no per-recipe manual qualifica
 This does NOT authorize invented source bytes/facts, unlawful redistribution, or treating incomplete source records as executable household recipes. Keep source retention/publication separate from Planner/Nutrition/Shopping/Serving eligibility. Existing accepted RecipeVersions and receipts remain immutable. The current 1,039 figure is source memberships, not unique recipes; some retained entries are only indexes/references and the full source payload is not present in the repository. Record missing/private payloads explicitly and recover from their exact authorized source, never fabricate them.
 
 Canonical owner decision: [bulk retention/publication](../docs/family-food/owner-decision-bulk-retain-and-publish-recipe-corpus-2026-12-12.md). First implementation target: one corpus-wide idempotent source-archive import and reconciliation receipt, not per-card PRs or approval gates.
-
