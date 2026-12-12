@@ -6018,3 +6018,13 @@ Planner change, no DC2/DC3 publication and no Gate1 closure are included.
 ## 2026-12-05 — Маршруты горячего выхода USDA
 
 Оператор проверил 169 маршрутов, сопоставил 19 со строками упомянутого выпуска и удержал все 19 назначений. Проверены холодное чтение и откат на синтетической БД. [Проверка и причины удержания](../docs/family-food/foodos-usda-cooking-yields-results.md)
+
+
+## 2026-12-12 — OWNER DECISION: bulk-retain and publish all retained source records
+
+Owner explicitly changes #380 execution strategy: no per-recipe manual qualification is required merely to preserve or publish the source-catalogue record. Bulk-retain every source membership actually present in the frozen inputs, preserve exact source/edition/variant identity, payload/locator/digest and unknown fields, keep all variants and cross-links, and publish browseable source records with explicit states (retained-unqualified, reference-only, duplicate/edition link, or source bytes unavailable). Apply deterministic batch normalization; route exceptions by shared cause; reconcile every input to an auditable outcome; make replay idempotent. Do not silently drop records.
+
+This does NOT authorize invented source bytes/facts, unlawful redistribution, or treating incomplete source records as executable household recipes. Keep source retention/publication separate from Planner/Nutrition/Shopping/Serving eligibility. Existing accepted RecipeVersions and receipts remain immutable. The current 1,039 figure is source memberships, not unique recipes; some retained entries are only indexes/references and the full source payload is not present in the repository. Record missing/private payloads explicitly and recover from their exact authorized source, never fabricate them.
+
+Canonical owner decision: [bulk retention/publication](../docs/family-food/owner-decision-bulk-retain-and-publish-recipe-corpus-2026-12-12.md). First implementation target: one corpus-wide idempotent source-archive import and reconciliation receipt, not per-card PRs or approval gates.
+
