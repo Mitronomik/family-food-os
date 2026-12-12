@@ -7,7 +7,7 @@ from uuid import UUID
 
 from app.domain.food_composition import FoodCompositionVersion
 from app.domain.food_ingredients import FoodIngredient
-from app.domain.food_recipes import Recipe, RecipeVersionDetail
+from app.domain.food_recipes import Recipe, RecipeVersion, RecipeVersionDetail
 from app.domain.nutrient_vector_backfill_v1 import value_set_digest
 from app.domain.recipe_nutrition_v2 import (
     PreparedRecipeNutrientValue,
@@ -78,10 +78,14 @@ def sealed_prepared_amounts(scope, detail, authority):
 
 
 class RecipeNutritionV2RecipeReader(Protocol):
+    def list_all(self) -> list[Recipe]: ...
+
     def get_by_code(self, canonical_code: str) -> Recipe | None: ...
 
 
 class RecipeNutritionV2VersionReader(Protocol):
+    def list_for_recipe(self, recipe_id: UUID) -> list[RecipeVersion]: ...
+
     def get_detail(self, version_id: UUID) -> RecipeVersionDetail | None: ...
 
     def list_by_provenance(
@@ -173,6 +177,8 @@ class RecipeNutritionV2ReadScope(Protocol):
 
 class RecipeNutritionV2UnitOfWork(RecipeNutritionV2ReadScope, Protocol):
     def is_fresh_recipe_head(self, recipe_id: UUID, version_id: UUID) -> bool: ...
+
+    def protect_new_inactive_root(self, recipe_id: UUID, version_id: UUID) -> bool: ...
 
     def commit(self) -> None: ...
     def rollback(self) -> None: ...

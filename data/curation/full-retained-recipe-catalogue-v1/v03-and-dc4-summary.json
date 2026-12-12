@@ -1,0 +1,69 @@
+{
+  "baseline": "0c604ef8d86d3d5921ed8869797926467d0f8ca3",
+  "status": "RESEARCH_ONLY_NOT_PRODUCTION",
+  "input_blobs": [
+    {
+      "path": "data/curation/corpus-v03-reconciliation/generated/recipe-crosswalk.jsonl",
+      "git_blob": "df8404a77158f421b31cfecb0ce82bf13401e8d1"
+    },
+    {
+      "path": "data/curation/school2022-prepared-nutrition-v1/source-and-parent-pins.json",
+      "git_blob": "09dc170cd036e32be99534de2dd4f0dc6e339d49"
+    },
+    {
+      "path": "data/curation/mr-prepared-minerals-v1/decisions.json",
+      "git_blob": "ce6650cae625564d2ae59a7f67e151024e21725e"
+    },
+    {
+      "path": "data/curation/dc4-corpus-readiness/rerun-summary.json",
+      "git_blob": "fb9c7be7914765a14622c012666077e5f3dc0d79"
+    },
+    {
+      "path": "data/curation/r1e-corpus-blockers/blocker-map.jsonl",
+      "git_blob": "7b9b181ca30e8d7c4b9d0c42deec6389741d4033"
+    },
+    {
+      "path": "data/curation/corpus-v03-reconciliation/generated/route-index.jsonl",
+      "git_blob": "2c2060f3e6df5e19b14eda1b4be5a28911237eff"
+    }
+  ],
+  "counts": {
+    "DC4_other": 2,
+    "USSR82_PR70_historical": 68,
+    "v03_RU-MR-2019": 214,
+    "v03_ru-school2022": 265
+  },
+  "membership_rows": 549,
+  "linked_dc4_codes": 51,
+  "v03_cards": 479,
+  "v03_routes": 1473,
+  "nonclinical_material_routes": 377,
+  "nonclinical_procurement_routes": 376,
+  "nonclinical_procurement_cards": 227,
+  "historical_blockers_by_card": {
+    "complete_four_nutrient_input_profile_unavailable": 478,
+    "output_nutrient_process_model_unresolved": 478,
+    "unresolved_food": 456,
+    "nutrient_definition_unresolved": 234,
+    "input_unit_unverified": 214,
+    "original_ingredient_unit_unverified": 214,
+    "original_output_mass_unit_or_component_semantics_unverified": 214,
+    "frozen_thawed_berry_state_vs_fic_fresh_profile": 49,
+    "source_producer_or_quantitative_composition_missing": 33,
+    "prepared_peel_seed_state_not_defined_by_fic_edible_basis": 23,
+    "output_mass_unresolved": 20,
+    "pitted_vs_unpitted_fic_edible_basis_not_explicit": 13,
+    "source_technology_absent": 11,
+    "technology_missing": 11,
+    "dependency_missing": 10,
+    "selected_dependency_missing": 10,
+    "process_aid_consumption_unresolved": 8,
+    "process_only_broth_quantity_and_producer_missing": 7,
+    "process_aid_not_quantified_in_source_table": 3,
+    "standalone_sauce_additions_need_source_batch_volume_or_quantity": 2,
+    "gross_mass_conflict": 1,
+    "source_optional_omission_output_mass_not_published": 1
+  },
+  "new_production_recipes": 0,
+  "tests": "Complete unique route IDs, exact per-card route membership, historical blocker match, unique cohort keys, 49 source-card links + 2 other DC4 codes. All statuses are research/revalidation, not live runtime acceptance."
+}

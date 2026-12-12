@@ -212,6 +212,28 @@ SCHOOL2022_LEGACY_DEPENDENCIES = {
 }
 
 
+# #380 candidate compatibility: require the complete historical reader set
+# with the exact V2 dispatch, persistence adapter and policy dependencies.
+# Acceptance still requires independent review and byte-identical frozen A/B.
+SCHOOL2022_V2_READERS = {
+    **SCHOOL2022_LEGACY_READERS,
+    "backend/app/services/recipe_nutrition_v2.py": (
+        "239f487b6d0af47a0b5ee79ea7e7c969069be267",
+        "32e969b82f66fe5c0c3e11b3f55477085bca45bc",
+    ),
+    "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py": (
+        "f851a6c4dac9882e6fced28b8f69df73dba2573c",
+        "6f5d3dc3a505b10f5c82eb7f913beb0269bef107",
+    ),
+}
+
+SCHOOL2022_V2_DEPENDENCIES = {
+    **SCHOOL2022_LEGACY_DEPENDENCIES,
+    "backend/app/services/recipe_nutrition_v2_contracts.py": "80d06b54aa5652aca048a12a210e2d4e004bc3a0",
+    "backend/app/services/school2022_corpus_prepared.py": "3318bcaec7b4f346abb3f05f96c11497a93b9ced",
+}
+
+
 def _source_blob(root: Path, relative: str) -> str:
     try:
         raw = (root / relative).read_bytes()
@@ -226,12 +248,21 @@ def _assert_source_integrity() -> None:
     """Verify frozen sources and explicitly admitted compatible boundaries."""
     root = Path(__file__).resolve().parents[1]
     actual = {path: _source_blob(root, path) for path in PINNED_SOURCE_BLOBS}
-    school_readers = all(
-        PINNED_SOURCE_BLOBS.get(path) == original and actual.get(path) == compatible
-        for path, (original, compatible) in SCHOOL2022_LEGACY_READERS.items()
-    )
+    school_readers = {}
+    school_dependencies = {}
+    for readers, dependencies in (
+        (SCHOOL2022_LEGACY_READERS, SCHOOL2022_LEGACY_DEPENDENCIES),
+        (SCHOOL2022_V2_READERS, SCHOOL2022_V2_DEPENDENCIES),
+    ):
+        if all(
+            PINNED_SOURCE_BLOBS.get(path) == original and actual.get(path) == compatible
+            for path, (original, compatible) in readers.items()
+        ):
+            school_readers = readers
+            school_dependencies = dependencies
+            break
     for path, original in PINNED_SOURCE_BLOBS.items():
-        if school_readers and path in SCHOOL2022_LEGACY_READERS:
+        if path in school_readers:
             continue
         if actual[path] != original and actual[
             path
@@ -240,7 +271,7 @@ def _assert_source_integrity() -> None:
         ):
             raise PreflightNoGo(f"source Git blob drift: {path}")
     if school_readers:
-        for path, expected in SCHOOL2022_LEGACY_DEPENDENCIES.items():
+        for path, expected in school_dependencies.items():
             if _source_blob(root, path) != expected:
                 raise PreflightNoGo(f"source Git blob drift: {path}")
 

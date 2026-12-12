@@ -1,0 +1,308 @@
+{
+  "schema": "SCHOOL2022_CORPUS_PREPARED_FIELDS_V2",
+  "edition_sha256": "c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+  "revision": "2026-12-11-potato-only",
+  "owner_decision": "https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521",
+  "review_state": "CANDIDATE_ONLY_NO_ACTIVE_OR_HISTORICAL_PERMISSION",
+  "records": [
+    {
+      "kind": "NEW_INACTIVE_ROOT",
+      "canonical_code": "SCHOOL2022_54_11G_MASHED_POTATO",
+      "canonical_name": "Картофельное пюре",
+      "version_number": 1,
+      "source_recipe_id": "ru-school2022:recipe:54-11г",
+      "source_variant_id": "ru-school2022:recipe:54-11г:source-variant:1",
+      "source_route_id": "ru-school2022:recipe:54-11г:source-variant:1:selection:c4a9fdfeafc92c2fd06b:closure:route:4f53cda18c2baa0c0354bb5f",
+      "source_pdf_pages": [
+        76,
+        76
+      ],
+      "card_record_sha256": "9ec1fb76e6882c69f5cf9525a896e3d53feff6e32d21da0598fdc99b201b2965",
+      "process_sha256": "41431791da0d92a517316946a23f50805d3bf15c45950435ce1494d60e91b2bf",
+      "source_name": "ru-school2022",
+      "source_version": "sha256:c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+      "source_locator": "https://www.niig.su/images/documents/science/Sbornik_receptur_blud_i_tipovyh_menyu_dlya_organizacii_pitaniya_obuchayushchihsya.pdf",
+      "source_data_type": "NORMATIVE_RECIPE_CARD_PDF",
+      "rights_review_status": "REVIEWED",
+      "rights_basis": "Нормативная рецептурная карта используется как фактические рецептурные данные по принятому контракту docs/family-food/ru-normative-recipe-corpus.md; сохраняются источник, версия, URL и SHA-256; фотографии, издательская вёрстка, логотипы и сторонние авторские комментарии не публикуются.",
+      "source_output_g": "150",
+      "source_output_text": "Выход 150 г, исходная школьная порция 7–11 лет; не взрослое назначение",
+      "base_servings": "1",
+      "source_original_servings": "1",
+      "verified_at": "2026-12-11T00:00:00+00:00",
+      "meal_type_code": "side",
+      "review_reference": "data/curation/school2022-corpus-prepared-v2/revision-2026-12-11-potato-only.json#SCHOOL2022_54_11G_MASHED_POTATO.v1",
+      "ingredients": [
+        {
+          "source_label": "картофель",
+          "gross_g": "171.4",
+          "net_g": "126",
+          "food_code": "POTATO",
+          "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "POTATO",
+              "canonical_name": "Картофель",
+              "category_code": "vegetables",
+              "default_unit": "g"
+            },
+            "identity_sha256": "17581f86d2ee174589b24525de521ba75d577d4d9eada4998b4888d4cca9468b",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#POTATO",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 54-11г raw tuber, peeled net input; R3-C 54-26м potato row. Gross/net are card-specific."
+          }
+        },
+        {
+          "source_label": "молоко",
+          "gross_g": "24",
+          "net_g": "24",
+          "food_code": "MILK_2_5",
+          "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "MILK_2_5",
+              "canonical_name": "Молоко 2,5%",
+              "category_code": "dairy",
+              "default_unit": "g"
+            },
+            "identity_sha256": "70c72d77a57e5e1b1b351a666493f3e4f7d1cca17542e19c08b2a3058e58cec6",
+            "creation_reference": "data/curation/r2-breakfast-capacity/publication-specs.json#/new_identity_only_foods/0",
+            "creation_git_blob": "9951b8105d6cabdf22e173ab1315f8f2418d5bf9",
+            "source_form_evidence": "School2022 §1.4 2.5% milk, no narrower heat treatment identity; R3-A/B accepted reuse."
+          }
+        },
+        {
+          "source_label": "масло сливочное",
+          "gross_g": "6.8",
+          "net_g": "6.8",
+          "food_code": "BUTTER_PEASANT_72_5_UNSALTED",
+          "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "BUTTER_PEASANT_72_5_UNSALTED",
+              "canonical_name": "Масло сливочное крестьянское 72,5% несолёное",
+              "category_code": "fats_oils",
+              "default_unit": "g"
+            },
+            "identity_sha256": "cff82445cfa57998817569db8a06e68571af521b18cd6b4069fc5103872489fa",
+            "creation_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform",
+            "creation_git_blob": "8d2e0dc35092402a1d71f2ed2593e938ffe6c730",
+            "source_form_evidence": "School2022 §1.4 72.5%, appendix 2 p261 unsalted; Step8 form_binding covers no-added-salt form only."
+          }
+        },
+        {
+          "source_label": "соль поваренная йодированная",
+          "gross_g": "0.5",
+          "net_g": "0.5",
+          "food_code": "SALT_IODIZED",
+          "form_review": "PROPOSED_REUSE_PRIOR_SCHOOL2022_EXACT_FORM",
+          "mapping_reference": "data/curation/r3c-post-r3b-catalogue-gate/frozen-batch.json; data/curation/r3b-school2022-breakfast-batch/publication-specs.json; exact source label and edition; recheck current FoodIngredient identity",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "SALT_IODIZED",
+              "canonical_name": "Соль поваренная йодированная",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "de814e962f85148dd8721f8397d33413f5507dcf6f877956f48b4ead758dfe87",
+            "creation_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2",
+            "creation_git_blob": "4575303889a663255fa21ca1c3ce79ba8f510e93",
+            "source_form_evidence": "School2022 exact iodized table salt label and appendix 2 p266; R1-G identity only, no iodine mass inference."
+          }
+        }
+      ],
+      "steps": [
+        "Перебрать, вымыть и очистить картофель, крупные клубни разрезать на дольки, мелкие оставить целыми.",
+        "Залить картофель горячей водой на 1–1,5 см выше клубней, добавить отмеренную соль и варить под крышкой при слабом кипении до готовности.",
+        "Слить отвар, подсушить картофель и протереть его; исходная карта задаёт температуру картофеля не ниже 80 °C.",
+        "В 2–3 приёма вмешать горячее кипячёное молоко и растопленное сливочное масло.",
+        "При постоянном помешивании довести пюре до 100 °C и прогреть 5–6 минут."
+      ],
+      "process_resource_review": "Вода для варки задана уровнем покрытия и сливается. Не вводить выдуманную массу в ингредиенты. Брутто картофеля 171,4 г, нетто 126 г; разница не совпадает с общим ориентиром 25% из §1.4, сохранять фактические строки без универсального коэффициента. Источник описывает укладку слоем 50 см, протирочную машину, температуру картофеля не ниже 80 °C и температуру подачи не ниже 65 °C. Это институциональные условия; эквивалентность домашней технологии, порция и закупочная масса остаются HOLD.",
+      "fields": {
+        "ENERGY_KCAL": {
+          "column": "Энергетическая ценность",
+          "unit": "kcal",
+          "lexeme": "139,4",
+          "amount": "139.4",
+          "output_g": "150",
+          "page": 76,
+          "row": 13,
+          "row_sha256": "a184ad5d10f2375f8f73d21f0936f8933ba47d70c5b202ba6b79831f3db799f8",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "FAT_TOTAL": {
+          "column": "Жиры",
+          "unit": "g",
+          "lexeme": "5,2",
+          "amount": "5.2",
+          "output_g": "150",
+          "page": 76,
+          "row": 13,
+          "row_sha256": "a184ad5d10f2375f8f73d21f0936f8933ba47d70c5b202ba6b79831f3db799f8",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,12",
+          "amount": "0.12",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "RIBOFLAVIN": {
+          "column": "B2",
+          "unit": "mg",
+          "lexeme": "0,11",
+          "amount": "0.11",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "SODIUM": {
+          "column": "Na",
+          "unit": "mg",
+          "lexeme": "162",
+          "amount": "162",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "POTASSIUM": {
+          "column": "K",
+          "unit": "mg",
+          "lexeme": "625",
+          "amount": "625",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "CALCIUM": {
+          "column": "Ca",
+          "unit": "mg",
+          "lexeme": "39",
+          "amount": "39",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unit": "mg",
+          "lexeme": "28",
+          "amount": "28",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unit": "mg",
+          "lexeme": "84",
+          "amount": "84",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unit": "mg",
+          "lexeme": "1,03",
+          "amount": "1.03",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "IODINE": {
+          "column": "I",
+          "unit": "µg",
+          "lexeme": "28",
+          "amount": "28",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "SELENIUM": {
+          "column": "Se",
+          "unit": "µg",
+          "lexeme": "0,78",
+          "amount": "0.78",
+          "output_g": "150",
+          "page": 76,
+          "row": 21,
+          "row_sha256": "05e7f3c7be69d14d10379d026407b08e02e6946d5f299cd4da866ff83c93b1d6",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        }
+      },
+      "unknown": {
+        "ALPHA_LINOLENIC_ACID": "NOT_ADMITTED_BY_382",
+        "BETA_CAROTENE": "NOT_ADMITTED_BY_382",
+        "BIOTIN": "NOT_ADMITTED_BY_382",
+        "CARBOHYDRATE_AVAILABLE": "NOT_ADMITTED_BY_382",
+        "CARBOHYDRATE_BY_DIFFERENCE": "NOT_ADMITTED_BY_382",
+        "CHLORIDE": "NOT_ADMITTED_BY_382",
+        "CHOLESTEROL": "NOT_ADMITTED_BY_382",
+        "CHOLINE_TOTAL": "NOT_ADMITTED_BY_382",
+        "CHROMIUM": "NOT_ADMITTED_BY_382",
+        "COPPER": "NOT_ADMITTED_BY_382",
+        "DHA": "NOT_ADMITTED_BY_382",
+        "EPA": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_MONOUNSATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_POLYUNSATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_SATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_TRANS_TOTAL": "NOT_ADMITTED_BY_382",
+        "FIBER_TOTAL_DIETARY": "NOT_ADMITTED_BY_382",
+        "FLUORIDE": "NOT_ADMITTED_BY_382",
+        "FOLATE_DFE": "NOT_ADMITTED_BY_382",
+        "FOLATE_TOTAL": "NOT_ADMITTED_BY_382",
+        "FOLIC_ACID": "NOT_ADMITTED_BY_382",
+        "LINOLEIC_ACID": "NOT_ADMITTED_BY_382",
+        "MANGANESE": "NOT_ADMITTED_BY_382",
+        "MOLYBDENUM": "NOT_ADMITTED_BY_382",
+        "NIACIN": "NOT_ADMITTED_BY_382",
+        "NIACIN_EQUIVALENT": "NOT_ADMITTED_BY_382",
+        "PANTOTHENIC_ACID": "NOT_ADMITTED_BY_382",
+        "PROTEIN": "NOT_ADMITTED_BY_382",
+        "RETINOL": "NOT_ADMITTED_BY_382",
+        "STARCH": "NOT_ADMITTED_BY_382",
+        "SUGARS_TOTAL": "NOT_ADMITTED_BY_382",
+        "VITAMIN_A_RAE": "NOT_ADMITTED_BY_382",
+        "VITAMIN_A_RE": "NOT_ADMITTED_BY_382",
+        "VITAMIN_B12": "NOT_ADMITTED_BY_382",
+        "VITAMIN_B6": "NOT_ADMITTED_BY_382",
+        "VITAMIN_C": "NOT_ADMITTED_BY_382",
+        "VITAMIN_D_D2_D3": "NOT_ADMITTED_BY_382",
+        "VITAMIN_E_ALPHA_TOCOPHEROL": "NOT_ADMITTED_BY_382",
+        "VITAMIN_E_TOCOPHEROL_EQUIVALENT": "NOT_ADMITTED_BY_382",
+        "VITAMIN_K_PHYLLOQUINONE": "NOT_ADMITTED_BY_382",
+        "WATER": "NOT_ADMITTED_BY_382",
+        "ZINC": "NOT_ADMITTED_BY_382"
+      },
+      "predecessors": [],
+      "activation_status": "HOLD_ROLE_PORTION_SHOPPING_AP_EP_AND_EXCLUSION_REVIEW",
+      "source_review": "PRIMARY_PDF_VISUAL_FACT_CHECK_PASS; PROCESS_TRANSCRIPTION_CORRECTED; EXACT_INGREDIENT_BINDING_AND_FINAL_DATA_REVIEW_PENDING"
+    }
+  ]
+}

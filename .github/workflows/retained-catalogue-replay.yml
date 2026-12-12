@@ -1,0 +1,150 @@
+name: Retained catalogue replay
+
+on:
+  pull_request:
+    paths:
+      - 'data/curation/full-retained-recipe-catalogue-v1/**'
+      - '.github/workflows/retained-catalogue-replay.yml'
+      - 'scripts/validate_full_retained_catalogue.py'
+      - 'scripts/test_validate_full_retained_catalogue.py'
+      - 'backend/app/services/school2022_corpus_prepared.py'
+      - 'backend/app/services/recipe_nutrition_v2*.py'
+      - 'backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py'
+      - 'backend/app/seed/school2022_corpus_prepared.py'
+      - 'backend/app/tests/test_school2022_corpus_prepared.py'
+      - 'data/curation/school2022-corpus-prepared-v2/**'
+      - 'scripts/publish_school2022_corpus_prepared.py'
+      - 'data/curation/corpus-v03-reconciliation/generated/**'
+      - 'data/curation/r1e-corpus-blockers/**'
+      - 'data/curation/v22-13-map-a/**'
+      - 'data/curation/pr4/**'
+      - 'data/curation/pr4-data2/**'
+      - 'data/curation/pr6-close/**'
+      - 'data/curation/recipe-assembly-a-*/**'
+      - 'data/curation/school2022-prepared-nutrition-v1/**'
+      - 'data/curation/mr-prepared-minerals-v1/**'
+      - 'data/curation/dc4-corpus-readiness/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  accepted-catalogue-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AI_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e './backend[test]'
+      - name: Verify all retained ledger memberships and tamper cases
+        run: |
+          python -m scripts.validate_full_retained_catalogue
+          python -m unittest -v scripts.test_validate_full_retained_catalogue
+      - name: Validate recovered source disposition membership
+        run: |
+          python - <<'PY'
+          import json, hashlib
+          from collections import Counter
+          from pathlib import Path
+          root = Path('data/curation/full-retained-recipe-catalogue-v1')
+          def read(name):
+              return [json.loads(line) for line in (root / name).read_text().splitlines()]
+          expected = {r['source_id']: r for r in read('v03-and-dc4-inventory.jsonl')
+                      if r['cohort'] == 'v03_ru-school2022'}
+          data = read('school2022-source-disposition.jsonl')
+          assert len(data) == len(expected) == 265
+          assert {r['source_id'] for r in data} == set(expected)
+          assert all(r['publication_ready'] is False for r in data)
+          assert Counter(r['source_pair_disposition'] for r in data) == {
+              'ACCEPTED_379_PARENT_NAMED_PAIR': 37,
+              'OUTSIDE_379_NAMED_PAIR_PROCUREMENT': 169,
+              'OUTSIDE_379_NAMED_PAIR_NO_PROCUREMENT': 38,
+              'NO_UNIQUE_NAMED_PAIR': 21,
+          }
+          for r in data:
+              original = expected[r['source_id']]
+              for key in ('route_count', 'nonclinical_procurement_routes', 'nonclinical_material_routes'):
+                  assert r[key] == original[key]
+          assert sum(r['nonclinical_procurement_routes'] for r in data) == 376
+          print('265 source dispositions, membership and route counts: PASS')
+          fns = json.loads((root / 'fns430-source-native.json').read_text())
+          facts = [line.split('|') for line in (root / 'fns430-ingredient-facts.txt').read_text().splitlines() if line and not line.startswith('#')]
+          assert len(fns['rows']) == 41 and len(facts) == 370
+          assert all(len(line) == 5 for line in facts)
+          counts = Counter(int(line[0]) for line in facts)
+          assert all(counts[r['printed_card_pages'][0]] == r['listed_ingredient_rows'] for r in fns['rows'])
+          values = [v for r in fns['rows'] for v in r['source_native_panel_lexemes'].values()]
+          assert len(values) == 533 and values.count('0') == 25
+          assert sum(v.startswith('<') for v in values) == 3
+          assert ['86', '1/4 tsp', 'salt', '', ''] in facts
+          assert all(r['publication_ready'] is False for r in fns['rows'])
+          print('FNS corrected 370 ingredient rows, 533 panels, no publication promotion: PASS')
+          PY
+      - name: Rebuild non-personal DC4 catalogue and run accepted writer twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          FAMILY_FOOD_DB_PATH="$tmp/catalogue.sqlite" python -m app.seed.dc4_a3_russian_step_corrections > "$tmp/seed.json"
+          python -m scripts.publish_school2022_prepared_portions --database "$tmp/catalogue.sqlite" > "$tmp/fresh.json"
+          python -m scripts.publish_school2022_prepared_portions --database "$tmp/catalogue.sqlite" > "$tmp/replay.json"
+          python - "$tmp" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from collections import Counter
+          root = Path(sys.argv[1])
+          def read(name):
+              return json.loads((root / name).read_text())
+          seed, fresh, replay = (read(n) for n in ('seed.json', 'fresh.json', 'replay.json'))
+          assert seed['active_recipe_count'] == seed['eligible_count'] == 51
+          assert Counter(r['status'] for r in fresh) == {'FRESH': 37, 'HELD': 1}
+          assert Counter(r['status'] for r in replay) == {'EXACT_REPLAY': 37, 'HELD': 1}
+          assert sum(len(r['admitted']) for r in fresh) == 407
+          assert [r['version_id'] for r in fresh] == [r['version_id'] for r in replay]
+          print(json.dumps({'active': 51, 'fresh': 37, 'held': 1,
+                            'admitted_fields': 407, 'exact_replay': 37,
+                            'version_ids_stable': True, 'v2_publications_in_v1_replay': 0}))
+          PY
+      - name: V2 new-root and successor acceptance on non-personal catalogue
+        run: |
+          python -m pytest -q -s -rs backend/app/tests/test_school2022_corpus_prepared.py --tb=short
+      - name: Accepted writer, provenance, history and consumer tests
+        run: |
+          python -m pytest -q \
+            backend/app/tests/test_school2022_prepared_authority.py \
+            backend/app/tests/test_school2022_prepared_publication.py \
+            backend/app/tests/test_school2022_legacy_replay.py \
+            backend/app/tests/test_school2022_prepared_consumers.py \
+            backend/app/tests/test_mr_prepared_minerals.py \
+            backend/app/tests/test_mr_prepared_portions.py \
+            backend/app/tests/test_pr4_data2_research.py --tb=short
+
+  focused-format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'ruff==0.16.10'
+      - name: Focused lint and format
+        run: |
+          files=(backend/app/services/school2022_corpus_prepared.py backend/app/services/prepared_recipe_activation.py backend/app/services/recipe_nutrition_v2.py backend/app/services/recipe_nutrition_v2_contracts.py backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py backend/app/seed/school2022_corpus_prepared.py backend/app/tests/test_school2022_corpus_prepared.py scripts/publish_school2022_corpus_prepared.py)
+          python -m ruff check "${files[@]}"
+          python -m ruff format --check "${files[@]}"

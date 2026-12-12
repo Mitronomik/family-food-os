@@ -67,6 +67,11 @@ from app.services.recipe_raw_input_contributions import (
     RawInputPin,
     calculate_raw_input_contributions,
 )
+from app.services.school2022_corpus_prepared import (
+    guard_corpus_fresh,
+    is_corpus_decision,
+    matches_corpus_decision,
+)
 from app.services.school2022_prepared_decisions import (
     is_school_decision,
     matches_school_successor,
@@ -506,7 +511,16 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2ConflictError(
                 "Данные не соответствуют действующему решению по составу готовой порции МР."
             )
-        school_decision = is_school_decision(detail, spec, amounts)
+        corpus_decision = is_corpus_decision(detail, spec, amounts)
+        if corpus_decision and not matches_corpus_decision(
+            uow, detail, spec, amounts, historical=existing is not None
+        ):
+            raise RecipeNutritionV2ConflictError(
+                "Нет действующего допуска School2022 V2 для этой версии."
+            )
+        school_decision = not corpus_decision and is_school_decision(
+            detail, spec, amounts
+        )
         if school_decision and not matches_school_successor(
             uow, detail, spec, amounts, historical=existing is not None, publishing=True
         ):
@@ -540,6 +554,10 @@ class RecipeNutritionV2Service:
                 )
             return PreparedPublicationResult(
                 PreparedPublicationDisposition.EXACT_REPLAY, existing, existing_values
+            )
+        if corpus_decision and not guard_corpus_fresh(uow, detail, spec):
+            raise RecipeNutritionV2ConflictError(
+                "School2022 V2 требует точную свежую идентичность или активного преемника."
             )
         if (school_decision or is_prepared_mr_decision(version, spec, amounts)) and (
             not recipe.is_active or not uow.is_fresh_recipe_head(recipe.id, version.id)
@@ -737,15 +755,26 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Отсутствует применимое решение по составу готовой порции МР."
             )
-        school_decision = is_school_decision(detail, prepared, by_code)
+        corpus_decision = is_corpus_decision(detail, prepared, by_code)
+        if corpus_decision and not matches_corpus_decision(
+            scope, detail, prepared, by_code, historical=historical
+        ):
+            raise RecipeNutritionV2UnavailableError(
+                "Нет применимого решения School2022 V2."
+            )
+        school_decision = not corpus_decision and is_school_decision(
+            detail, prepared, by_code
+        )
         if school_decision and not matches_school_successor(
             scope, detail, prepared, by_code, historical=historical
         ):
             raise RecipeNutritionV2UnavailableError(
                 "Отсутствует применимое решение по составу готовой порции School2022."
             )
-        if school_decision or is_prepared_mr_decision(
-            detail.version, prepared, by_code
+        if (
+            corpus_decision
+            or school_decision
+            or is_prepared_mr_decision(detail.version, prepared, by_code)
         ):
             expected_provenance = prepared_value_provenance(
                 detail.recipe.canonical_code, prepared, prepared.source_id

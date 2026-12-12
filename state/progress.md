@@ -1,3 +1,83 @@
+## 12 декабря — #380: bulgur + cabbage R2 ordinary writer PASS
+
+Exact installed HEAD `71132082ea3dfe007d2af0a4f771f1722ea5336f`: **32/32 workflows SUCCESS**. Actual [ordinary production-policy writer receipt](https://github.com/Mitronomik/family-food-os/actions/runs/48921002928/job/150459918913) in disposable nonpersonal DC4, `AI_ENABLED=false`: 4 FRESH / 4 EXACT_REPLAY / 48 available fields / 0 activation; School2022 V2 36 passed, legacy 233 passed; Core 11/11 SUCCESS; PR10 and Docs SUCCESS. Stable version IDs and exact positive ordinary path. Relative to accepted potato+beet: +2 inactive roots, +2 RecipeVersions, +2 prepared profiles, +24 available fields; cumulative 4 / 48 / 168 UNKNOWN. This is a disposable CI database, not deployed production or household release. [R2 acceptance + actual execution evidence](../docs/family-food/school2022-bulgur-cabbage-form-resource-r2-2026-12-12.md#actual-ordinary-publication-receipt--installed-head-2026-12-12). Exact R2 authority/pins unchanged. No activation, household assignment, deployment or merge. Full #320 retained-corpus qualification and independent final PR QA remain open; rice and all unaccepted candidates remain HOLD. #380 remains Draft.
+
+## 12 декабря — #380: bulgur + cabbage R2 ACCEPTED, exact combined pins installed
+
+[Independent Data ACCEPTED](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7640477410) exact reviewed HEAD `88ac0d86981a03d3f6350b07b785aded08d259b8`, now 32/32 workflows SUCCESS. [R2 acceptance and installation](../docs/family-food/school2022-bulgur-cabbage-form-resource-r2-2026-12-12.md#combined-acceptance-and-installation-checkpoint): all four SHA-256 digests independently matched, combined policy 3318bcaec7b4f346abb3f05f96c11497a93b9ced, PR10 compatibility 0ee58d00919cfd2bfee3bb1ee47277c4f8139bb7 installed unchanged with actual review in both anchors. Potato/beet manifests and all R1/R2 bytes preserved; current/historical pins only four accepted roots. Prior actual ordinary disposable DC4 2 FRESH/2 EXACT_REPLAY/24 available/0 activation, V2 36, legacy 233, PR10 33 and A/B MATCH. Next verify installed exact HEAD ordinary AI_ENABLED=false fresh/replay 4/4, 48 available /168 UNKNOWN, six-table deltas 4/4/21/14/4/48, stable IDs, cold current/historical, zero replay writes, old rows unchanged, rice absent, activation 0, rollback/revocation/tamper, A/B and full CI. Increment over proven potato+beet +2 roots/+24 fields only after actual receipt. No new science review required unless bytes change. No activation/household use, no merge, #380 Draft, full #320 open; continue independently eligible remaining families after receipt.
+
+## 12 декабря — #380: bounded beet authority accepted and installed
+
+Input `505037a1e26112eb3c43a44c35d0293da2c2eced` 32/32 SUCCESS; [review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7638244957) accepted only beet. [Beet acceptance and execution](../docs/family-food/school2022-next-authority-batch-2026-12-12.md#beet-acceptance). Recomputed manifest a8624f334887ec96c93a27456f6d790928277115 / 48afb9ef8babe723501f1521adc86ff0c6b5052bdf688b4f4ef53458a548f1db, exact policy 84b63122d5de3875063f3ebc345ba6712e87a71a / f0bce0d3426ccf01310a51347dc2164ed57d7412620c8415b18e6baa4c16a8bf, compatibility a2efea8349adabf8cf2bc1513f555399fc7ebf2b / c366936d6e657958a430ff9769d277b60997f9618e141cfed27db788cf662494; all match. Original manifests unchanged; actual installed policy only potato+beet; cabbage and bulgur decisions recorded HOLD. Prior actual ordinary delta +1/12, V2 36 no skip, 233 legacy; new CI/ordinary receipt pending. No new infrastructure or activation.
+
+## 12 декабря — #380: exact target receipts and three authority proposals
+
+`946e584910002d8d74701d5a7965aaf329eb5bfe` 32/32 PASS. Actual V2 receipt 36 tests, ordinary potato 1/1/12/0, next candidate group 17/17 identity hashes and 13 distinct active UUID owners, no source duplicate, zero writes. [Точные предложения пакетного допуска](../docs/family-food/school2022-next-authority-batch-2026-12-12.md): three exact unpinned proposals and all seven subset policy/compatibility hashes. Primary PDF pp14/73/81 and archived card/process/row hashes rechecked; new evidence clarifications only, scientific numbers unchanged. Candidate and accepted potato bytes unchanged. No new approval, no publication beyond potato, new docs/data CI pending.
+
+## 12 декабря — #380: next simple side candidate batch
+
+[Simple sides batch and readback](../docs/family-food/school2022-simple-sides-and-shared-form-batch-2026-12-12.md): verified retained PDF/member and qualification ZIP, visual pp14/81/135, source facts/digests checked; two independent candidate-only records SHA-256 `d835e8219596f028d561473d711bb193dc5dc04f4c7f4e50050cd61950dfb0d2`, 7 source rows and 24 positive fields, 84 UNKNOWN. Target readback test added for cabbage/beet/bulgur, no runtime or policy changes, CI pending. Apple role and chicken branch/process held. No new ordinary publication beyond accepted potato. Full #320 remains open.
+
+## 12 декабря — #380: first actual ordinary disposable DC4 publication
+
+`f39c3dd0abf910ff9ef5ef8d0dbbfdaf6997082b` green 32/32. [Первая штатная публикация](../docs/family-food/school2022-v2-potato-publication-authority-2026-12-11.md#ordinary-production-policy-receipt--2026-12-12): actual ordinary-policy log fresh 1/replay 1/available 12/activated 0, positive test 35 passed no skip; exact 6-table deltas, stable IDs, cold current+historical, 42 UNKNOWN, legacy 233/37+1/407 unchanged; 5671 backend, 643 launcher +2 skip, PR10 33 and A/B identical. [Следующая группа и кандидат капусты](../docs/family-food/school2022-carrot-next-batch-qualification-2026-12-12.md): exact cabbage source/candidate and proposed 10 bindings, 13 route dispositions. No policy change; 0 new publications beyond potato, no activation, no household DB. New candidate data/docs CI pending.
+
+## 11 декабря — #380: exact reviewed potato authority installed
+
+[ACCEPTED](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7634336093) reviewed `aa3a59542bc362bc174e885b34208e513417dc5e`, 32/32 SUCCESS. [Potato authority acceptance](../docs/family-food/school2022-v2-potato-publication-authority-2026-12-11.md). Recomputed and matched manifest SHA-256 0a4db93e1346b782cbb60801bd1a8295fad628be8923f361aa8db3005cf058b7, accepted policy SHA-256 eed6489551e9c7d1720916b6af6a51c915698e648b95c2f0c756accf76e0fe07 and compatibility SHA-256 85da75cd8eec84b800612e9cd53be7bbe7c001f840a1df30225b284de54878d7. Only reviewed policy block and exact compatibility dependency changed; manifest/candidates unchanged. Runtime CI and ordinary publication result pending; no activation, no consumer assignment, no merge.
+
+## 11 декабря — #380: Data review P1 artifact preparation
+
+[Data review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7632629145) at `f235b1d094c9815184a3261dc04ce085ef6fc28d`: source facts PASS, final authority REQUEST_CHANGES. [Exact potato publication authority proposal](../docs/family-food/school2022-v2-potato-publication-authority-2026-12-11.md): new manifest blob `be80d31530aa0d01fcc1c9f8769c7fe503b9d3e3`, SHA-256 `0a4db93e1346b782cbb60801bd1a8295fad628be8923f361aa8db3005cf058b7`, exact 8 marker/locator substitutions, original candidate immutable, 54-code partition and four identity hashes checked. Original acquisition 2026-09-20 and method clarification recorded. Prospective policy blob `5adb4963bdda29947e281c6b15839c966cfb8d43` only proposed; final acceptance pending, actual policy/compatibility unchanged. No ordinary publication, production 0. Input CI {"success":31,"in_progress":1} at inspection; new exact-head CI pending.
+
+## 11 декабря — #380: повторное инженерное ревью и P3
+
+`08f48607683ccdcc9fc6a958435dd6c1e7c43af8`: 32/32 workflows, Core 11/11, backend 5670 passed + 1 skipped / 284 distinct files, launcher 643 passed + 2 skips; 34 V2 + 1 NOT_RUN, 233 legacy, 11 ledger, PR10 33 and A/B unchanged. [P1/P2 accepted](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7632309849); [Production-policy test readiness](../docs/family-food/school2022-v2-production-policy-test-readiness-2026-12-11.md). P3 exact table delta and absent unapproved rice assertions added, new CI pending. Production publication NOT_RUN, new production 0, final Data approval HOLD. No runtime or authority change.
+
+## 11 декабря — #380: production-policy test correction
+
+Input `c2c65eba5353113741fc9f95991b115534a49b3a`: 32/32 workflows SUCCESS. [Исправление тестов production-policy](../docs/family-food/school2022-v2-production-policy-test-readiness-2026-12-11.md). Removed dependence of two negative tests and synthetic predecessor setup on permanently empty live policy; added ordinary reviewed-root test with exact cold reads, replay and before/after, skip reason visible in CI. Historical PR body archived. Runtime/authority/manifests unchanged; actual production publication NOT_RUN, new CI pending, independent acceptance still open.
+
+## 11 декабря — #380: shared carrot source-fact review
+
+`2bc933e92bd19d52142f52f0c2f8983a88a20a81`: все 32 workflows SUCCESS. [Пакетная сверка моркови](../docs/family-food/school2022-carrot-shared-form-review-2026-12-11.md): exact retained PDF/ZIP verification; 139/139 matches, 135 routes, 59 cards, 61 distinct rows, including 23 priority occurrences / 22 cards. Candidate generic CARROT supported by R3-B/R3-C and p264; not global equivalence. 13 routes / 5 cards candidate-only reduction of label ambiguity; 54-27з butter process gap, 54-3т sugar process gap, 54-8г further qualification. No independent final approval or new publications; production 0. Docs/state only.
+
+## 11 декабря — #380: exact runtime CI и source-fact checkpoint
+
+`60c22cccbeb09e8f6d3a1e56e68399dafd2b4aa8`: 32/32 workflows SUCCESS, Core 11/11 jobs, Ruff PASS, 34 V2 + 233 legacy tests PASS, #379 37 fresh/replay + 1 held / 407 fields, 33 PR10 tests и неизменные A/B. [Квитанция CI и предметной проверки](../docs/family-food/school2022-v2-review-checkpoint-2026-12-11.md). Повторное получение exact School2022 PDF/ZIP: SHA/CRC PASS, 66/66 лексемы 6 карт, 12 row/6 card/6 process digests, 4/4 creation refs пюре. Повторно сверены две FNS карты и их варианты. Не получено отдельное окончательное independent multi-reviewer acceptance: ordinary publication NOT_RUN, new production 0, activation HOLD. Остальные группы открыты. Только docs/state изменены.
+
+## 11 декабря — #380: независимый кандидат пюре; рис HOLD по форме
+
+Исходный FIC HTML и raw JSON code 66 восстановлены/сверены с Step4 SHA; запись не задаёт шлифовку. Rice 54-6г HOLD_EXACT_FORM_REVIEW: прежние exact-edition R3-B/C связи — evidence для узкой повторной проверки, не универсальная эквивалентность. Пюре 54-11г: 4 исходные формы/существующие identity references сверены; подготовлен отдельный candidate-only manifest revision-2026-12-11-potato-only.json и тест независимой публикации под TEST_ONLY pins. [Доказательства и следующий шаг](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#source-form-resolution-and-independent-potato-candidate). Независимое принятие и новый CI pending; allowlists пусты, production 0, activation HOLD. Не принимать совместный и отдельный manifest для одного ключа; scope #380 unchanged.
+
+## 11 декабря — #380: adversarial restore PASS, Ruff correction
+
+HEAD `5c22b4925cb7e9ae66ef11fdd78f47dafe895ee0`: 31/32 workflows SUCCESS, Core and PR10 A/B workflow SUCCESS. Actual retained replay job 150111638199: 33 V2 + 233 legacy tests PASS, 11 ledger tests, 6/6 identity fingerprints, 0 writes. Only focused-format job 150111638881 failed SIM117 (nested with); combine contexts without changing assertions. New exact-head CI pending. No runtime, data or authority change. Next independent form/manifest review, ordinary publication only after approval. Keep Draft/full scope.
+
+## 11 декабря — #380: DC4 identity receipt 6/6; исправление adversarial fixture
+
+Вход `f93296c4edf9740ebc5e2dbb7f70eb09ad057acb`: actual DC4 6/6 fingerprints, 0 writes; 32/33 V2 tests PASS, один fixture setup rejected by immutable trigger. Исправление только теста и handoff; новая регрессия ожидается. [Квитанция](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#actual-disposable-dc4-readback-and-adversarial-fixture-correction). Production 0.
+
+## 11 декабря — #380: guard точной идентичности ингредиентов (candidate)
+
+Вход `8bd30ac73f3267fcf4feb2449ab10ff2eb8130cb` 32/32 SUCCESS, 284 уникальных файла, 5659 backend, 643 launcher/2 skips, 11/23/233 tests и PR10 A/B PASS. Подготовлены шесть кандидатных identity seals, V2 guard и отрицательные тесты; новый CI pending, подтверждённой production authority нет. [Детали](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#exact-ingredient-identity-guard--continuation-candidate).
+
+## 11 декабря — #380: CI-OPT-1 PASS и проверка двух первичных карт
+
+#383 и его post-merge CI приняты; #380 синхронизирован, на `b1c9b4d528ae73c1aa6f51f511d5bbc0eddcfbdd` CI 32/32 SUCCESS, Core 5659 backend/643 launcher + 2 skips, 284 файла, 11/23/233 focused и 33 PR10 tests, A/B прежние. [Фактическая сверка](../docs/family-food/school2022-v2-candidate-packet-2026-12-11.md#independent-source-recovery-and-factual-check--2026-12-11-continuation): exact PDF, 24 поля/8 ингредиентных строк подтверждены, исправлена транскрипция процесса, 6 зависимостей дают 818 leads, не новые привязки. Новых production записей и взрослых назначений 0; финальное согласование и текущий CI остаются открыты.
+
+## 11 декабря — решение владельца и продолжение #380
+
+Пакетная квалификация всех соответствующих School2022 утверждена [в #320](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521). [Gate #382](https://github.com/Mitronomik/family-food-os/pull/382) ещё требует независимого review и merge. [Результаты](../docs/family-food/retained-source-recovery-audit-2026-12-11.md): 265 карт, 471 ветвь; 84 новых карты / 85 ветвей приоритетной очереди, 6 с однозначными прежними поисковыми связями по всем строкам, не готовые bindings. Пакеты сохранены приватно. Оригинальный FNS430 PDF SHA совпал; 533 значения, 41 порция, исправлено 370 строк ингредиентов. Повторный запуск принятого #379 writer CI PASS. Новых production записей по #380 пока 0; продолжать независимую проверку других семейств и фактическую публикацию после необходимых допусков.
+
+## 11 декабря — проверка восстановленных исходников #380
+
+[Квитанция и 265 dispositions](../docs/family-food/retained-source-recovery-audit-2026-12-11.md). Exact School2022 PDF, 38 проекций #379, 244 уникальные пары, 350 USSR82 IDs / 6179 строк, 214 retained MR IDs и FNS curation ZIP. Новый production результат 0. Запущена проверка штатного принятого writer на изолированной CI базе; review pending.
+
+## 10 декабря — пакетная сверка всех доступных индексов
+
+В review-пакете обработаны 479 v0.3 карт и 1473 ветви, 350 USSR82 IDs, 68 исторических ссылок, 60 PR4 memberships, 39 донорских review references, 2 иных DC4, 41 FNS-430 с 533 показателями и 369 строками. [Результаты и ограничения](../docs/family-food/full-retained-recipe-catalogue-qualification-2026-12-10.md). 1039 записей не являются уникальными блюдами. Локальная сверка первичных архивов и runtime публикация ещё не выполнены, независимое ревью ожидается.
+
 ## 10 декабря — пакетная публикация готовых порций School2022
 
 На тех же 51 активных рецептах чтение готовых профилей дало 84 → 491 известных значений. Созданы версии 37 блюд, карта 54-1т удержана. Холодный повтор подтвердил те же ID, полный КБЖУ 0 → 0. [Потребление Nutrition, Planner и Shopping](../docs/family-food/school2022-prepared-nutrition-contract.md#оператор-и-фактическое-потребление).
@@ -5938,3 +6018,12 @@ Planner change, no DC2/DC3 publication and no Gate1 closure are included.
 ## 2026-12-05 — Маршруты горячего выхода USDA
 
 Оператор проверил 169 маршрутов, сопоставил 19 со строками упомянутого выпуска и удержал все 19 назначений. Проверены холодное чтение и откат на синтетической БД. [Проверка и причины удержания](../docs/family-food/foodos-usda-cooking-yields-results.md)
+
+
+## 2026-12-12 — OWNER DECISION: bulk-retain and publish all retained source records
+
+Owner explicitly changes #380 execution strategy: no per-recipe manual qualification is required merely to preserve or publish the source-catalogue record. Bulk-retain every source membership actually present in the frozen inputs, preserve exact source/edition/variant identity, payload/locator/digest and unknown fields, keep all variants and cross-links, and publish browseable source records with explicit states (retained-unqualified, reference-only, duplicate/edition link, or source bytes unavailable). Apply deterministic batch normalization; route exceptions by shared cause; reconcile every input to an auditable outcome; make replay idempotent. Do not silently drop records.
+
+This does NOT authorize invented source bytes/facts, unlawful redistribution, or treating incomplete source records as executable household recipes. Keep source retention/publication separate from Planner/Nutrition/Shopping/Serving eligibility. Existing accepted RecipeVersions and receipts remain immutable. The current 1,039 figure is source memberships, not unique recipes; some retained entries are only indexes/references and the full source payload is not present in the repository. Record missing/private payloads explicitly and recover from their exact authorized source, never fabricate them.
+
+Canonical owner decision: [bulk retention/publication](../docs/family-food/owner-decision-bulk-retain-and-publish-recipe-corpus-2026-12-12.md). First implementation target: one corpus-wide idempotent source-archive import and reconciliation receipt, not per-card PRs or approval gates.
