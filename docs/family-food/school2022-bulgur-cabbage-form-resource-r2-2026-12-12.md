@@ -1,6 +1,6 @@
 # School2022 #380 — bulgur/cabbage bounded form/resource R2 proposals
 
-Status: PROPOSED / PENDING_INDEPENDENT_DATA_REVIEW. No authority installed, no activation, no merge. Owner asked to continue #380; this author is not the independent reviewer of these new bytes. #382 authorizes the mechanism, not self-approval. Old R1 artifacts and REQUEST_CHANGES remain immutable.
+Status: BOTH_R2_AUTHORITY_ACCEPTED_AND_INSTALLED / ORDINARY_EXECUTION_PENDING. No activation, no merge. Owner asked to continue #380; this author is not the independent reviewer of these new bytes. #382 authorizes the mechanism, not self-approval. Old R1 artifacts and REQUEST_CHANGES remain immutable.
 
 ## Actual execution baseline
 
@@ -25,7 +25,7 @@ R2 readback SHA-256:
 - Bulgur: `6506b5a3a4e8a2c66cad2e84dc36698caae66a3f7b472e9ec7c2d322d2fce8fa`.
 - Cabbage: `f9ac3525df3400b21e72ef17ca5d9aa5c3f7a34f12b87138ff3b1a7cced8379c`.
 
-## Exact prospective subset bytes (not installed)
+## Exact prospective subset bytes (historical proposal; combined subset accepted below)
 
 Baseline policy `928033b33541028e00f6b67cbee7ca225fb032c8` / compatibility `9397fc82d9a4640a37011a726909ce5b205e784a` at d717a1d, rehashed after candidate commit. Potato and beet pins unchanged. Git blobs below are review-only objects, not branch file changes. Inspect via GitHub blob API; independent reviewer must accept exact selected bytes and actual review URL must be recorded here before installation. If Ruff changes bytes, re-freeze and review; no bypass.
 
@@ -35,15 +35,19 @@ Baseline policy `928033b33541028e00f6b67cbee7ca225fb032c8` / compatibility `9397
 | cabbage | `094d81aee71b366a70b4ba494aabc3691983a3a1` | `afac77b956a31f3a4471e779e47d907e8758380f9fe00d3ffd0768f8e896403a` | `357f1924d1b6e3b3c6c4f20878440a5a8487c8ca` | `f4cdda03dce1090f55641d1255a6d07a9351b5e415821aeb4c056b35124e6e87` |
 | bulgur+cabbage | `3318bcaec7b4f346abb3f05f96c11497a93b9ced` | `5e7820fc8a2781cde2b734509b83ddc2870ebc2b84737aa6c6946fa8012d8889` | `0ee58d00919cfd2bfee3bb1ee47277c4f8139bb7` | `89ff4b5d76ee4f0564c56dc84f26e7daa2b3e24860c2570f15839f840e0c2f3e` |
 
-No runtime policy changes in the candidate commit. All three prospective subsets are unapproved; do not install them merely because frozen.
+The candidate commit had no runtime policy changes. Only the combined bulgur+cabbage subset was subsequently accepted and installed; single-unit combinations are not approved for installation.
 
 ## Bulgur acceptance
 
-PENDING_INDEPENDENT_DATA_REVIEW — no authority. Review bounded generic dry identity against exact source distinction; if rejected retain R1 HOLD.
+**ACCEPTED — bounded Data authority, 2026-12-12.** [Actual independent repeat review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7640477410) at exact HEAD `88ac0d86981a03d3f6350b07b785aded08d259b8`, base `b5ed6042589117d3dea4d2f55e1aae9b492e2397`. Reviewer ChatGPT requested by owner, not author of R2 proposals, prior engineering and Data review participation disclosed. Reviewer reverified mounted original PDF and qualification ZIP, source card p81, appendix p263 and exact variant/route. Generic dry BULGUR is sufficient for this specific card; durum remains a selective procurement recommendation, not an obligatory subtype. 150 g / 201.5 kcal / 3.9 g fat; 12 available and 42 UNKNOWN. Washing water and retention not inferred. Accepted manifest blob `2540a3523eb8db947824671db49d9e5eee751e37`, SHA-256 `6506b5a3a4e8a2c66cad2e84dc36698caae66a3f7b472e9ec7c2d322d2fce8fa`, target (SCHOOL2022_54_22G_BOILED_BULGUR,1,ru-school2022:recipe:54-22г), NEW_INACTIVE_ROOT only. No raw profile, AP/EP, household yield, consumer or activation authority.
 
 ## Cabbage acceptance
 
-PENDING_INDEPENDENT_DATA_REVIEW — no authority. Review both restricted 20% occurrence binding and published process resource budget; if either insufficient retain HOLD.
+**ACCEPTED — bounded Data authority, 2026-12-12.** [Actual independent repeat review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7640477410) at the same exact HEAD/base and reviewer context above. Source p73 and §1.4 p4, prior identity creation and R3-A/C bindings verified. TOMATO_PUREE_PASTE reuse limited to this exact 12 g occurrence of source puree with 20% dry matter, no equivalence to arbitrary paste. Published 204.8 g water and 6.8 g butter budget accepted only for publisher-declared prepared output; per-operation allocation, blanching medium, household reproducibility and retention remain unknown. No extra edible input invented. 150 g / 113.5 kcal / 4.4 g fat; 12 available and 42 UNKNOWN. Accepted manifest blob `fb15a9093485d4d472219d47107c108cb6191640`, SHA-256 `f9ac3525df3400b21e72ef17ca5d9aa5c3f7a34f12b87138ff3b1a7cced8379c`, target (SCHOOL2022_54_8G_STEWED_CABBAGE,1,ru-school2022:recipe:54-8г), NEW_INACTIVE_ROOT only. No activation or consumer use.
+
+## Combined acceptance and installation checkpoint
+
+[Actual ACCEPTED review](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7640477410) accepts the exact combined policy blob `3318bcaec7b4f346abb3f05f96c11497a93b9ced` / SHA-256 `5e7820fc8a2781cde2b734509b83ddc2870ebc2b84737aa6c6946fa8012d8889` and PR10 compatibility blob `0ee58d00919cfd2bfee3bb1ee47277c4f8139bb7` / SHA-256 `89ff4b5d76ee4f0564c56dc84f26e7daa2b3e24860c2570f15839f840e0c2f3e`. Installation agent independently fetched both exact blobs and both manifest files, recomputed all four SHA-256 digests, verified old policy bytes unchanged outside the two added definitions and three pin collections, and compatibility differs only by the policy dependency blob. All MATCH. All four original accepted manifest bytes preserved. Only potato, beet, bulgur R2 and cabbage R2 current/historical pins. Rice remains HOLD. Reviewed input HEAD 88ac0d8 is now 32/32 workflows SUCCESS, including [Core](https://github.com/Mitronomik/family-food-os/actions/runs/48907201565), [retained replay](https://github.com/Mitronomik/family-food-os/actions/runs/48907201305), [PR10](https://github.com/Mitronomik/family-food-os/actions/runs/48907201589). Prior actual ordinary receipt job 150413090438 FRESH 2 / EXACT_REPLAY 2 / 24 available / activation 0, V2 36, legacy 233; format job 150413090918 SUCCESS. The exact combined blobs are installed together with this genuine acceptance record. New ordinary execution and full CI on installed HEAD are required; expected 4/4/48/168, not yet actual. No merge, household assignment or deployed release.
 
 ## Acceptance tests and follow-up
 

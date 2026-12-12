@@ -107,20 +107,56 @@ BEET_REVIEWED_PIN = ManifestPin(
         ),
     ),
 )
+BULGUR_REVIEWED_PIN = ManifestPin(
+    path=PACKAGE + "revision-2026-12-12-bulgur-authority-proposal-r2.json",
+    revision="2026-12-12-bulgur-authority-proposal-r2",
+    sha256="6506b5a3a4e8a2c66cad2e84dc36698caae66a3f7b472e9ec7c2d322d2fce8fa",
+    independent_review_reference=(
+        "docs/family-food/school2022-bulgur-cabbage-form-resource-r2-2026-12-12.md#bulgur-acceptance"
+    ),
+    targets=(
+        (
+            "SCHOOL2022_54_22G_BOILED_BULGUR",
+            1,
+            "ru-school2022:recipe:54-22г",
+        ),
+    ),
+)
+CABBAGE_REVIEWED_PIN = ManifestPin(
+    path=PACKAGE + "revision-2026-12-12-cabbage-authority-proposal-r2.json",
+    revision="2026-12-12-cabbage-authority-proposal-r2",
+    sha256="f9ac3525df3400b21e72ef17ca5d9aa5c3f7a34f12b87138ff3b1a7cced8379c",
+    independent_review_reference=(
+        "docs/family-food/school2022-bulgur-cabbage-form-resource-r2-2026-12-12.md#cabbage-acceptance"
+    ),
+    targets=(
+        (
+            "SCHOOL2022_54_8G_STEWED_CABBAGE",
+            1,
+            "ru-school2022:recipe:54-8г",
+        ),
+    ),
+)
 APPROVED_MANIFESTS: tuple[ManifestPin, ...] = (
     POTATO_REVIEWED_PIN,
     BEET_REVIEWED_PIN,
+    BULGUR_REVIEWED_PIN,
+    CABBAGE_REVIEWED_PIN,
 )
 ACTIVE_PINS: frozenset[tuple] = frozenset(
     {
         POTATO_REVIEWED_PIN.key,
         BEET_REVIEWED_PIN.key,
+        BULGUR_REVIEWED_PIN.key,
+        CABBAGE_REVIEWED_PIN.key,
     }
 )
 HISTORICAL_PINS: frozenset[tuple] = frozenset(
     {
         POTATO_REVIEWED_PIN.key,
         BEET_REVIEWED_PIN.key,
+        BULGUR_REVIEWED_PIN.key,
+        CABBAGE_REVIEWED_PIN.key,
     }
 )
 
