@@ -1,7 +1,7 @@
 # Owner decision — bulk retention and publication of the retained recipe corpus
 
-**Date:** 2026-12-12  
-**Authority:** explicit owner instruction in FamilyFoodOS Project  
+**Date:** 2026-12-12
+**Authority:** explicit owner instruction in FamilyFoodOS Project
 **Applies to:** PR #380 / Issue #320 and the retained recipe source corpus
 
 ## FACT
