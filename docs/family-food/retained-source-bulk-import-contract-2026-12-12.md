@@ -1,10 +1,10 @@
 # Implementation Contract Gate — retained source-catalogue bulk import
 
-**Status:** docs-only pre-implementation gate; independent review and merge required before runtime/data-generator implementation.  
-**Date:** 2026-12-12  
-**Owner decision:** [bulk retention and publication](owner-decision-bulk-retain-and-publish-recipe-corpus-2026-12-12.md)  
-**Issue / parent delivery:** #320 / #380  
-**Accepted implementation-design base:** `cfa25001615de036490393e04b7f1f578161d3bc`  
+**Status:** docs-only pre-implementation gate; independent review and merge required before runtime/data-generator implementation.
+**Date:** 2026-12-12
+**Owner decision:** [bulk retention and publication](owner-decision-bulk-retain-and-publish-recipe-corpus-2026-12-12.md)
+**Issue / parent delivery:** #320 / #380
+**Accepted implementation-design base:** `cfa25001615de036490393e04b7f1f578161d3bc`
 **Frozen accounting baseline:** `0c604ef8d86d3d5921ed8869797926467d0f8ca3`
 
 ## FACT
