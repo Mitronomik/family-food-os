@@ -21,7 +21,21 @@ Source limitations: prior pinned-edition exact archive/visual/numeric receipts i
 - [bulgur R2](../../data/curation/school2022-corpus-prepared-v2/revision-2026-12-12-bulgur-authority-proposal-r2.json) — Git blob `2540a3523eb8db947824671db49d9e5eee751e37`.
 - [cabbage R2](../../data/curation/school2022-corpus-prepared-v2/revision-2026-12-12-cabbage-authority-proposal-r2.json) — Git blob `fb15a9093485d4d472219d47107c108cb6191640`.
 
-Prepare SHA-256 and exact prospective subset policy/PR10 compatibility bytes against the installed d717a1d corrected baseline; independent review must accept the exact selected bytes before installation. No runtime policy changes in this candidate commit.
+R2 readback SHA-256:
+- Bulgur: `6506b5a3a4e8a2c66cad2e84dc36698caae66a3f7b472e9ec7c2d322d2fce8fa`.
+- Cabbage: `f9ac3525df3400b21e72ef17ca5d9aa5c3f7a34f12b87138ff3b1a7cced8379c`.
+
+## Exact prospective subset bytes (not installed)
+
+Baseline policy `928033b33541028e00f6b67cbee7ca225fb032c8` / compatibility `9397fc82d9a4640a37011a726909ce5b205e784a` at d717a1d, rehashed after candidate commit. Potato and beet pins unchanged. Git blobs below are review-only objects, not branch file changes. Inspect via GitHub blob API; independent reviewer must accept exact selected bytes and actual review URL must be recorded here before installation. If Ruff changes bytes, re-freeze and review; no bypass.
+
+| Subset added to potato+beet | Policy blob | Policy SHA-256 | Compatibility blob | Compatibility SHA-256 |
+| --- | --- | --- | --- | --- |
+| bulgur | `f8e639e634e937102079bce86dc91a85ba80f005` | `ae8c96ae20623178fed271b3494f6af3c953839013835312527fc46f240da435` | `f0384de092d28f0770562b02a97ca35aa9bbc113` | `3604e3edac599d8b33e248b2cf82ef4bc5763a6727d6f3a609e0a04646814e23` |
+| cabbage | `094d81aee71b366a70b4ba494aabc3691983a3a1` | `afac77b956a31f3a4471e779e47d907e8758380f9fe00d3ffd0768f8e896403a` | `357f1924d1b6e3b3c6c4f20878440a5a8487c8ca` | `f4cdda03dce1090f55641d1255a6d07a9351b5e415821aeb4c056b35124e6e87` |
+| bulgur+cabbage | `3318bcaec7b4f346abb3f05f96c11497a93b9ced` | `5e7820fc8a2781cde2b734509b83ddc2870ebc2b84737aa6c6946fa8012d8889` | `0ee58d00919cfd2bfee3bb1ee47277c4f8139bb7` | `89ff4b5d76ee4f0564c56dc84f26e7daa2b3e24860c2570f15839f840e0c2f3e` |
+
+No runtime policy changes in the candidate commit. All three prospective subsets are unapproved; do not install them merely because frozen.
 
 ## Bulgur acceptance
 
