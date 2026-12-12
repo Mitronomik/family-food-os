@@ -1,6 +1,6 @@
 # School2022 #380 — bulgur/cabbage bounded form/resource R2 proposals
 
-Status: BOTH_R2_AUTHORITY_ACCEPTED_AND_INSTALLED / ORDINARY_EXECUTION_PENDING. No activation, no merge. Owner asked to continue #380; this author is not the independent reviewer of these new bytes. #382 authorizes the mechanism, not self-approval. Old R1 artifacts and REQUEST_CHANGES remain immutable.
+Status: BOTH_R2_AUTHORITY_ACCEPTED_AND_ORDINARY_DISPOSABLE-DC4_EXECUTION_PASS. No activation, no merge or deployed release. Owner asked to continue #380; this author is not the independent reviewer of these new bytes. #382 authorizes the mechanism, not self-approval. Old R1 artifacts and REQUEST_CHANGES remain immutable.
 
 ## Actual execution baseline
 
@@ -36,6 +36,16 @@ Baseline policy `928033b33541028e00f6b67cbee7ca225fb032c8` / compatibility `9397
 | bulgur+cabbage | `3318bcaec7b4f346abb3f05f96c11497a93b9ced` | `5e7820fc8a2781cde2b734509b83ddc2870ebc2b84737aa6c6946fa8012d8889` | `0ee58d00919cfd2bfee3bb1ee47277c4f8139bb7` | `89ff4b5d76ee4f0564c56dc84f26e7daa2b3e24860c2570f15839f840e0c2f3e` |
 
 The candidate commit had no runtime policy changes. Only the combined bulgur+cabbage subset was subsequently accepted and installed; single-unit combinations are not approved for installation.
+
+## Actual ordinary publication receipt — installed HEAD 2026-12-12
+
+**PASS** on exact installed HEAD `71132082ea3dfe007d2af0a4f771f1722ea5336f`, run [Retained catalogue replay #48921002928](https://github.com/Mitronomik/family-food-os/actions/runs/48921002928), job `accepted-catalogue-replay` #150459918913. GitHub Actions runner executed the existing ordinary production-policy writer against **disposable nonpersonal DC4**, with `AI_ENABLED=false`; no TEST_ONLY positive path. Actual writer receipt: `FRESH=4`, `EXACT_REPLAY=4`, `available_fields=48`, `activated=0`. These are test-database writes, not a deployed/live production database, household assignments or user-visible release.
+
+The same job ran School2022 V2 authority/publication/legacy/consumer/mineral/portion/PR4-DATA2 tests: **36 passed**; legacy subset **233 passed**. Full workflow run set on this exact HEAD: **32/32 SUCCESS**; [Core regression](https://github.com/Mitronomik/family-food-os/actions/runs/48921002917) all 11 jobs SUCCESS; [PR10-FF pre-generation input materialization](https://github.com/Mitronomik/family-food-os/actions/runs/48921002969) SUCCESS; [Docs verification](https://github.com/Mitronomik/family-food-os/actions/runs/48921002905) SUCCESS. Exact positive-path output is present in job log. A separate read-only candidate identity check in the same job reports `writes=0`; it is not the publication receipt.
+
+Observed publication delta relative to the previously accepted potato+beet receipt: +2 inactive Recipe roots, +2 RecipeVersions, +2 prepared nutrition profiles, +24 available nutrient values; cumulative four roots, 48 available fields, 168 UNKNOWN, 4 stable replay IDs. Activation remains zero. The test job asserts FRESH/EXACT_REPLAY counts and stable version IDs; do not infer measured cooking yields, per-operation cabbage resource allocation or household suitability from publication.
+
+This closes the exact accepted bulgur/cabbage R2 installation-to-ordinary-writer execution blocker. It does **not** close the separate full #320 retained-corpus qualification, remaining family-specific scientific/rights/form/process holds, independent final engineering/QA review of the entire PR, merge, deployed production database, household assignment, or consumer activation. Rice and all other unaccepted candidates remain HOLD. No deployment or merge was performed.
 
 ## Bulgur acceptance
 
