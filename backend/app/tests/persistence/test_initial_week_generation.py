@@ -450,6 +450,58 @@ def test_partial_lunch_coverage_identifies_first_gap_without_partial_write(
         assert _generate(engine, source, seed) == saved
 
 
+@pytest.mark.parametrize(
+    ("second_role", "occurrence", "status", "reason", "message"),
+    [
+        (
+            MealRole.LUNCH,
+            2,
+            LunchSelectionStatus.MISSING_EVIDENCE,
+            "NO_QUALIFIED_STRUCTURE",
+            "Источник не предоставил ни одного подтверждённого варианта.",
+        ),
+        (
+            MealRole.SNACK,
+            1,
+            LunchSelectionStatus.UNSUPPORTED_ROLE,
+            "LUNCH_ONLY",
+            "Этот вид приёма пищи пока не поддерживается.",
+        ),
+    ],
+)
+def test_second_slot_reports_daily_position_not_role_occurrence(
+    seed, tmp_path, monkeypatch, second_role, occurrence, status, reason, message
+):
+    path = tmp_path / "second-slot.sqlite"
+    source = TechnicalWeekSource(seed.archive)
+    original = TechnicalEpoch.options_for_slot
+    visited = []
+
+    def observe(epoch, slot):
+        visited.append((slot.day, slot.position, slot.role, slot.occurrence))
+        return original(epoch, slot)
+
+    with _fresh_db(path, seed) as engine:
+        _, plans, _, _, _ = _services(engine)
+        for member in seed.members:
+            _accept_custom_pattern(
+                plans, seed.household, member, (MealRole.LUNCH, second_role)
+            )
+        monkeypatch.setattr(TechnicalEpoch, "options_for_slot", observe)
+        with pytest.raises(InitialSlotUnavailable) as failure:
+            _generate(engine, source, seed)
+        assert visited == [
+            (WEEK, 1, MealRole.LUNCH, 1),
+            (WEEK, 2, second_role, occurrence),
+        ]
+        error = failure.value
+        assert (error.day, error.position) == (WEEK, 2)
+        assert error.status is status
+        assert error.reasons == (reason,)
+        assert str(error) == f"{WEEK:%d.%m.%Y}, приём пищи №2. {message}"
+        _assert_empty_plan_and_shopping(path)
+
+
 def test_archived_portion_must_cover_even_the_last_standalone_recipient(
     seed, tmp_path, monkeypatch
 ):
