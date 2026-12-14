@@ -219,7 +219,7 @@ SCHOOL2022_V2_READERS = {
     **SCHOOL2022_LEGACY_READERS,
     "backend/app/services/recipe_nutrition_v2.py": (
         "239f487b6d0af47a0b5ee79ea7e7c969069be267",
-        "32e969b82f66fe5c0c3e11b3f55477085bca45bc",
+        "c366ef26becb98220ad9894996f5fb5cf5187c65",
     ),
     "backend/app/persistence/sqlalchemy_core/recipe_nutrition_v2.py": (
         "f851a6c4dac9882e6fced28b8f69df73dba2573c",

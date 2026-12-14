@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from decimal import Decimal
 from threading import Barrier
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from app.persistence.sqlalchemy_core.food_recipe_uow import (
@@ -16,6 +18,8 @@ from app.persistence.sqlalchemy_core.food_recipe_uow import (
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyPreparedRecipeNutritionRepository,
     SqlAlchemyRecipeNutritionV2ReadScope,
+    _StagedRecipes,
+    _StagedRecipeVersions,
 )
 from app.seed import school2022_corpus_prepared as publisher
 from app.services import school2022_corpus_prepared as policy
@@ -31,6 +35,7 @@ from app.services.prepared_recipe_activation import (
 from app.services.recipe_nutrition_v2 import (
     RecipeNutritionV2ConflictError,
     RecipeNutritionV2UnavailableError,
+    ReviewedRecipeIngredientBindingSpec,
 )
 from app.tests import test_school2022_prepared_publication as v1_batch
 from app.tests.test_mr_prepared_minerals import _rows
@@ -626,8 +631,11 @@ def test_manifest_semantic_rejections(admitted, damage):
 def test_separately_committed_root_is_not_repaired(database, engine, admitted):
     _pin, row = publisher._entry(RICE, 1)
     catalogue = publisher.create_food_recipe_catalogue_service(engine)
-    catalogue.create_trusted(policy.seed_for(row))
+    detail = catalogue.create_trusted(policy.seed_for(row))
     before = _rows(database)
+    _assert_no_fallback(
+        publisher.create_recipe_nutrition_v2_service(engine), detail.version.id
+    )
     with pytest.raises(RecipeNutritionV2ConflictError, match="Неполная"):
         publisher.publish_one(engine, RICE, 1)
     with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
@@ -638,23 +646,164 @@ def test_separately_committed_root_is_not_repaired(database, engine, admitted):
     assert publisher.publish_one(engine, POTATO, 1).status == "FRESH"
 
 
-@pytest.mark.parametrize("stage", ["authority", "values", "commit"])
+def _assert_no_fallback(service, version_id):
+    legacy = Mock(side_effect=AssertionError("Unexpected legacy fallback"))
+    service._legacy_recipe_nutrition = legacy
+    for reader in (
+        service.prepared_canonical_nutrition,
+        service.prepared_historical_canonical_nutrition,
+        service.neutral_consumption_projection,
+    ):
+        with pytest.raises(RecipeNutritionV2UnavailableError):
+            reader(version_id)
+    for reader in (service.calculate, service.consumption_projection):
+        with pytest.raises(RecipeNutritionV2UnavailableError, match="School2022 V2"):
+            reader(version_id)
+    legacy.assert_not_called()
+
+
+@pytest.mark.parametrize("identity", ["marker", "code", "source"])
+def test_incomplete_root_blocks_legacy_composition_and_bindings(
+    database, engine, admitted, identity
+):
+    _, row = publisher._entry(RICE, 1)
+    seed = policy.seed_for(row)
+    if identity != "code":
+        seed = replace(
+            seed, canonical_code="TEST_OTHER", canonical_name="Тестовая карта"
+        )
+    seed = replace(
+        seed,
+        version=replace(
+            seed.version,
+            source_recipe_id=seed.version.source_recipe_id
+            if identity == "source"
+            else "test:other",
+            change_note=seed.version.change_note if identity == "marker" else "Тест",
+        ),
+    )
+    catalogue = publisher.create_food_recipe_catalogue_service(engine)
+    detail = catalogue.create_trusted(seed)
+    service = publisher.create_recipe_nutrition_v2_service(engine)
+    before = _rows(database)
+    _assert_no_fallback(service, detail.version.id)
+    ingredient = seed.version.ingredients[0]
+    binding = ReviewedRecipeIngredientBindingSpec(
+        trusted_recipe_seed=seed,
+        recipe_code=seed.canonical_code,
+        source_name=seed.version.source_name,
+        source_recipe_id=seed.version.source_recipe_id,
+        source_version=seed.version.source_version,
+        recipe_version_number=1,
+        ingredient_position=1,
+        food_ingredient_code=ingredient.food_ingredient_code,
+        quantity=ingredient.quantity,
+        unit=ingredient.unit,
+        composition_version=1,
+        composition_kind="ATOMIC",
+        composition_input_state="INPUT",
+        expected_available_amounts=(),
+        expected_unknown_codes=tuple(policy.NUTRIENT_CODES),
+    )
+    with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
+        service.publish_binding(binding)
+    assert _rows(database) == before
+
+
+def test_unmarked_successor_cannot_downgrade_to_generic_energy(
+    database, engine, admitted, monkeypatch
+):
+    receipt = publisher.publish_one(engine, RICE, 1)
+    _, row = publisher._entry(RICE, 1)
+    seed = policy.seed_for(row)
+    seed = replace(seed, version=replace(seed.version, change_note="Тест"))
+    catalogue = publisher.create_food_recipe_catalogue_service(engine)
+    successor = catalogue.append_trusted_version(
+        catalogue.get_by_code(RICE).id, seed.version
+    )
+    assert successor.version.created_from_version_id == receipt.version_id
+    assert successor.version.version_number == 2
+    energy_only = replace(
+        policy.spec_for(row),
+        trusted_recipe_seed=seed,
+        recipe_version_number=2,
+        review_reference="TEST_ONLY_ENERGY_AUTHORITY",
+        expected_available_amounts=(("ENERGY_KCAL", Decimal("203.5")),),
+        expected_unknown_codes=tuple(
+            k for k in policy.NUTRIENT_CODES if k != "ENERGY_KCAL"
+        ),
+    )
+    service = publisher.create_recipe_nutrition_v2_service(engine)
+    before = _rows(database)
+    with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
+        service.publish_prepared(energy_only)
+    _assert_no_fallback(service, successor.version.id)
+    assert _rows(database) == before
+
+    # Simulate an existing, internally sealed receipt from before this guard.
+    with monkeypatch.context() as patch:
+        patch.setattr(policy, "APPROVED_MANIFESTS", ())
+        service.publish_prepared(energy_only)
+    before = _rows(database)
+    cold = publisher.create_recipe_nutrition_v2_service(engine)
+    _assert_no_fallback(cold, successor.version.id)
+    with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
+        cold.publish_prepared(energy_only)
+    assert cold.prepared_historical_canonical_nutrition(
+        receipt.version_id
+    ).per_serving_amount("FAT_TOTAL") == Decimal("4.8")
+    assert _rows(database) == before
+
+
+def test_duplicate_source_and_orphan_identity_rejected(database, engine, admitted):
+    catalogue = publisher.create_food_recipe_catalogue_service(engine)
+    _, rice = publisher._entry(RICE, 1)
+    catalogue.create_trusted(
+        replace(
+            policy.seed_for(rice),
+            canonical_code="TEST_DUPLICATE",
+            canonical_name="Дубликат",
+        )
+    )
+    _, potato = publisher._entry(POTATO, 1)
+    with publisher.SqlAlchemyRecipeNutritionV2UnitOfWork(engine) as uow:
+        reserve_recipe_catalogue_write(uow)
+        uow.recipes.add(
+            catalogue._new_recipe(policy.seed_for(potato), catalogue._clock())
+        )
+        uow.commit()
+    before = _rows(database)
+    with pytest.raises(RecipeNutritionV2ConflictError, match="School2022 V2"):
+        publisher.publish_one(engine, RICE, 1)
+    with pytest.raises(RecipeNutritionV2ConflictError, match="Осиротевшая"):
+        publisher.publish_one(engine, POTATO, 1)
+    assert _rows(database) == before
+
+
+@pytest.mark.parametrize(
+    ("target", "method"),
+    [
+        (_StagedRecipes, "add"),
+        (_StagedRecipeVersions, "add_detail"),
+        (SqlAlchemyPreparedRecipeNutritionRepository, "add_authority"),
+        (SqlAlchemyPreparedRecipeNutritionRepository, "add_values"),
+        (publisher.SqlAlchemyRecipeNutritionV2UnitOfWork, "commit"),
+    ],
+)
 def test_rollback_new_root_and_independent_neighbor(
-    database, engine, admitted, monkeypatch, stage
+    database, engine, admitted, monkeypatch, target, method
 ):
     before = _rows(database)
-    target, method = (
-        (publisher.SqlAlchemyRecipeNutritionV2UnitOfWork, "commit")
-        if stage == "commit"
-        else (SqlAlchemyPreparedRecipeNutritionRepository, f"add_{stage}")
-    )
+    original = getattr(target, method)
     with monkeypatch.context() as patch:
 
         def fail(*args):
-            raise RuntimeError(f"injected {stage}")
+            if method in ("add", "add_detail"):
+                original(*args)
+            raise RuntimeError(f"injected {method}")
 
         patch.setattr(target, method, fail)
-        with pytest.raises(RuntimeError, match=f"injected {stage}"):
+        with pytest.raises(RuntimeError, match=f"injected {method}"):
             publisher.publish_one(engine, RICE, 1)
     assert _rows(database) == before
     assert publisher.publish_one(engine, POTATO, 1).status == "FRESH"
@@ -782,6 +931,48 @@ def test_no_activation_for_current_candidates(engine, admitted):
     assert not catalogue.get_by_code(RICE).is_active
 
 
+def test_separate_activation_conflict_and_rollback_preserve_root(
+    database, engine, monkeypatch, tmp_path
+):
+    obj = json.loads((policy.ROOT / CANDIDATE).read_bytes())
+    row = next(r for r in obj["records"] if r["canonical_code"] == RICE)
+    row.update(
+        activation_status="REVIEWED_PASS", activation_review_reference="TEST_ONLY"
+    )
+    install_test_pin(monkeypatch, tmp_path, obj)
+    receipt = publisher.publish_one(engine, RICE, 1)
+    catalogue = publisher.create_food_recipe_catalogue_service(engine)
+    recipe = catalogue.get_by_code(RICE)
+    before = _rows(database)
+    admission = SimpleNamespace(
+        recipe_id=recipe.id,
+        recipe_version_id=None,
+        is_active=False,
+        eligible=False,
+        blockers=(publisher.PlannerAdmissionBlocker.INACTIVE,),
+        exact_energy_ready=True,
+    )
+    planner = SimpleNamespace(compose_candidate_admission=lambda: [admission])
+    with pytest.raises(RecipeNutritionV2ConflictError, match="Planner"):
+        publisher.activate_one(engine, planner, RICE, 1)
+    assert _rows(database) == before
+    admission.recipe_version_id = receipt.version_id
+
+    def fail_commit(uow):
+        assert uow.recipes.get_by_code(RICE).is_active
+        raise RuntimeError("activation commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            publisher.SqlAlchemyRecipeNutritionV2UnitOfWork, "commit", fail_commit
+        )
+        with pytest.raises(RuntimeError, match="activation commit"):
+            publisher.activate_one(engine, planner, RICE, 1)
+    assert _rows(database) == before
+    assert not catalogue.get_by_code(RICE).is_active
+    assert publisher.publish_one(engine, RICE, 1).version_id == receipt.version_id
+
+
 def test_active_successor_exact_parent_and_deactivated_replay(
     engine, monkeypatch, tmp_path, empty_policy
 ):
@@ -848,8 +1039,6 @@ def test_active_successor_exact_parent_and_deactivated_replay(
 
 def test_legacy_dispatch_does_not_open_later_packages(engine, admitted, monkeypatch):
     # The independent target index must not route unrelated old roots.
-    from types import SimpleNamespace
-
     def unexpected_read(*args):
         pytest.fail("Legacy dispatch opened a later source package")
 

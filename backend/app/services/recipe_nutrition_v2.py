@@ -14,6 +14,7 @@ from app.domain.food_composition import (
     MassState,
     calculation_context,
 )
+from app.domain.food_recipes import RecipeVersionDetail
 from app.domain.nutrient_vector_backfill_v1 import value_set_digest
 from app.domain.nutrition import (
     NutritionStatus,
@@ -40,6 +41,7 @@ from app.domain.recipe_nutrition_v2 import (
     RecipeNutritionV2Status,
 )
 from app.domain.units import UnitCode
+from app.services import school2022_corpus_prepared as corpus_policy
 from app.services.food_composition import ApplicabilityAwareCompositionCalculator
 from app.services.food_recipes import (
     TrustedRecipeSeed,
@@ -157,6 +159,21 @@ class PreparedPublicationResult:
     disposition: PreparedPublicationDisposition
     authority: PreparedRecipeNutritionAuthority
     values: tuple[PreparedRecipeNutrientValue, ...]
+
+
+def _requires_corpus_authority(detail: RecipeVersionDetail) -> bool:
+    # A missing receipt or edited note must not reopen an earlier nutrition path.
+    # Match the independent index without loading manifests for legacy versions.
+    version = detail.version
+    return version.change_note.startswith(corpus_policy.RULE) or any(
+        version.version_number >= number
+        and (
+            detail.recipe.canonical_code == code
+            or version.source_recipe_id == source_id
+        )
+        for pin in corpus_policy.APPROVED_MANIFESTS
+        for code, number, source_id in pin.targets
+    )
 
 
 def _round(value: Decimal | None) -> Decimal | None:
@@ -511,7 +528,9 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2ConflictError(
                 "Данные не соответствуют действующему решению по составу готовой порции МР."
             )
-        corpus_decision = is_corpus_decision(detail, spec, amounts)
+        corpus_decision = _requires_corpus_authority(detail) or is_corpus_decision(
+            detail, spec, amounts
+        )
         if corpus_decision and not matches_corpus_decision(
             uow, detail, spec, amounts, historical=existing is not None
         ):
@@ -650,6 +669,10 @@ class RecipeNutritionV2Service:
                     self._calculate_prepared(scope, detail, prepared)
                 )
             if bound_count == 0:
+                if _requires_corpus_authority(detail):
+                    raise RecipeNutritionV2UnavailableError(
+                        "Отсутствует утверждённый профиль готового блюда School2022 V2."
+                    )
                 legacy_path = True
             elif bound_count != len(required_rows):
                 raise RecipeNutritionV2UnavailableError(
@@ -755,7 +778,9 @@ class RecipeNutritionV2Service:
             raise RecipeNutritionV2UnavailableError(
                 "Отсутствует применимое решение по составу готовой порции МР."
             )
-        corpus_decision = is_corpus_decision(detail, prepared, by_code)
+        corpus_decision = _requires_corpus_authority(detail) or is_corpus_decision(
+            detail, prepared, by_code
+        )
         if corpus_decision and not matches_corpus_decision(
             scope, detail, prepared, by_code, historical=historical
         ):
@@ -816,6 +841,10 @@ class RecipeNutritionV2Service:
         )
 
     def _calculate_detail(self, scope, detail) -> CanonicalRecipeVersionNutrition:
+        if _requires_corpus_authority(detail):
+            raise RecipeNutritionV2UnavailableError(
+                "Для School2022 V2 требуется утверждённый профиль готового блюда."
+            )
         if not detail.ingredients:
             raise RecipeNutritionV2UnavailableError(
                 "RecipeVersion не содержит обязательные ингредиенты."
@@ -1150,6 +1179,10 @@ class RecipeNutritionV2Service:
                 "Exact RecipeVersion provenance/version отсутствует или неоднозначен."
             )
         detail = matches[0]
+        if _requires_corpus_authority(detail):
+            raise RecipeNutritionV2ConflictError(
+                "Для School2022 V2 требуется утверждённый профиль готового блюда."
+            )
         if not trusted_recipe_seed_matches(scope, detail, seed):
             raise RecipeNutritionV2ConflictError(
                 "RecipeVersion structure/provenance отличается от trusted Step 9 seed."
