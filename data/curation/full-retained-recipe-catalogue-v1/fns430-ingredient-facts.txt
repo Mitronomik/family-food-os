@@ -1,0 +1,371 @@
+# page|amount unit|ingredient key|qualifier|flags; flags A=alternative O=optional Q=quantity unknown N=nested D=drained B=nominal approximate pack L=liquid retained/unspecified X=composite R=process-only issue
+12|1/2 cup|onion|chopped|
+12|1.5 tsp|vegetable oil||
+12|1 can|cream style corn|low sodium; about 15 oz; drain liquid then reuse, add water to 1 cup if needed|BX
+12|3/4 cup|cornmeal|yellow or white|A
+12|1/2 cup|milk|1% low fat|
+12|4 tbsp|egg mix||X
+12|1/4 cup|all purpose flour||
+12|1/2 tsp|baking powder||X
+12|? unspecified|cooking spray|nonstick|QX
+14|1 cup|pinto beans|dry|
+14|6 cup|water|3 cups soak discarded; 3 cups cook, drained|
+14|8 piece|corn tortilla|small|X
+14|1 can|green peas|low sodium; about 15 oz; drained|BD
+14|1/2 cup|ham|cooked diced; about 4 oz|X
+14|4 piece|egg white||
+14|2 tsp|vegetable oil||
+14|1 cup|fresh tomato salsa|recipe p52|N
+16|1 can|potatoes|low sodium sliced canned; about 15 oz; drained|BD
+16|1 tbsp|vegetable oil||
+16|1 piece|egg|whole|
+16|3 piece|egg white||
+16|3 tbsp|milk|1% low fat|
+16|1/4 tsp|salt||
+16|1/2 cup|ham|diced|X
+16|1/2 can|tomatoes|low sodium canned; about 8 oz; drained|BD
+16|1 tbsp|green onion|chopped or wild onion|A
+18|1 can|pumpkin|low sodium canned; about 15 oz|B
+18|3 cup|vanilla yogurt|fat free or low fat|AX
+18|1/4 tsp|cinnamon|ground|
+18|1/4 tsp|nutmeg|ground|
+18|1/4 cup|raisins|granola|
+18|1/2 cup|oats|quick cooking; granola|
+18|1/2 cup|rice crisps|granola|X
+18|1 tbsp|vegetable oil|granola|
+18|1/4 cup|sugar|brown or white; granola|A
+20|2.5 cup|milk|1% low fat|
+20|2.25 cup|rice|cooked long grain white|
+20|1/4 cup|raisins||
+20|1/4 tsp|salt||
+20|1/4 cup|sugar|brown or white|A
+20|1 tsp|vanilla extract||X
+20|1/4 tsp|cinnamon||
+22|6 cup|water|boiling water; some dough water unspecified|R
+22|4-6 handful|corn shucks|wrapper removed, not edible ingredient|QR
+22|2 cup|cornmeal||
+22|1 tsp|baking soda||
+22|1 tsp|salt||
+24|? unspecified|cooking spray|nonstick|QX
+24|4 tbsp|applesauce||X
+24|1/4 cup|sugar||
+24|2 tbsp|egg mix||X
+24|2 piece|banana|ripe mashed|
+24|2 tbsp|water||
+24|1/4 cup|all purpose flour||
+24|1/4 cup|whole wheat flour||
+24|1/4 cup|oats|quick cooking|
+24|1/2 tsp|baking powder||X
+24|1/2 tsp|baking soda||
+24|1/4 tsp|salt||
+24|1/4 cup|blueberries|or strawberries; fresh or frozen|A
+26|1/4 cup|water|warm|
+26|1.5 tsp|sugar||
+26|1.5 package|yeast|active dry; half package per loaf|Q
+26|2 tbsp|all purpose flour||
+26|2.25 cup|water|warm|
+26|5 cup|all purpose flour||
+26|1 cup|whole wheat flour|additional up to 1 cup in process|Q
+26|1 cup|oats|quick cooking|
+26|1 tsp|salt||
+26|2/3 cup|sugar|brown or white|A
+26|2/3 cup|vegetable oil||
+26|? unspecified|cooking spray|nonstick|QX
+28|1/2 cup|cornmeal||
+28|1/2 cup|all purpose flour||
+28|1 tsp|baking powder||X
+28|1/4 tsp|salt||
+28|2 piece|banana|ripe mashed|
+28|1/2 cup|water||
+28|1 tbsp|egg mix||X
+28|1/4 cup|raisins||
+28|1/4 cup|walnuts|chopped|
+28|? unspecified|cooking spray|nonstick|QX
+30|2 cup|whole wheat flour||
+30|1 tsp|baking powder||X
+30|1 tsp|baking soda||
+30|1/2 tsp|salt||
+30|1 tsp|cinnamon||
+30|6 tbsp|vegetable oil||
+30|1/2 cup|maple syrup|or 2/3 cup brown or white sugar|A
+30|1 cup|water||
+30|1/2 cup|raisins||
+30|? unspecified|cooking spray|nonstick|QX
+30|1/2 cup|oats|quick cooking; topping; about 1 tsp per muffin in process|
+32|1 lb|ground beef|fat drained after browning|
+32|1.5 can|corn|low sodium whole kernel; about 23 oz|B
+32|1 can|carrots|low sodium canned; about 15 oz|B
+32|1 can|potatoes|low sodium sliced canned; about 15 oz|B
+32|1 can|tomatoes|low sodium diced canned; about 15 oz|B
+32|1 piece|onion|small diced|
+32|1/2 cup|macaroni|dry|
+32|1 tsp|garlic powder||
+32|1 tsp|onion powder||
+34|1 lb|chicken breast|thawed; skin and bone removed; mass basis must resolve|
+34|6 cup|water|process says enough to cover; broth used in noodles|Q
+34|1/2 tsp|salt||
+34|1/4 tsp|black pepper||
+34|4 tbsp|egg mix|noodles|X
+34|2 cup|all purpose flour|noodles; extra as needed in process|Q
+36|1/2 lb|ground beef|fat drained after browning|
+36|2 cup|water||
+36|1 can|corn|low sodium whole kernel; about 15 oz|B
+36|2 can|cream style corn|low sodium; about 30 oz|BX
+36|1 cup|onion|diced|
+36|1 tbsp|garlic|finely chopped|
+36|1 tbsp|chili powder||X
+36|1/2 tsp|salt||
+36|1/2 tsp|black pepper||
+38|2 cup|great northern beans|dry|
+38|3 cup|water|soak, discarded|
+38|1/2 cup|onion|chopped|
+38|1/2 lb|chicken|thawed cut up skin removed|
+38|1/4 lb|ham|chopped|X
+38|2 tbsp|vegetable oil||
+38|8 cup|water|cooking|
+38|1 cup|tomatoes|diced or half can low sodium diced about 8 oz|AB
+38|1 tbsp|white vinegar|distilled|
+40|1/4 lb|beef round roast|thawed chopped; drain fat|
+40|1 tbsp|vegetable oil||
+40|3 cup|water||
+40|2 cup|winter squash|chopped or 2 cups cabbage finely chopped|A
+40|1/2 cup|onion|chopped|
+40|1 stalk|celery|finely chopped|
+40|1 tsp|garlic|finely chopped|
+40|1/2 tsp|oregano|dried|
+40|1 tbsp|parsley|chopped|O
+40|1/4 cup|macaroni|dry|
+40|1 piece|tomatoes|large chopped or 1 can low sodium diced about 15 oz|AB
+40|1/2 cup|green pepper|finely chopped|
+40|1/2 tsp|salt||
+40|1/2 tsp|black pepper||
+42|1 cup|onion|chopped|
+42|1 tbsp|garlic|finely chopped|
+42|1 tbsp|vegetable oil||
+42|1/4 lb|chicken|thawed cut up skin removed|
+42|4 cup|water||
+42|6 piece|potatoes|small red chopped or 1 can low sodium sliced about 15 oz|AB
+42|1/4 cup|rice|white uncooked or brown|A
+42|1/2 tsp|chili powder|or paprika|AX
+42|1 cup|green peas|or half can low sodium about 8 oz|AB
+42|1/2 tsp|chili pepper|cayenne or jalapeno diced|AO
+42|1/2 cup|parsley|fresh or cilantro chopped|AO
+44|3 cup|water||
+44|1/4 lb|beef round roast|thawed thinly sliced|
+44|2 can|pumpkin|low sodium canned; about 30 oz|B
+44|2 tbsp|maple syrup|or 2 tbsp brown sugar|A
+44|1/4 tsp|black pepper||
+44|1/2 tsp|cinnamon|ground|O
+44|1/4 cup|onion|diced|
+46|1 can|chicken|canned; about 12 oz|BX
+46|3 cup|water||
+46|3 ear|corn|or 1 can low sodium whole kernel|AB
+46|1 can|green peas|low sodium; about 15 oz|B
+46|1 lb|carrots|fresh peeled diced or 1 can low sodium about 15 oz|AB
+46|2 lb|potatoes|peeled diced or 2 cans low sodium sliced about 30 oz|AB
+48|1 piece|onion|chopped|
+48|3 piece|carrots|large chopped|
+48|3 stalk|celery|chopped|
+48|1/2 tbsp|garlic|finely chopped|
+48|2 tbsp|vegetable oil||
+48|2 can|hominy|low sodium; about 30 oz|B
+48|1 can|chicken|canned; about 12 oz|BX
+48|4 cup|water||
+48|1 tsp|chili pepper|cayenne or jalapeno seeded finely chopped|AO
+48|1/2 tsp|chili powder||OX
+48|1/2 tsp|oregano||O
+48|1/2 tsp|salt||
+48|1/4 tsp|black pepper||
+50|2 tbsp|egg mix||X
+50|1/4 cup|water||
+50|1/4 lb|ground beef||
+50|1/2 piece|onion|finely chopped|
+50|1/2 piece|green pepper|chopped|
+50|2 tbsp|vegetable oil||
+50|1/2 can|green peas|low sodium; about 8 oz; drained|BD
+50|1/2 can|kidney beans|low sodium; about 8 oz; drained|BD
+50|4 cup|rice|cooked cold|
+50|1/4 tsp|black pepper||
+52|1 cup|tomatoes|finely chopped or half can low sodium diced about 8 oz|AB
+52|1/2 cup|apple|peeled finely chopped|
+52|1/4 cup|onion|finely chopped|
+52|2 tbsp|lime juice|or lemon juice|A
+52|1 tsp|garlic|finely chopped|
+52|1/2 tsp|vegetable oil||
+52|1/4 tsp|salt||
+52|1 tsp|parsley|fresh or cilantro finely chopped|AO
+52|1 tbsp|chili pepper|cayenne or jalapeno chopped|AO
+54|1/2 cup|macaroni|cooked|
+54|1/4 cup|onion|finely chopped|
+54|1/2 cup|cucumber|finely chopped|
+54|1/4 cup|green pepper|diced|
+54|1 tbsp|vinegar||
+54|1/2 tbsp|vegetable oil||
+54|1/4 tsp|salt||
+54|1/4 tsp|black pepper||
+54|1 tsp|parsley|chopped|O
+56|1/2 cup|onion|chopped|
+56|2 tsp|vegetable oil||
+56|1/2 cup|rice|uncooked|
+56|1 can|green beans|low sodium; about 15 oz; drained|BD
+56|1 can|tomatoes|low sodium diced canned; about 15 oz|B
+56|1 cup|water||
+58|4.5 cup|water||
+58|4.5 tsp|buttery spread|light|X
+58|4.5 cup|dehydrated potatoes||X
+58|1/4 cup|milk|1% low fat|
+58|1/2 tbsp|garlic powder||O
+60|1 lb|potatoes|1 inch cubes; peel unspecified|
+60|1/2 cup|onion|1 inch cubes|
+60|1/2 cup|green pepper|1 inch cubes|
+60|1 tsp|garlic|finely chopped|
+60|1 tsp|vegetable oil||
+60|1/4 tsp|salt||
+60|1/4 tsp|black pepper||
+60|1 tbsp|parsley|finely chopped|O
+60|1/2 tsp|paprika||O
+62|2 tbsp|milk|1% low fat|
+62|1.5 tsp|brown sugar||
+62|1 tsp|cinnamon|ground|
+62|1/4 cup|oats|quick cooking dry|
+62|1 can|sweet potatoes|low sodium; about 15 oz; drained and chopped|BD
+64|? unspecified|cooking spray|nonstick|QX
+64|1 lb|fish fillet|whitefish trout or tilapia; skin conditional|A
+64|1 piece|onion|sliced|
+64|1/4 tsp|salt||
+64|1/4 tsp|black pepper||
+64|2 tsp|vegetable oil||
+64|1/4 tsp|lemon pepper seasoning||OX
+66|4 cup|water||
+66|2 cup|rice|uncooked|
+66|1 lb|ground beef|or 1 can beef about 24 oz|AB
+66|2 cup|green beans|steamed or 1 can low sodium about 15 oz|AB
+66|1.5 cup|corn|fresh cooked kernels or 1 can low sodium whole kernel about 15 oz|AB
+66|1 can|tomato sauce|low sodium; about 15 oz|BX
+66|1/2 tsp|garlic powder||
+66|1/2 tsp|onion powder||
+68|1 package|macaroni|rotini or macaroni; about 1 lb; dry|AB
+68|1 can|chicken|canned; about 12 oz|BX
+68|1 can|tomato sauce|low sodium; about 15 oz|BX
+68|1/2 can|green peas|low sodium; about 8 oz; drained|BD
+68|3 slice|american cheese|pasteurized process|X
+70|1 can|chicken|canned; about 12 oz; drained|BDX
+70|3 tbsp|mustard||X
+70|2 tbsp|honey||
+70|1 cup|apple|diced|
+70|1/4 cup|raisins||
+70|1/4 tsp|black pepper||
+70|2 tbsp|parsley|or cilantro chopped|AO
+72|2 tbsp|vegetable oil||
+72|1/2 cup|carrots|peeled thin slices or half can low sodium about 8 oz drained|AB
+72|1/2 cup|celery|thin slices|
+72|1/4 cup|onion|strips|
+72|1 piece|green pepper|strips|
+72|1 tbsp|garlic|finely chopped|
+72|1 tbsp|ginger|finely chopped|O
+72|1 lb|chicken|cooked skin removed sliced strips|
+72|1/2 tsp|sugar||
+72|3 tbsp|soy sauce||OX
+72|3 cup|rice|cooked white or brown|A
+74|1 can|tuna|about 12 oz; drained|BD
+74|2 tbsp|lime juice|or lemon juice|A
+74|1/2 cup|onion|diced|
+74|1/4 cup|tomatoes|diced or 2 tbsp about 2 oz low sodium canned diced drained|AB
+74|1/2 cup|apple|diced|
+74|1/4 cup|celery|diced|
+74|1/4 tsp|black pepper||
+74|6 slice|whole grain bread|or homemade bread|AX
+74|1/4 cup|parsley|fresh or cilantro chopped|AO
+74|1 tbsp|chili pepper|cayenne or jalapeno diced|AO
+74|3 slice|american cheese|pasteurized process cut in halves|X
+74|6 slice|tomatoes|garnish optional in directions|O
+74|6 leaf|lettuce|garnish optional in directions|O
+76|1 lb|ground beef|drain fat|
+76|1 piece|onion|small chopped|
+76|1 piece|green pepper|bell chopped|
+76|2 can|tomatoes|low sodium diced; about 30 oz; drained|BD
+76|1 cup|macaroni|uncooked|
+76|2.5 cup|tomato juice|low sodium|
+76|1/4 tsp|black pepper||
+76|1/2 tsp|chili powder||X
+76|1 tsp|oregano||O
+76|1 can|kidney beans|low sodium; about 15 oz; drained|BD
+78|1 lb|ground beef|drain fat|
+78|1 can|cream style corn|low sodium; about 15 oz|BX
+78|1/2 cup|onion|diced|
+78|1 tsp|garlic|finely chopped|
+78|1/2 cup|water||
+78|1/2 cup|cornmeal||
+78|2 tbsp|egg mix||X
+78|1/4 tsp|salt||
+78|1/4 tsp|black pepper||
+78|? unspecified|cooking spray|nonstick|QX
+80|1 lb|beef round roast|thawed; drain fat|
+80|1/4 tsp|salt||
+80|1/4 tsp|black pepper||
+80|1/2 tsp|vegetable oil||
+80|8 piece|potatoes|red peeled quartered or 2 cans low sodium sliced about 30 oz drained|AB
+80|2 piece|turnips|peeled quartered or 1 can low sodium sweet potatoes about 15 oz drained|AB
+80|1/2 cup|onion|1 inch pieces|
+80|1/2 cup|carrots|1 inch pieces|
+80|1/2 cup|tomato juice|low sodium|
+82|2 piece|chicken breast|thawed skin and bone removed|
+82|1/2 tsp|vegetable oil||
+82|1 tsp|garlic|finely chopped|
+82|1/4 tsp|salt||
+82|1/4 tsp|black pepper||
+82|2 tsp|taco seasoning|or chili powder|AOX
+82|1 piece|green pepper|sliced|
+82|1 piece|onion|medium sliced|
+82|4 piece|tortilla unspecified|soft 6 inch; grain type not specified|X
+82|1/4 head|lettuce|romaine thin sliced|
+82|1/4 cup|tomatoes|diced|
+82|4 tsp|fresh tomato salsa|recipe p52|N
+82|1 tbsp|parsley|or cilantro chopped|AO
+84|1/2 lb|beef round roast|thawed|
+84|1.5 tsp|taco seasoning|or chili powder|AOX
+84|1/4 tsp|black pepper||
+84|1/2 piece|onion|sliced|
+84|4 piece|flour tortilla|6 inch|X
+84|1/4 cup|american cheese|pasteurized process|X
+86|1/2 lb|ground beef|drain fat|
+86|1 cup|onion|diced|
+86|3 cup|water||
+86|3 cup|potatoes|red cubed or 1.5 cans low sodium sliced about 24 oz drained|AB
+86|2 piece|tomatoes|diced or 1 can low sodium diced about 15 oz drained|AB
+86|1 can|tomato sauce|low sodium; 15 oz|X
+86|1/2 cup|corn|frozen kernels or 1/4 can low sodium whole kernel about 4 oz drained|AB
+86|1/2 cup|yellow squash|diced or 1/4 can low sodium sweet potatoes about 4 oz drained and diced|AB
+86|1/2 cup|zucchini|green squash diced or 1/4 can low sodium carrots about 4 oz drained|AB
+86|1/2 can|kidney beans|low sodium; about 8 oz; drained|BD
+86|1/2 can|vegetarian beans|low sodium; about 8 oz|BX
+86|1/4 cup|oats|quick cooking|
+86|2 clove|garlic|finely chopped|
+86|1/4 tsp|black pepper||
+86|1/4 tsp|salt||
+88|1/2 lb|ground beef|drain fat|
+88|1/2 can|kidney beans|low sodium; about 8 oz; drained|BD
+88|1/2 can|vegetarian beans|low sodium; about 8 oz|BX
+88|1/2 cup|onion|diced|
+88|1 tsp|chili powder||X
+88|2.5 cup|tomato juice|low sodium|
+88|1/4 tsp|black pepper||
+90|1 can|corn|low sodium whole kernel; about 15 oz; finely chopped|B
+90|1/2 cup|cornmeal||
+90|1/2 cup|onion|finely chopped|
+90|1/2 cup|green pepper|finely chopped|
+90|1/2 cup|rice|cooked white|
+90|1/4 tsp|chili powder||X
+90|1/4 tsp|salt|listed, not explicit in process|R
+90|1/4 tsp|black pepper||
+90|1 tsp|chili pepper|cayenne or jalapeno seeded finely chopped|AO
+90|? unspecified|cooking spray|nonstick|QX
+90|6 piece|flour tortilla|6 inch; panel says 1 patty, serving step tortilla|XR
+92|1/2 lb|winter squash|diced or half can low sodium sweet potatoes about 8 oz drained|AB
+92|1/2 lb|turnips|diced or half can low sodium sliced potatoes about 8 oz drained|AB
+92|1/2 cup|onion|diced|
+92|2.5 cup|tomato juice|low sodium|
+92|1/4 tsp|black pepper||
+92|1 tbsp|paprika||O
+92|1 can|beef|canned; about 24 oz|BX
+92|1/4 cup|apricots|canned; about 2 oz; drained diced|

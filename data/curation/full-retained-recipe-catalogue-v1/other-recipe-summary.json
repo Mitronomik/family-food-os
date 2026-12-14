@@ -1,0 +1,82 @@
+{
+  "baseline": "0c604ef8d86d3d5921ed8869797926467d0f8ca3",
+  "status": "RESEARCH_ONLY_NOT_PRODUCTION",
+  "input_blobs": [
+    {
+      "path": "data/curation/v22-13-map-a/recipe-candidates-part1.csv",
+      "git_blob": "f4f8554997a681deed9e02b229622954e4fa3da3"
+    },
+    {
+      "path": "data/curation/v22-13-map-a/recipe-candidates-part2.csv",
+      "git_blob": "6028359f027260a58e908f2bd0c44fc3c5151f9a"
+    },
+    {
+      "path": "data/curation/v22-13-map-a/recipe-candidates-part3.csv",
+      "git_blob": "6255255abed00478443a02acb86fa02802052a17"
+    },
+    {
+      "path": "data/curation/v22-13-map-a/recipe-candidates-part4.csv",
+      "git_blob": "640717fe1e511fd5647afacf0972cb4b7abb12da"
+    },
+    {
+      "path": "data/curation/pr4/recipe-corpus.json",
+      "git_blob": "a4fd3f1adf1c6e8a4a405a802febab4dc018b2df"
+    },
+    {
+      "path": "data/curation/pr4-data2/recipe-corpus.json",
+      "git_blob": "08964904b67a6f49cc45f9e3ebc6f2e0b508e4f4"
+    },
+    {
+      "path": "data/curation/pr6-close/recipe-readiness.json",
+      "git_blob": "dbfe9aee82e02092bd9bb36e422bcba2506d8ac2"
+    },
+    {
+      "path": "data/curation/recipe-assembly-a-r1/candidate-funnel.json",
+      "git_blob": "c7b6f1592c88e7c1d3b7eba5160749ee2ff348ee"
+    },
+    {
+      "path": "data/curation/recipe-assembly-a-r3/candidate-funnel.json",
+      "git_blob": "d31daea99da910fa372d09f088c50bd0d701b844"
+    },
+    {
+      "path": "data/curation/recipe-assembly-a-recovery-b/recovery-matrix.json",
+      "git_blob": "1bb787d3260616b830881d4b5a75a60406ab0a74"
+    },
+    {
+      "path": "data/curation/recipe-assembly-a-r4-n50200/source-manifest.json",
+      "git_blob": "74ff664ff7c713838edd85e3491fadc0ecf6dd14"
+    },
+    {
+      "path": "data/curation/corpus-v03-reconciliation/generated/recipe-crosswalk.jsonl",
+      "git_blob": "df8404a77158f421b31cfecb0ce82bf13401e8d1"
+    }
+  ],
+  "counts": {
+    "PR4_DATA2": 30,
+    "PR4_historical": 30,
+    "RECIPE_ASSEMBLY_R1_review": 23,
+    "RECIPE_ASSEMBLY_R3_review": 12,
+    "RECIPE_ASSEMBLY_R4_review": 1,
+    "RECIPE_ASSEMBLY_RECOVERY_review": 3,
+    "USSR82_v22_13_index": 350
+  },
+  "membership_rows": 449,
+  "known_overlap": {
+    "pr70_source_ids_in_v22_13": 68,
+    "pr4_logical_source_ids_in_both": 3,
+    "pr4_data2_fns430": [
+      {
+        "id": "HARV6-FRESH-TOMATO-SALSA",
+        "title": "Fresh Tomato Salsa",
+        "section": "Harvest printed p53"
+      },
+      {
+        "id": "HARV6-GARDEN-PASTA-SALAD",
+        "title": "Garden Pasta Salad",
+        "section": "Harvest printed p55"
+      }
+    ]
+  },
+  "new_production_recipes": 0,
+  "tests": "350 unique USSR82 index IDs, 30 + 30 PR4 rows and 30 historical assessments, unique cohort membership keys; review references are not additional unique recipes."
+}

@@ -1,0 +1,426 @@
+{
+  "schema": "SCHOOL2022_CORPUS_PREPARED_FIELDS_V2",
+  "edition_sha256": "c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+  "revision": "2026-12-12-cabbage-authority-proposal-r1",
+  "owner_decision": "https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521",
+  "review_state": "REVIEWED_EXACT_MANIFEST",
+  "records": [
+    {
+      "kind": "NEW_INACTIVE_ROOT",
+      "canonical_code": "SCHOOL2022_54_8G_STEWED_CABBAGE",
+      "canonical_name": "Капуста тушёная",
+      "version_number": 1,
+      "source_recipe_id": "ru-school2022:recipe:54-8г",
+      "source_variant_id": "ru-school2022:recipe:54-8г:source-variant:1",
+      "source_route_id": "ru-school2022:recipe:54-8г:source-variant:1:selection:6ddb45a0827eec15d630:closure:route:4f53cda18c2baa0c0354bb5f",
+      "source_pdf_pages": [
+        73,
+        73
+      ],
+      "card_record_sha256": "0951c4c12868c839b4053aecfe57c93178554961ddc0f9813440511970123926",
+      "process_sha256": "4fa63ecf20e4e5c6065183665e96f1755ada74e04fc171f8ca55e1815b1231d6",
+      "source_name": "ru-school2022",
+      "source_version": "sha256:c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+      "source_locator": "https://www.niig.su/images/documents/science/Sbornik_receptur_blud_i_tipovyh_menyu_dlya_organizacii_pitaniya_obuchayushchihsya.pdf",
+      "source_data_type": "NORMATIVE_RECIPE_CARD_PDF",
+      "rights_review_status": "REVIEWED",
+      "rights_basis": "Нормативная рецептурная карта используется как фактические рецептурные данные по принятому контракту docs/family-food/ru-normative-recipe-corpus.md; сохраняются источник, версия, URL и SHA-256; фотографии, издательская вёрстка, логотипы и сторонние авторские комментарии не публикуются.",
+      "source_output_g": "150",
+      "source_output_text": "Выход 150 г, исходная школьная порция 7–11 лет; не взрослое назначение",
+      "base_servings": "1",
+      "source_original_servings": "1",
+      "verified_at": "2026-12-12T00:00:00+00:00",
+      "meal_type_code": "side",
+      "review_reference": "data/curation/school2022-corpus-prepared-v2/revision-2026-12-12-cabbage-authority-proposal-r1.json#SCHOOL2022_54_8G_STEWED_CABBAGE.v1",
+      "ingredients": [
+        {
+          "source_label": "капуста белокочанная",
+          "gross_g": "178",
+          "net_g": "157.5",
+          "food_code": "CABBAGE_GREEN",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#CABBAGE_GREEN; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "CABBAGE_GREEN",
+              "canonical_name": "Капуста белокочанная",
+              "category_code": "vegetables",
+              "default_unit": "g"
+            },
+            "identity_sha256": "d59a10537cce4f78de94350675a8d0510c0a154516ec5b39523d0d9a61ad7291",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#CABBAGE_GREEN",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 p73 fresh shredded white cabbage; appendix 2 p263 fresh white cabbage; R3-C exact generic white cabbage."
+          }
+        },
+        {
+          "source_label": "лук репчатый",
+          "gross_g": "10.2",
+          "net_g": "9",
+          "food_code": "ONION_BULB_FRESH",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/r1a-planner-capacity-dependencies/publication.json#/records/7/platform; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "ONION_BULB_FRESH",
+              "canonical_name": "Лук репчатый свежий",
+              "category_code": "vegetables",
+              "default_unit": "g"
+            },
+            "identity_sha256": "0dd38618d5ec2192e31a274ba79ab0c6d9e3b7068ddfb394405f9e37679538b3",
+            "creation_reference": "data/curation/r1a-planner-capacity-dependencies/publication.json#/records/7/platform",
+            "creation_git_blob": "dee2d52ff5dda7b53cfe29a1f04a2677c5bc9b7a",
+            "source_form_evidence": "School2022 p73 onion blanched during cooking, not pre-cooked input; appendix 2 p264 fresh bulb onion; R3-A/C same-edition label."
+          }
+        },
+        {
+          "source_label": "морковь",
+          "gross_g": "7.5",
+          "net_g": "6",
+          "food_code": "CARROT",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#CARROT; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "CARROT",
+              "canonical_name": "Морковь",
+              "category_code": "vegetables",
+              "default_unit": "g"
+            },
+            "identity_sha256": "159dfcfa316089019ec24a942912035bb9e990dbb201758c5358d5959cf74e0e",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#CARROT",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 p73 generic carrot; appendix 2 p264 fresh table carrot; R3-B exact generic reuse without narrowing to CARROT_RED_RAW."
+          }
+        },
+        {
+          "source_label": "томатное пюре",
+          "gross_g": "12",
+          "net_g": "12",
+          "food_code": "TOMATO_PUREE_PASTE",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/3; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "TOMATO_PUREE_PASTE",
+              "canonical_name": "Томатное пюре (паста)",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "3386341a9d688f2e83588ab757d41fed88df0b527b03b9d328cabbf9ddd7d8ce",
+            "creation_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/3",
+            "creation_git_blob": "4575303889a663255fa21ca1c3ce79ba8f510e93",
+            "source_form_evidence": "School2022 p73 tomato puree; p4 §1.4 specifies 20% dry matter, appendix 2 p266 concentrated tomato puree/paste (GOST 3343). Prior R1-G identity-only form. The 20% source constraint remains; generic canonical code alone does not establish concentration or raw nutrition equivalence."
+          }
+        },
+        {
+          "source_label": "петрушка (зелень)",
+          "gross_g": "3.4",
+          "net_g": "3",
+          "food_code": "PARSLEY",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#PARSLEY; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "PARSLEY",
+              "canonical_name": "Петрушка свежая",
+              "category_code": "herbs_spices",
+              "default_unit": "g"
+            },
+            "identity_sha256": "f9e985b95d67e2115163edd36d67a4af23e18658e6f7acead1e25e5fab4f2cb3",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#PARSLEY",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 p73 explicitly raw parsley greens, not parsley root; existing fresh parsley identity; R3-C same-edition greens."
+          }
+        },
+        {
+          "source_label": "масло сливочное",
+          "gross_g": "6.8",
+          "net_g": "6.8",
+          "food_code": "BUTTER_PEASANT_72_5_UNSALTED",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "BUTTER_PEASANT_72_5_UNSALTED",
+              "canonical_name": "Масло сливочное крестьянское 72,5% несолёное",
+              "category_code": "fats_oils",
+              "default_unit": "g"
+            },
+            "identity_sha256": "cff82445cfa57998817569db8a06e68571af521b18cd6b4069fc5103872489fa",
+            "creation_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform",
+            "creation_git_blob": "8d2e0dc35092402a1d71f2ed2593e938ffe6c730",
+            "source_form_evidence": "School2022 section 1.4 72.5%, appendix 2 p261 unsalted; p73 butter used in stewing and flour dressing; accepted exact potato form, no generic butter substitution."
+          }
+        },
+        {
+          "source_label": "сахар-песок",
+          "gross_g": "4.5",
+          "net_g": "4.5",
+          "food_code": "SUGAR",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#SUGAR; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "SUGAR",
+              "canonical_name": "Сахар-песок",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "3e299eb4771287347fb189f808937ab0fc4fae1156fcc3e8d3143ef3c9a426ad",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#SUGAR",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 p73 granulated sugar, appendix 2 p266 white crystalline sugar; R3-B same-edition sugar."
+          }
+        },
+        {
+          "source_label": "мука пшеничная высший сорт",
+          "gross_g": "1.8",
+          "net_g": "1.8",
+          "food_code": "FLOUR_WHEAT_HIGH_GRADE",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/r1a-planner-capacity-dependencies/publication.json#/records/8/platform; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "FLOUR_WHEAT_HIGH_GRADE",
+              "canonical_name": "Мука пшеничная высшего сорта",
+              "category_code": "grains",
+              "default_unit": "g"
+            },
+            "identity_sha256": "25fe6c09a960a90dbddaefe2bb6231bc24220bc8b7aa773ed41ab477c6cecc2b",
+            "creation_reference": "data/curation/r1a-planner-capacity-dependencies/publication.json#/records/8/platform",
+            "creation_git_blob": "dee2d52ff5dda7b53cfe29a1f04a2677c5bc9b7a",
+            "source_form_evidence": "School2022 p73 explicit highest-grade wheat flour; appendix 2 p267 supports grade; exact R1-A identity. Drying is a process, not different input form."
+          }
+        },
+        {
+          "source_label": "соль поваренная йодированная",
+          "gross_g": "0.5",
+          "net_g": "0.5",
+          "food_code": "SALT_IODIZED",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "SALT_IODIZED",
+              "canonical_name": "Соль поваренная йодированная",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "de814e962f85148dd8721f8397d33413f5507dcf6f877956f48b4ead758dfe87",
+            "creation_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2",
+            "creation_git_blob": "4575303889a663255fa21ca1c3ce79ba8f510e93",
+            "source_form_evidence": "School2022 p73 exact iodized table salt and appendix 2 p266; accepted R1-G/54-11г identity; no inferred iodine mass."
+          }
+        },
+        {
+          "source_label": "вода",
+          "gross_g": "204.8",
+          "net_g": "204.8",
+          "food_code": "WATER",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#WATER; same-edition source facts and bounded prior identity evidence; verify actual DC4 code owner and applicability before admission",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "WATER",
+              "canonical_name": "Вода питьевая",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "07e9412f3bfe677b4cb6663d3ff095a426e423334a679479471baa4018a75472",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#WATER",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 p73 quantified water input; potable water identity proposed, no inferred retained or additional process-water amount."
+          }
+        }
+      ],
+      "steps": [
+        "Свежую белокочанную капусту нашинковать соломкой. Тушить с водой и растопленным сливочным маслом, перемешивая, до полуготовности; исходная карта описывает слой 300 мм.",
+        "Добавить пассерованную морковь, нарезанную соломкой, сырую зелень петрушки и предварительно бланшированный репчатый лук. Тушить с томатным пюре до готовности; источник указывает 40–45 минут.",
+        "За 10 минут до окончания тушения добавить йодированную соль, сахар и подсушенную муку, растёртую со сливочным маслом и разведённую небольшим количеством воды. Источник не уточняет распределение отмеренных воды и масла между операциями."
+      ],
+      "process_resource_review": "Исходная карта задаёт общий расход воды 204,8 г и сливочного масла 6,8 г на выход 150 г. Вода используется при тушении и разведении муки, масло при тушении и приготовлении мучной заправки. Отдельные количества на операции, среда бланширования лука и пассерования моркови не установлены; не прибавлять новые массы и не придумывать распределение или фактическое удержание. Томатное пюре по §1.4 содержит 20% сухих веществ; не подменять другой концентрацией. Суммарное нетто 405,9 г и выход 150 г — опубликованные величины, а не измеренный выход или коэффициент потерь. Слой 300 мм и температура подачи не менее 65 °C — условия источника. Только ограниченный prepared-output reference при принятии точного источника и форм; бытовая исполнимость, порции, Shopping, исключения и активация HOLD.",
+      "fields": {
+        "ENERGY_KCAL": {
+          "column": "Энергетическая ценность",
+          "unit": "kcal",
+          "lexeme": "113,5",
+          "amount": "113.5",
+          "output_g": "150",
+          "page": 73,
+          "row": 19,
+          "row_sha256": "28f10cab84db7213f6f8a6db5578f4e14071c6c3543b4b439b91c5bc71347a58",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "FAT_TOTAL": {
+          "column": "Жиры",
+          "unit": "g",
+          "lexeme": "4,4",
+          "amount": "4.4",
+          "output_g": "150",
+          "page": 73,
+          "row": 19,
+          "row_sha256": "28f10cab84db7213f6f8a6db5578f4e14071c6c3543b4b439b91c5bc71347a58",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,03",
+          "amount": "0.03",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "RIBOFLAVIN": {
+          "column": "B2",
+          "unit": "mg",
+          "lexeme": "0,06",
+          "amount": "0.06",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "SODIUM": {
+          "column": "Na",
+          "unit": "mg",
+          "lexeme": "166",
+          "amount": "166",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "POTASSIUM": {
+          "column": "K",
+          "unit": "mg",
+          "lexeme": "506",
+          "amount": "506",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "CALCIUM": {
+          "column": "Ca",
+          "unit": "mg",
+          "lexeme": "82",
+          "amount": "82",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unit": "mg",
+          "lexeme": "32",
+          "amount": "32",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unit": "mg",
+          "lexeme": "63",
+          "amount": "63",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unit": "mg",
+          "lexeme": "1,23",
+          "amount": "1.23",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "IODINE": {
+          "column": "I",
+          "unit": "µg",
+          "lexeme": "25",
+          "amount": "25",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "SELENIUM": {
+          "column": "Se",
+          "unit": "µg",
+          "lexeme": "0,7",
+          "amount": "0.7",
+          "output_g": "150",
+          "page": 73,
+          "row": 33,
+          "row_sha256": "eed59e9a236a9c654cb2dfbbfee60d7358f906227e8c8dca483ec837333fdc9a",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        }
+      },
+      "unknown": {
+        "ALPHA_LINOLENIC_ACID": "NOT_ADMITTED_BY_382",
+        "BETA_CAROTENE": "NOT_ADMITTED_BY_382",
+        "BIOTIN": "NOT_ADMITTED_BY_382",
+        "CARBOHYDRATE_AVAILABLE": "NOT_ADMITTED_BY_382",
+        "CARBOHYDRATE_BY_DIFFERENCE": "NOT_ADMITTED_BY_382",
+        "CHLORIDE": "NOT_ADMITTED_BY_382",
+        "CHOLESTEROL": "NOT_ADMITTED_BY_382",
+        "CHOLINE_TOTAL": "NOT_ADMITTED_BY_382",
+        "CHROMIUM": "NOT_ADMITTED_BY_382",
+        "COPPER": "NOT_ADMITTED_BY_382",
+        "DHA": "NOT_ADMITTED_BY_382",
+        "EPA": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_MONOUNSATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_POLYUNSATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_SATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_TRANS_TOTAL": "NOT_ADMITTED_BY_382",
+        "FIBER_TOTAL_DIETARY": "NOT_ADMITTED_BY_382",
+        "FLUORIDE": "NOT_ADMITTED_BY_382",
+        "FOLATE_DFE": "NOT_ADMITTED_BY_382",
+        "FOLATE_TOTAL": "NOT_ADMITTED_BY_382",
+        "FOLIC_ACID": "NOT_ADMITTED_BY_382",
+        "LINOLEIC_ACID": "NOT_ADMITTED_BY_382",
+        "MANGANESE": "NOT_ADMITTED_BY_382",
+        "MOLYBDENUM": "NOT_ADMITTED_BY_382",
+        "NIACIN": "NOT_ADMITTED_BY_382",
+        "NIACIN_EQUIVALENT": "NOT_ADMITTED_BY_382",
+        "PANTOTHENIC_ACID": "NOT_ADMITTED_BY_382",
+        "PROTEIN": "NOT_ADMITTED_BY_382",
+        "RETINOL": "NOT_ADMITTED_BY_382",
+        "STARCH": "NOT_ADMITTED_BY_382",
+        "SUGARS_TOTAL": "NOT_ADMITTED_BY_382",
+        "VITAMIN_A_RAE": "NOT_ADMITTED_BY_382",
+        "VITAMIN_A_RE": "NOT_ADMITTED_BY_382",
+        "VITAMIN_B12": "NOT_ADMITTED_BY_382",
+        "VITAMIN_B6": "NOT_ADMITTED_BY_382",
+        "VITAMIN_C": "NOT_ADMITTED_BY_382",
+        "VITAMIN_D_D2_D3": "NOT_ADMITTED_BY_382",
+        "VITAMIN_E_ALPHA_TOCOPHEROL": "NOT_ADMITTED_BY_382",
+        "VITAMIN_E_TOCOPHEROL_EQUIVALENT": "NOT_ADMITTED_BY_382",
+        "VITAMIN_K_PHYLLOQUINONE": "NOT_ADMITTED_BY_382",
+        "WATER": "NOT_ADMITTED_BY_382",
+        "ZINC": "NOT_ADMITTED_BY_382"
+      },
+      "predecessors": [],
+      "activation_status": "HOLD_ROLE_PORTION_SHOPPING_AP_EP_AND_EXCLUSION_REVIEW",
+      "source_review": "REVIEWED_EXACT_SOURCE_AND_SEED"
+    }
+  ]
+}

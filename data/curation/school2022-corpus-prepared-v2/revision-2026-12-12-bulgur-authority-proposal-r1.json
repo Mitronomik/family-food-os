@@ -1,0 +1,306 @@
+{
+  "schema": "SCHOOL2022_CORPUS_PREPARED_FIELDS_V2",
+  "edition_sha256": "c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+  "revision": "2026-12-12-bulgur-authority-proposal-r1",
+  "owner_decision": "https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7614918521",
+  "review_state": "REVIEWED_EXACT_MANIFEST",
+  "records": [
+    {
+      "kind": "NEW_INACTIVE_ROOT",
+      "canonical_code": "SCHOOL2022_54_22G_BOILED_BULGUR",
+      "canonical_name": "Булгур отварной",
+      "version_number": 1,
+      "source_recipe_id": "ru-school2022:recipe:54-22г",
+      "source_variant_id": "ru-school2022:recipe:54-22г:source-variant:1",
+      "source_route_id": "ru-school2022:recipe:54-22г:source-variant:1:selection:b3e49d233a2b8a445ca5:closure:route:4f53cda18c2baa0c0354bb5f",
+      "source_pdf_pages": [
+        81,
+        81
+      ],
+      "card_record_sha256": "7278063e5441645ae101d25350bbe15a2b8beae81aaa51265a7066eeaa400c90",
+      "process_sha256": "96d1d7b16ea86aaa3261aac2c09cb763cde4a41e85c6478d707120c0294f2511",
+      "source_name": "ru-school2022",
+      "source_version": "sha256:c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d",
+      "source_locator": "https://www.niig.su/images/documents/science/Sbornik_receptur_blud_i_tipovyh_menyu_dlya_organizacii_pitaniya_obuchayushchihsya.pdf",
+      "source_data_type": "NORMATIVE_RECIPE_CARD_PDF",
+      "rights_review_status": "REVIEWED",
+      "rights_basis": "Нормативная рецептурная карта используется как фактические рецептурные данные по принятому контракту docs/family-food/ru-normative-recipe-corpus.md; сохраняются источник, версия, URL и SHA-256; фотографии, издательская вёрстка, логотипы и сторонние авторские комментарии не публикуются.",
+      "source_output_g": "150",
+      "source_output_text": "Выход 150 г, исходная школьная порция 7–11 лет; не взрослое назначение",
+      "base_servings": "1",
+      "source_original_servings": "1",
+      "verified_at": "2026-12-12T00:00:00+00:00",
+      "meal_type_code": "side",
+      "review_reference": "data/curation/school2022-corpus-prepared-v2/revision-2026-12-12-bulgur-authority-proposal-r1.json#SCHOOL2022_54_22G_BOILED_BULGUR.v1",
+      "ingredients": [
+        {
+          "source_label": "булгур",
+          "gross_g": "60",
+          "net_g": "60",
+          "food_code": "BULGUR",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#BULGUR; exact source card and existing identity, target applicability pending",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "BULGUR",
+              "canonical_name": "Булгур сухой",
+              "category_code": "grains",
+              "default_unit": "g"
+            },
+            "identity_sha256": "206e1445893258f633b8906bacba45efce633ccdfa6c3cf7d4a089a10c0e5c53",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#BULGUR",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "School2022 p81 dry groats before washing and cooking; appendix 2 p263 (not p262) lists parboiled wheat and durum procurement (GOST 9353/TU). Existing dry BULGUR identity is generic; this source constraint is retained, no universal durum equivalence or raw nutrient profile inference."
+          }
+        },
+        {
+          "source_label": "масло сливочное",
+          "gross_g": "5",
+          "net_g": "5",
+          "food_code": "BUTTER_PEASANT_72_5_UNSALTED",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform; exact source card and existing identity, target applicability pending",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "BUTTER_PEASANT_72_5_UNSALTED",
+              "canonical_name": "Масло сливочное крестьянское 72,5% несолёное",
+              "category_code": "fats_oils",
+              "default_unit": "g"
+            },
+            "identity_sha256": "cff82445cfa57998817569db8a06e68571af521b18cd6b4069fc5103872489fa",
+            "creation_reference": "data/curation/ru-nut-db-step8-butter-runtime/publication.json#/record/platform",
+            "creation_git_blob": "8d2e0dc35092402a1d71f2ed2593e938ffe6c730",
+            "source_form_evidence": "School2022 p81 melted butter at service; §1.4 72.5%, appendix p261 unsalted; exact source-standard form, no generic butter substitution."
+          }
+        },
+        {
+          "source_label": "соль поваренная йодированная",
+          "gross_g": "0.5",
+          "net_g": "0.5",
+          "food_code": "SALT_IODIZED",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2; exact source card and existing identity, target applicability pending",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "SALT_IODIZED",
+              "canonical_name": "Соль поваренная йодированная",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "de814e962f85148dd8721f8397d33413f5507dcf6f877956f48b4ead758dfe87",
+            "creation_reference": "data/curation/r1g-catalogue-capacity-expansion/next-runtime-batch.json#/new_identity_only_foods/2",
+            "creation_git_blob": "4575303889a663255fa21ca1c3ce79ba8f510e93",
+            "source_form_evidence": "p81 exact label; prior accepted identity; no inferred iodine mass."
+          }
+        },
+        {
+          "source_label": "вода",
+          "gross_g": "120",
+          "net_g": "120",
+          "food_code": "WATER",
+          "form_review": "REVIEWED_EXACT_FORM",
+          "mapping_reference": "data/seed/food_ingredients/ingredients.csv#WATER; exact source card and existing identity, target applicability pending",
+          "identity_binding": {
+            "expected": {
+              "canonical_code": "WATER",
+              "canonical_name": "Вода питьевая",
+              "category_code": "staples",
+              "default_unit": "g"
+            },
+            "identity_sha256": "07e9412f3bfe677b4cb6663d3ff095a426e423334a679479471baa4018a75472",
+            "creation_reference": "data/seed/food_ingredients/ingredients.csv#WATER",
+            "creation_git_blob": "6c5edfa35367d7c69e362905a07ddf4b76524acd",
+            "source_form_evidence": "p81 quantified cooking water; separate unquantified washing water, no invented total or retention."
+          }
+        }
+      ],
+      "steps": [
+        "Перебрать сухой булгур и промыть тёплой водой, меняя воду.",
+        "Всыпать подготовленную крупу в кипящую подсоленную воду и варить при слабом кипении до готовности.",
+        "При подаче добавить отмеренное растопленное сливочное масло."
+      ],
+      "process_resource_review": "Сохранять 120 г указанной воды и 60 г сухой крупы, не добавлять количественные строки промывочной воды. Приложение 2, PDF с.263, задаёт источник формы булгура (пропаренная пшеница, твёрдая пшеница); общий BULGUR не доказывает конкретный сорт или сырьевой профиль. Сумма нетто 185,5 г и выход 150 г — разные опубликованные величины, не измеренная домашняя масса и не коэффициент удержания воды. Подача не менее 65 °C — условие источника, не срок хранения. Только ограниченный prepared-output reference при принятии точной формы; Shopping, Serving, исключения и активация HOLD.",
+      "fields": {
+        "ENERGY_KCAL": {
+          "column": "Энергетическая ценность",
+          "unit": "kcal",
+          "lexeme": "201,5",
+          "amount": "201.5",
+          "output_g": "150",
+          "page": 81,
+          "row": 20,
+          "row_sha256": "959565e775b1544b1ea259e4e3c4ca6a0273159c8acd35ba6fa27181273269c4",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "FAT_TOTAL": {
+          "column": "Жиры",
+          "unit": "g",
+          "lexeme": "3,9",
+          "amount": "3.9",
+          "output_g": "150",
+          "page": 81,
+          "row": 20,
+          "row_sha256": "959565e775b1544b1ea259e4e3c4ca6a0273159c8acd35ba6fa27181273269c4",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "THIAMIN": {
+          "column": "B1",
+          "unit": "mg",
+          "lexeme": "0,09",
+          "amount": "0.09",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "RIBOFLAVIN": {
+          "column": "B2",
+          "unit": "mg",
+          "lexeme": "0,05",
+          "amount": "0.05",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "SODIUM": {
+          "column": "Na",
+          "unit": "mg",
+          "lexeme": "155",
+          "amount": "155",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "POTASSIUM": {
+          "column": "K",
+          "unit": "mg",
+          "lexeme": "205",
+          "amount": "205",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "CALCIUM": {
+          "column": "Ca",
+          "unit": "mg",
+          "lexeme": "21",
+          "amount": "21",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "MAGNESIUM": {
+          "column": "Mg",
+          "unit": "mg",
+          "lexeme": "86",
+          "amount": "86",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "PHOSPHORUS": {
+          "column": "P",
+          "unit": "mg",
+          "lexeme": "158",
+          "amount": "158",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "IRON": {
+          "column": "Fe",
+          "unit": "mg",
+          "lexeme": "1,3",
+          "amount": "1.3",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "IODINE": {
+          "column": "I",
+          "unit": "µg",
+          "lexeme": "20",
+          "amount": "20",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        },
+        "SELENIUM": {
+          "column": "Se",
+          "unit": "µg",
+          "lexeme": "1,25",
+          "amount": "1.25",
+          "output_g": "150",
+          "page": 81,
+          "row": 28,
+          "row_sha256": "37f931cd18cf9762a7a10846c543c360a6487f2d3394d4bbbe64f19dcdaceb7d",
+          "method": "PUBLISHER_DECLARED_METHOD_NOT_STATED"
+        }
+      },
+      "unknown": {
+        "ALPHA_LINOLENIC_ACID": "NOT_ADMITTED_BY_382",
+        "BETA_CAROTENE": "NOT_ADMITTED_BY_382",
+        "BIOTIN": "NOT_ADMITTED_BY_382",
+        "CARBOHYDRATE_AVAILABLE": "NOT_ADMITTED_BY_382",
+        "CARBOHYDRATE_BY_DIFFERENCE": "NOT_ADMITTED_BY_382",
+        "CHLORIDE": "NOT_ADMITTED_BY_382",
+        "CHOLESTEROL": "NOT_ADMITTED_BY_382",
+        "CHOLINE_TOTAL": "NOT_ADMITTED_BY_382",
+        "CHROMIUM": "NOT_ADMITTED_BY_382",
+        "COPPER": "NOT_ADMITTED_BY_382",
+        "DHA": "NOT_ADMITTED_BY_382",
+        "EPA": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_MONOUNSATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_POLYUNSATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_SATURATED_TOTAL": "NOT_ADMITTED_BY_382",
+        "FATTY_ACIDS_TRANS_TOTAL": "NOT_ADMITTED_BY_382",
+        "FIBER_TOTAL_DIETARY": "NOT_ADMITTED_BY_382",
+        "FLUORIDE": "NOT_ADMITTED_BY_382",
+        "FOLATE_DFE": "NOT_ADMITTED_BY_382",
+        "FOLATE_TOTAL": "NOT_ADMITTED_BY_382",
+        "FOLIC_ACID": "NOT_ADMITTED_BY_382",
+        "LINOLEIC_ACID": "NOT_ADMITTED_BY_382",
+        "MANGANESE": "NOT_ADMITTED_BY_382",
+        "MOLYBDENUM": "NOT_ADMITTED_BY_382",
+        "NIACIN": "NOT_ADMITTED_BY_382",
+        "NIACIN_EQUIVALENT": "NOT_ADMITTED_BY_382",
+        "PANTOTHENIC_ACID": "NOT_ADMITTED_BY_382",
+        "PROTEIN": "NOT_ADMITTED_BY_382",
+        "RETINOL": "NOT_ADMITTED_BY_382",
+        "STARCH": "NOT_ADMITTED_BY_382",
+        "SUGARS_TOTAL": "NOT_ADMITTED_BY_382",
+        "VITAMIN_A_RAE": "NOT_ADMITTED_BY_382",
+        "VITAMIN_A_RE": "NOT_ADMITTED_BY_382",
+        "VITAMIN_B12": "NOT_ADMITTED_BY_382",
+        "VITAMIN_B6": "NOT_ADMITTED_BY_382",
+        "VITAMIN_C": "NOT_ADMITTED_BY_382",
+        "VITAMIN_D_D2_D3": "NOT_ADMITTED_BY_382",
+        "VITAMIN_E_ALPHA_TOCOPHEROL": "NOT_ADMITTED_BY_382",
+        "VITAMIN_E_TOCOPHEROL_EQUIVALENT": "NOT_ADMITTED_BY_382",
+        "VITAMIN_K_PHYLLOQUINONE": "NOT_ADMITTED_BY_382",
+        "WATER": "NOT_ADMITTED_BY_382",
+        "ZINC": "NOT_ADMITTED_BY_382"
+      },
+      "predecessors": [],
+      "activation_status": "HOLD_ROLE_PORTION_SHOPPING_AP_EP_AND_EXCLUSION_REVIEW",
+      "source_review": "REVIEWED_EXACT_SOURCE_AND_SEED"
+    }
+  ]
+}
