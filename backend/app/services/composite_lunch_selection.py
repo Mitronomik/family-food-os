@@ -401,6 +401,9 @@ class CompositeLunchSelectionService:
                 for a in attendees
                 if a.target_kcal is not None
             }
+            # This read adapter inventories versions, not qualified menus. Report
+            # that gap even when other evidence or personal targets are missing.
+            limits.add("NO_QUALIFIED_STRUCTURE")
             if len(targets) != len(attendees):
                 selection = LunchSelection(
                     LunchSelectionStatus.MISSING_EVIDENCE, tuple(sorted(limits))

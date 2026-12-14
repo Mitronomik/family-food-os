@@ -15,6 +15,12 @@ on:
       - 'backend/app/services/initial_admission_history.py'
       - 'backend/app/domain/initial_admission_receipt.py'
       - 'backend/app/tests/persistence/test_initial_week_culinary.py'
+      - 'backend/app/tests/persistence/test_lunch_shopping_replay.py'
+      - 'backend/app/tests/persistence/test_retained_lunch_readiness.py'
+      - 'backend/app/tests/persistence/test_composed_source_assignments.py'
+      - 'backend/app/tests/persistence/test_initial_week_generation.py'
+      - 'backend/app/seed/school2022_corpus_prepared.py'
+      - 'data/curation/school2022-corpus-prepared-v2/**'
       - 'backend/app/tests/test_composite_week_diagnostic.py'
       - 'backend/app/tests/test_real_shopping_v2.py'
       - 'backend/app/tests/test_real_shopping_v2_history.py'
@@ -74,6 +80,13 @@ jobs:
           name: composite-lunch-assessment
           path: ${{ runner.temp }}/composite-lunch/test_real_lunch_preserves_the_0/composite-lunch.json
           if-no-files-found: error
+      - name: Check two adults, stored exclusions, inactive publications and stock replay
+        run: |
+          files=(backend/app/tests/persistence/test_lunch_shopping_replay.py
+                 backend/app/tests/persistence/test_retained_lunch_readiness.py)
+          python -m pytest -q --tb=short "${files[@]}"
+          python -m ruff check "${files[@]}"
+          python -m ruff format --check "${files[@]}"
       - name: Current and historical culinary lunch admission in SQLite
         run: python -m pytest -q backend/app/tests/persistence/test_initial_week_culinary.py
       - name: Separate seven-day composite diagnostic
