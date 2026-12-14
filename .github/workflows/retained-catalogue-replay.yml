@@ -34,6 +34,8 @@ on:
       - 'data/curation/recipe-assembly-a-*/**'
       - 'data/curation/school2022-prepared-nutrition-v1/**'
       - 'data/curation/mr-prepared-minerals-v1/**'
+      - 'data/curation/mr-prepared-fat-thiamin-v1/**'
+      - 'data/curation/r3d-final-dc3-batch-gate/**'
       - 'data/curation/dc4-corpus-readiness/**'
 
 permissions:

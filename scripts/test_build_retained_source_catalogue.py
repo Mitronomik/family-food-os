@@ -438,3 +438,26 @@ class CatalogueTests(unittest.TestCase):
                 self.assertTrue(row["variant"])
             if row["source_id"] == "ru-school2022:recipe:53-19з":
                 self.assertTrue(row["step9_source_ref"]["sha256"])
+
+    def test_scoped_rights_are_never_transferred_between_cards(self):
+        for row in self.rows:
+            if row["cohort"] == "v03_RU-MR-2019":
+                if "prepared_source_ref" in row:
+                    self.assertEqual(row["rights"]["state"], "REVIEWED")
+                    self.assertTrue(row["rights"]["evidence"])
+                else:
+                    self.assertNotEqual(row["rights"]["state"], "REVIEWED")
+            if row["cohort"] == "USSR82_v22_13_index" and "quantity_ref" in row:
+                self.assertEqual(
+                    row["rights"]["state"], "NEEDS_SEPARATE_PUBLICATION_REVIEW"
+                )
+        self.assertEqual(sum("fat_thiamin_ref" in r for r in self.rows), 6)
+        donor = next(
+            r
+            for r in self.rows
+            if r["cohort"] == "RECIPE_ASSEMBLY_R1_review" and r["source_id"] == "R1-13"
+        )
+        extra = donor["r2_corroboration"]
+        self.assertEqual(len(set(extra["variant_ids"])), 7)
+        self.assertTrue(extra["rights"]["evidence"]["sha256"])
+        self.assertIsNone(donor["source_sha256"])

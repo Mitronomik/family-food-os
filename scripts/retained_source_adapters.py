@@ -47,7 +47,18 @@ SCHOOL_V2 = {
 }
 
 STEP9 = ledger.C + "ru-school2022-step9-recipe-runtime/publication.json"
+MR_BATCH = ledger.C + "r3d-final-dc3-batch-gate/frozen-batch.json"
+FAT_THIAMIN = ledger.C + "mr-prepared-fat-thiamin-v1/decisions.json"
+V22_OBSERVATIONS = CANDIDATES + "source-observations.json"
+RICE_VARIANTS = R2 + "rice-variant-matrix.json"
+RICE_REVIEW = R2 + "rice-rights-review.json"
+
 EXTRA_PINS = {
+    MR_BATCH: "5668323fe8027dcd2cb94c75db8b551cfb525cde",
+    FAT_THIAMIN: "45008ed50d763b53472320b298b6f8847f51b479",
+    V22_OBSERVATIONS: "7e45726e80fc73040f1b65bfe34c1d1f640e4165",
+    RICE_VARIANTS: "892e12bb679a26e87425b6b554da60f79d76c04c",
+    RICE_REVIEW: "2219a64b2b3023ce17da602cecfeee55c6a39716",
     STEP9: "725f7618b7b649ecd1ae890d59c6cd653f1239f0",
     "data/curation/school2022-corpus-prepared-v2/revision-2026-12-11-potato-only.json": "390faa26512f781c1edc02b807303d04da1574f8",
     "data/curation/school2022-corpus-prepared-v2/revision-2026-12-11.json": "d3640ba184a21e4b82100d84f3c9c92da173df92",
@@ -239,7 +250,20 @@ class Adapters:
                     "V22_ARCHIVE_MISMATCH",
                 )
                 review = self.docs[QUANTITIES]["recipes"][sid]
+                observations = self.docs[V22_OBSERVATIONS]
+                check(
+                    observations["operation"]
+                    == self.docs[QUANTITIES]["operation"]
+                    == self.docs[DECISIONS]["operation"]
+                    == "V22-13-CANDIDATE-A",
+                    "V22_REVIEW_MISMATCH",
+                )
+                policy = observations["rights_decision"]
                 derivative.update(
+                    rights=rights(
+                        policy["status"],
+                        ref(V22_OBSERVATIONS, "/rights_decision", policy),
+                    ),
                     quantity_ref=ref(QUANTITIES, sid, review),
                     candidate_ref=ref(DECISIONS, sid, decision),
                     variant=sorted(k for k in review if k.startswith("variant_")),
@@ -332,6 +356,66 @@ class Adapters:
             rights=rights(source["rights_review_status"], locator),
         )
 
+    def mr_review(self, card, prepared):
+        """Limit the cited factual-use reviews to their selected cards and variants."""
+        code = card["source_card_code"]
+        section = card["source_section_code"]
+        doc = self.mr["document"]
+        extra = {"rights_scope": "BOUNDED_FACTUAL_FIELDS_ONLY"}
+        if prepared["recipe_code"] == "HARD_BOILED_EGG":
+            source = self.docs[CHICKEN]["source_receipts"]["hard_boiled_egg"]
+            check(
+                source["source_section_code"] == section
+                and source["source_card_code"] == code
+                and source["raw_card_sha256"] == card["raw_card_sha256"]
+                and source["source_locator"] == card["source_page_url"]
+                and source["durable_artifact_path"] == MR,
+                "EGG_REVIEW_MISMATCH",
+            )
+            locator = ref(CHICKEN, "/source_receipts/hard_boiled_egg", source)
+        else:
+            batch = self.docs[MR_BATCH]
+            source = batch["source"]
+            selected = one(batch["selected"], "canonical_code", prepared["recipe_code"])
+            check(
+                selected["source_section_code"] == section
+                and selected["source_card_code"] == code
+                and selected["source_card_raw_sha256"] == card["raw_card_sha256"]
+                and selected["source_page_url"] == card["source_page_url"]
+                and selected["source_variant"] == prepared["variant"]
+                and source["bundle_path"] == MR,
+                "MR_BATCH_REVIEW_MISMATCH",
+            )
+            locator = ref(MR_BATCH, "/source", source)
+            extra["selected_ref"] = ref(MR_BATCH, selected["canonical_code"], selected)
+        check(
+            source["source_document_raw_bytes_sha256"] == doc["raw_bytes_sha256"]
+            and source["source_document_raw_text_sha256"] == doc["raw_text_sha256"],
+            "MR_REVIEW_DOCUMENT_MISMATCH",
+        )
+        extra["rights"] = rights(source["rights_review_status"], locator)
+        supplement = self.docs[FAT_THIAMIN]
+        if code in supplement["cards"]:
+            fields = supplement["cards"][code]
+            check(
+                supplement["section"] == section
+                and supplement["document_sha256"] == doc["raw_bytes_sha256"]
+                and supplement["predecessor_manifest_sha256"]
+                == sha(self.inputs[MINERALS])
+                and all(
+                    fields[key] == prepared[key]
+                    for key in (
+                        "source_card_sha256",
+                        "recipe_code",
+                        "variant",
+                        "output_g",
+                    )
+                ),
+                "MR_FAT_THIAMIN_MISMATCH",
+            )
+            extra["fat_thiamin_ref"] = ref(FAT_THIAMIN, code, fields)
+        return extra
+
     def v03(self, record, sid):
         routes = self.routes[sid]
         check(
@@ -378,6 +462,7 @@ class Adapters:
                     "MR_DERIVATIVE_MISMATCH",
                 )
                 evidence.update(
+                    **self.mr_review(card, prepared),
                     prepared_source_ref=ref(MINERALS, code, prepared),
                     prepared_variant=prepared["variant"],
                 )
@@ -775,6 +860,22 @@ class Adapters:
         }
         if key == "rice":
             check(url == original["url"], "RICE_LOCATOR_MISMATCH")
+            matrix = self.docs[RICE_VARIANTS]
+            policy = self.docs[RICE_REVIEW]
+            variants = [v["id"] for v in matrix["variants"]]
+            check(
+                matrix["candidate"] == policy["candidate"] == sid
+                and policy["artifact_ref"] == "source-manifest.json:rice"
+                and len(set(variants)) == len(variants),
+                "RICE_REVIEW_MISMATCH",
+            )
+            result.update(
+                variant_ids=variants,
+                variant_matrix_ref=ref(RICE_VARIANTS, sid, matrix),
+                rights=rights(policy["disposition"], ref(RICE_REVIEW, sid, policy)),
+                rights_scope=policy["scope"],
+                whole_artifact_license=policy["whole_artifact_license"],
+            )
         else:
             check(
                 url == row["lineage_comparison"]["army_url"]
