@@ -139,6 +139,7 @@ def test_real_lunch_preserves_the_frozen_week(technical_week):
     assert assessment == service.assess(home_id, week.plan.id, lunch.id)
     assert assessment.selection.status is LunchSelectionStatus.MISSING_EVIDENCE
     assert assessment.selection.proposal is None
+    assert "NO_QUALIFIED_STRUCTURE" in assessment.selection.reasons
     (attendee,) = assessment.attendees
     assert attendee.member_id == UUID(frozen["members"][0]["member_id"])
     assert attendee.target_kcal is None
