@@ -4,7 +4,7 @@
 **Date:** 2026-12-12
 **Owner decision:** [bulk retention and publication](owner-decision-bulk-retain-and-publish-recipe-corpus-2026-12-12.md)
 **Issue / parent delivery:** #320 / #380
-**Accepted implementation-design base:** `cfa25001615de036490393e04b7f1f578161d3bc`
+**Accepted implementation-design base:** `cfa25001615de036490393e04b7f1f578161d3bc`; parent whitespace-only correction `9a51ee069e39f00607bd46a50fc4a99411dacbb3` must be included in the reviewed integration base.
 **Frozen accounting baseline:** `0c604ef8d86d3d5921ed8869797926467d0f8ca3`
 
 ## FACT
@@ -16,7 +16,7 @@ The retained-corpus accounting currently represents 1,039 source memberships, no
 - the FNS-430 derivative currently contains 533 panel fields and 370 ingredient-fact rows;
 - 214 MR 2.4.0162-19 cards have an existing raw-source bundle in `data/seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json`;
 - some School2022, USSR82 and historical families are represented by crosswalks, indexes, route records or source references rather than full recipe text;
-- the FNS-430 original PDF and curation archive are recorded as unavailable in the artifact-recovery audit. The 41-card derivative remains available in the repository.
+- the FNS-430 original PDF and curation archive were recovered and verified according to the [2026-12-11 recovery audit](retained-source-recovery-audit-2026-12-11.md) and its machine-readable receipt. The original PDF SHA-256 is `36582eae02afef1fbb3e9b5ae3e1a2409c73bb84a60e8c40d53e486fad56169e`. The PDF and private archives are not in the repository; the 41-card derivative is available. Preserve verified recovery provenance without claiming access to private bytes during the build.
 
 The frozen ledger and existing validator pin 17 source inputs and five extraction artifacts. These pins protect accounting and source identity; they do not grant recipe, nutrition, rights or Planner authority.
 
@@ -41,7 +41,7 @@ One command must reconcile every frozen source membership into exactly one durab
    - `reconciliation.json` — exact input-to-output accounting, cohort counts, outcome counts, source-payload availability and grouped exceptions.
 3. Include the 998 inventory memberships and all 41 FNS-430 cards. Do not count ingredient rows as additional recipe memberships.
 4. Preserve each inventory row and its exact `cohort`, `source_id`, `source_ref`, `source_ref_key`, optional source digest, edition/variant identifiers, known cross-links and unknown fields. Preserve exact source-native identifiers; never deduplicate by title.
-5. Resolve available source records deterministically by exact source keys. Where the source payload already exists in the repository and its use is permitted, retain a precise record locator and payload digest. For MR 2.4.0162-19, link the exact section-scoped card in the existing 214-card bundle and preserve its raw-card SHA-256. For FNS-430, link each exact source-native card and its matching ingredient-fact rows without claiming the original PDF is recovered.
+5. Resolve available source records deterministically by exact source keys. Where the source payload already exists in the repository and its use is permitted, retain a precise record locator and payload digest. For MR 2.4.0162-19, link the exact section-scoped card in the existing 214-card bundle and preserve its raw-card SHA-256. For FNS-430, link each exact source-native card and its matching ingredient-fact rows while distinguishing verified historical recovery from original PDF availability in the frozen repository inputs.
 6. Use explicit truthful availability states, at minimum:
    - `RAW_SOURCE_CAPTURED`;
    - `STRUCTURED_DERIVATIVE_AVAILABLE`;
@@ -57,7 +57,7 @@ One command must reconcile every frozen source membership into exactly one durab
 8. Keep rights/use, source-byte availability, scientific qualification and Planner eligibility as independent dimensions. Every generated source record must explicitly remain `planner_eligible=false` and `recipe_version_id=null`.
 9. Where rights are unknown or redistribution is not authorized, do not copy source text or structured payload into the generated public catalogue. Retain the allowed metadata, exact locator, source/derivative digest and rights state; point to the existing restricted archive when a valid authorized locator is already recorded. Never invent a private locator.
 10. Normalize only structural metadata deterministically. Do not rewrite quantities, units, ingredient identities, source text, nutrition, allergens, yield, serving facts or technology.
-11. Group exceptions by common cause in the receipt while retaining a per-membership outcome. One exception must not abort the entire batch; invalid input pins or an ambiguous source identity must fail the build rather than produce a misleading complete receipt.
+11. Group exceptions by common cause in the receipt while retaining a per-membership outcome. A per-membership ambiguous source locator produces `IMPORT_ERROR`, retains the membership and marks the batch incomplete; unrelated rows continue. Invalid input pins, malformed membership ledgers or duplicate membership identities fail closed before publishing outputs.
 12. Re-running against byte-identical inputs must produce byte-identical outputs. A check mode must compare generated bytes and fail on drift. Existing accepted RecipeVersions, source bundles, input files and historical receipts remain immutable.
 
 ## NON-GOALS
@@ -76,7 +76,7 @@ One command must reconcile every frozen source membership into exactly one durab
 - Backend/source truth remains deterministic and backend-owned; `AI_ENABLED=false` is the only supported mode required.
 - The builder is a developer/data-curation script, not a runtime service.
 - Preserve the existing `SourceDocument → SourceCard → SourceVariant` model for records that already satisfy its raw-text contract. Do not weaken `SourceCardInput` to accept references.
-- Use only repository inputs whose exact Git blob hashes match the frozen pins. Verify all 17 source-input pins and all five extraction pins before generation.
+- Use only repository inputs whose exact Git blob hashes match the frozen pins. Verify all 17 source-input pins and all five extraction pins before generation. Additionally pin the exact MR raw bundle Git blob `9210458b9ad81aa3650eccad7935519f8d375432` at `data/seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json`; verify its blob identity and each referenced raw-card hash. Explicitly pin every additional consumed repository input not covered by the existing validator.
 - Never change the existing migration number or consume a new one.
 - The generated package is versioned source-catalogue data and must be reproducible from a clean checkout.
 
@@ -123,7 +123,7 @@ Required tests:
 2. Every input membership appears exactly once; no output membership is unaccounted; no duplicate stable membership key.
 3. Exact source locator/key and pinned Git blob identity are preserved.
 4. MR section-scoped identity resolves all 214 cards without merging repeated card numbers across appendices; raw-card hashes match the existing bundle.
-5. FNS-430 resolves all 41 cards and the exact 370 ingredient rows by source page; the missing PDF remains unavailable.
+5. FNS-430 resolves all 41 cards and the exact 370 ingredient rows by source page; the original PDF remains outside the frozen repository inputs, with verified recovery provenance retained.
 6. PR4, School2022, USSR82, DC4 and Recipe Assembly source families retain all rows, including reference-only records.
 7. Same-title different-ID records remain separate; only explicit crosswalk relationships produce edition/duplicate links.
 8. Rights-unknown records do not leak raw payload into public generated output.
