@@ -1,3 +1,19 @@
+## 14 декабря 2026 · #380 · Сверка корпуса завершена
+
+В рамках [поручения владельца](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7697407232) пакетно сохранены 1 039 из 1 039 записей. Каждая учтена один раз, ошибок импорта нет. Не расширять корпус и не возобновлять поштучную квалификацию ради хранения. [Квитанция и воспроизведение](../docs/family-food/retained-source-catalogue-v1-2026-12-14.md) · [CI, независимые проверки и подтверждение слияния](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7698116056).
+
+На ветке поставки до слияния разрешено только завершение проверки и доставки #380. На `main` после проверенного слияния эта поставка закрыта. Прежние указания о продолжении перебора карточек ниже относятся к истории. [#320](https://github.com/Mitronomik/family-food-os/issues/320) остаётся открытой. Никаких назначений семье, активации Planner или развёртывания не было.
+
+Точное дерево выпуска до обновления документации — `13490bbf7625c048993b10e92e13dadc4596ad10`, коммит `1beb683bf0037d2f2ff5a8d89caa213abd56756f`. Входы и восстановление описаны в [реестре](../docs/family-food/retained-source-catalogue-v1-2026-12-14.md). Проверка из чистой копии — `AI_ENABLED=false python3 -m scripts.build_retained_source_catalogue --check`. Сохранены 222 исходные карточки или фрагмента, 229 структурированных записей, 568 индексов, 14 ссылок и 6 записей с недоступными байтами. Для всех записей назначение в Planner выключено.
+
+[Контракт #385](https://github.com/Mitronomik/family-food-os/pull/385#issuecomment-7697878658) принят коммитом `2d49f3a8a4e763334da567daa33c9241554b625c`, 4/4 CI. На `b8bdf39526b54f6383dba4de70c0ad0cce283cf1` [повторное исполнение](https://github.com/Mitronomik/family-food-os/actions/runs/49282240380/job/151627770470) подтвердило 4/4 точных повтора V2, 0 активаций. [PR10](https://github.com/Mitronomik/family-food-os/actions/runs/49282240374/job/151627770321) сохранил оба эталона. В уточнённом выпуске сверены 77 входов, 214 карточек МР, 41 карточка FNS, 370 строк ингредиентов. Две чистые сборки совпали, `EXACT_REPLAY` и `CHECK_PASS`. Локально 27 тестов импорта и 327 профильных тестов прошли. Итоги хранения — 450 без квалификации, 588 справочных, одна подтверждённая связь. Состояние [#320](https://github.com/Mitronomik/family-food-os/issues/320) по-прежнему открыто.
+
+- SHA-256 records.jsonl — `6d6e95927348a1fcb277f532cbd018f5216a5755e23c76bc567fbeba9df8d43c`
+- SHA-256 reconciliation.json — `4e534bf5661a0f3c734f09ed7b0b3b2c447481afc4e6950a5916e8d8b8fe6d22`
+- SHA-256 manifest.json — `86b138a6a828e26c1f27f0d515fd6edff7d13f7a8337aaf192abd993749e2ace`
+
+## Предыдущие этапы
+
 ## 12 декабря — #380: bulgur + cabbage R2 ordinary writer PASS
 
 Exact installed HEAD `71132082ea3dfe007d2af0a4f771f1722ea5336f`: **32/32 workflows SUCCESS**. Actual [ordinary production-policy writer receipt](https://github.com/Mitronomik/family-food-os/actions/runs/48921002928/job/150459918913) in disposable nonpersonal DC4, `AI_ENABLED=false`: 4 FRESH / 4 EXACT_REPLAY / 48 available fields / 0 activation; School2022 V2 36 passed, legacy 233 passed; Core 11/11 SUCCESS; PR10 and Docs SUCCESS. Stable version IDs and exact positive ordinary path. Relative to accepted potato+beet: +2 inactive roots, +2 RecipeVersions, +2 prepared profiles, +24 available fields; cumulative 4 / 48 / 168 UNKNOWN. This is a disposable CI database, not deployed production or household release. [R2 acceptance + actual execution evidence](../docs/family-food/school2022-bulgur-cabbage-form-resource-r2-2026-12-12.md#actual-ordinary-publication-receipt--installed-head-2026-12-12). Exact R2 authority/pins unchanged. No activation, household assignment, deployment or merge. Full #320 retained-corpus qualification and independent final PR QA remain open; rice and all unaccepted candidates remain HOLD. #380 remains Draft.

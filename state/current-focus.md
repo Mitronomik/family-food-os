@@ -1,3 +1,13 @@
+## 14 декабря 2026 · #380 · Сверка корпуса завершена
+
+В рамках [поручения владельца](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7697407232) пакетно сохранены 1 039 из 1 039 записей. Каждая учтена один раз, ошибок импорта нет. Не расширять корпус и не возобновлять поштучную квалификацию ради хранения. [Квитанция и воспроизведение](../docs/family-food/retained-source-catalogue-v1-2026-12-14.md) · [CI, независимые проверки и подтверждение слияния](https://github.com/Mitronomik/family-food-os/pull/380#issuecomment-7698116056).
+
+На ветке поставки до слияния разрешено только завершение проверки и доставки #380. На `main` после проверенного слияния эта поставка закрыта. Прежние указания о продолжении перебора карточек ниже относятся к истории. [#320](https://github.com/Mitronomik/family-food-os/issues/320) остаётся открытой. Никаких назначений семье, активации Planner или развёртывания не было.
+
+Следующая цель по [основному плану, раздел 5](../docs/family-food/master-roadmap.md#5-canonical-master-sequence) — [один составной обед для взрослых](../docs/family-food/menu-first-qualification-contract-2026-12-02.md) через штатные сервисы с индивидуальными порциями, проверкой исключений и воспроизводимым расчётом Shopping V2 с учётом Pantry. Нужен отдельный допуск к выполнению. Другие приёмы пищи и диагностическая неделя следуют за положительным результатом. PR10-A2/D3 и Gate 2 сохраняют прежние критерии.
+
+## Предыдущие этапы
+
 ## 2026-12-12 — OWNER DECISION: bulk-retain and publish all retained source records
 
 Owner explicitly changes #380 execution strategy: no per-recipe manual qualification is required merely to preserve or publish the source-catalogue record. Bulk-retain every source membership actually present in the frozen inputs, preserve exact source/edition/variant identity, payload/locator/digest and unknown fields, keep all variants and cross-links, and publish browseable source records with explicit states (retained-unqualified, reference-only, duplicate/edition link, or source bytes unavailable). Apply deterministic batch normalization; route exceptions by shared cause; reconcile every input to an auditable outcome; make replay idempotent. Do not silently drop records.
