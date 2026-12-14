@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from app.domain.composite_lunch_selection import LunchSelectionStatus
 from app.domain.initial_admission_projection import (
     assignment_rows,
     member_snapshot_digest,
@@ -25,7 +26,10 @@ from app.services.culinary_lunch import (
     culinary_decision,
     verify_archived_lunches,
 )
-from app.services.initial_composite_week import InitialCompositeWeekService
+from app.services.initial_composite_week import (
+    InitialCompositeWeekService,
+    InitialSlotUnavailable,
+)
 from app.services.initial_week_pool import verify_scored_pools
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
@@ -260,9 +264,20 @@ def test_asserted_class_does_not_authorize_unproved_assignments(case, defect):
         option = replace(option, rule=replace(option.rule, version=2))
     elif defect == "coverage":
         option = replace(option, rule=replace(option.rule, coverage="EVENT"))
-    reason = "INFEASIBLE" if defect == "missing_side" else "MISSING_EVIDENCE"
-    with pytest.raises(CurrentAdmissionUnavailable, match=reason):
+    with pytest.raises(InitialSlotUnavailable) as failure:
         _evaluate(slot, option, bundle, revoked=defect == "withdrawn")
+    error = failure.value
+    assert (error.day, error.position) == (slot.day, slot.position)
+    if defect == "missing_side":
+        assert error.status is LunchSelectionStatus.INFEASIBLE
+        assert error.reasons == ("NO_ADMISSIBLE_FIXED_COMBINATION",)
+        assert "Нет сочетания, подходящего всем участникам." in str(error)
+    else:
+        assert error.status is LunchSelectionStatus.MISSING_EVIDENCE
+        assert error.reasons == ("CULINARY_EVIDENCE_UNAVAILABLE",)
+        assert "Не удалось подтвердить применимость кулинарного правила." in str(error)
+    assert error.status.value not in str(error)
+    assert all(reason not in str(error) for reason in error.reasons)
 
 
 @pytest.mark.parametrize(

@@ -23,7 +23,7 @@ from app.persistence.sqlalchemy_core.initial_week import (
 )
 from app.services.culinary_lunch import PITTA_LUNCH, culinary_decision
 from app.services.initial_admission_history import HistoricalQualification
-from app.services.initial_week_qualification import CurrentAdmissionUnavailable
+from app.services.initial_composite_week import InitialSlotUnavailable
 from app.services.meal_plan_contracts import MealPlanPersistenceConflictError
 from app.tests import initial_week_qualification as technical
 from app.tests.persistence.test_initial_week_generation import (
@@ -220,9 +220,16 @@ def test_sqlite_class_fresh_replay_conflict_shopping_and_historical_read(
         assert result.shopping_list.meal_plan_id == saved.plan.id
         before = _data_rows(path)
         source.revoked_fact = "test-fact-" + seed.versions[technical.GOULASH]
-        with pytest.raises(CurrentAdmissionUnavailable):
+        with pytest.raises(InitialSlotUnavailable) as generation:
             _generate(engine, source, seed)
-        with pytest.raises(CurrentAdmissionUnavailable):
+        with pytest.raises(InitialSlotUnavailable) as purchase:
             shopping.generate_diagnostic(seed.household, saved.plan.id)
+        for error in (generation.value, purchase.value):
+            assert (error.day, error.position) == (WEEK, 1)
+            assert error.reasons == ("CULINARY_EVIDENCE_UNAVAILABLE",)
+            assert str(error) == (
+                f"{WEEK:%d.%m.%Y}, приём пищи №1. "
+                "Не удалось подтвердить применимость кулинарного правила."
+            )
         assert _receipt(engine, source, seed.household, saved.plan.id) == receipt
         assert _data_rows(path) == before

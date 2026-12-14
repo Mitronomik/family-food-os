@@ -7,13 +7,14 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from app.db.config import DatabaseConfig
+from app.domain.composite_lunch_selection import LunchSelectionStatus
 from app.domain.initial_admission_projection import (
     assignment_rows,
     member_snapshot_digest,
@@ -36,6 +37,8 @@ from app.seed.dc4_a3_russian_step_corrections import (
     seed_dc4_a3_russian_step_corrections,
 )
 from app.services.composite_lunch_selection import _nutrient_units
+from app.services.initial_admission_history import InitialAdmissionHistoryInvalid
+from app.services.initial_composite_week import InitialSlotUnavailable
 from app.services.initial_week_nutrition import nutrition_fingerprint
 from app.services.initial_week_qualification import (
     CurrentAdmissionUnavailable,
@@ -411,6 +414,70 @@ def _assert_empty_plan_and_shopping(path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         for table in tables:
             assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
+
+
+@pytest.mark.parametrize("covered_days", [1, 6])
+def test_partial_lunch_coverage_identifies_first_gap_without_partial_write(
+    seed, tmp_path, monkeypatch, covered_days
+):
+    source = TechnicalWeekSource(seed.archive)
+    path = tmp_path / "partial.sqlite"
+    original = TechnicalEpoch.options_for_slot
+    visited = []
+    gap = WEEK + timedelta(days=covered_days)
+
+    def limited(epoch, slot):
+        visited.append(slot.day)
+        return original(epoch, slot) if slot.day < gap else ()
+
+    with _fresh_db(path, seed) as engine:
+        with monkeypatch.context() as patch:
+            patch.setattr(TechnicalEpoch, "options_for_slot", limited)
+            with pytest.raises(InitialSlotUnavailable) as failure:
+                _generate(engine, source, seed)
+        assert visited == [WEEK + timedelta(days=i) for i in range(covered_days + 1)]
+        error = failure.value
+        assert (error.day, error.position) == (gap, 1)
+        assert error.status is LunchSelectionStatus.MISSING_EVIDENCE
+        assert error.reasons == ("NO_QUALIFIED_STRUCTURE",)
+        assert str(error) == (
+            f"{gap:%d.%m.%Y}, приём пищи №1. "
+            "Источник не предоставил ни одного подтверждённого варианта."
+        )
+        _assert_empty_plan_and_shopping(path)
+        saved = _generate(engine, source, seed)
+        _assert_fresh_graph(saved, seed)
+        assert _generate(engine, source, seed) == saved
+
+
+def test_archived_portion_must_cover_even_the_last_standalone_recipient(
+    seed, tmp_path, monkeypatch
+):
+    source = TechnicalWeekSource(seed.archive)
+    original = source.restore_qualification
+    path = tmp_path / "partial-archive.sqlite"
+
+    def incomplete(home, week, policy, candidates, decision, context, assignments):
+        grant = original(home, week, policy, candidates, decision, context, assignments)
+        if decision.id != "PORTION":
+            return grant
+        (omitted,) = (
+            assignment_scope_digest(row)
+            for row in assignments
+            if row["day"] == (WEEK + timedelta(days=6)).isoformat()
+            and row["member_id"] == str(seed.members[1])
+            and row["source_kind"] == "COOK_RECIPE"
+        )
+        assert omitted in grant.applicable_assignments
+        return replace(
+            grant, applicable_assignments=grant.applicable_assignments - {omitted}
+        )
+
+    monkeypatch.setattr(source, "restore_qualification", incomplete)
+    with _fresh_db(path, seed) as engine:
+        with pytest.raises(InitialAdmissionHistoryInvalid, match="Архивное решение"):
+            _generate(engine, source, seed)
+        _assert_empty_plan_and_shopping(path)
 
 
 def test_default_factory_without_current_authority_keeps_plan_and_shopping_empty(

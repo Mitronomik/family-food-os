@@ -11,6 +11,7 @@ from types import MappingProxyType
 from uuid import UUID, uuid4
 
 from app.domain.composite_lunch_selection import (
+    LunchSelection,
     LunchSelectionStatus,
     select_initial_lunch,
 )
@@ -73,6 +74,30 @@ from app.services.reference_methodology import (
 
 PLANNER_VERSION = "initial-composite-lunch-v1"
 CONFIG_VERSION = "initial-composite-week-v1"
+
+
+class InitialSlotUnavailable(CurrentAdmissionUnavailable):
+    """Keep structured diagnostics without embedding source or member data in the message."""
+
+    def __init__(self, slot: InitialWeekSlot, selection: LunchSelection):
+        self.day = slot.day
+        self.position = slot.position
+        self.status = selection.status
+        self.reasons = selection.reasons
+        messages = {
+            LunchSelectionStatus.INVALID_INPUT: "Проверьте исходные данные для подбора.",
+            LunchSelectionStatus.UNSUPPORTED_ROLE: "Этот вид приёма пищи пока не поддерживается.",
+            LunchSelectionStatus.UNSUPPORTED_REPRESENTATION: "Такой состав приёма пищи пока не поддерживается.",
+            LunchSelectionStatus.SEARCH_LIMIT: "Достигнут предел перебора вариантов.",
+            LunchSelectionStatus.INFEASIBLE: "Нет сочетания, подходящего всем участникам.",
+            LunchSelectionStatus.MISSING_EVIDENCE: "Недостаточно данных для подтверждения варианта.",
+        }
+        message = messages.get(self.status, "Не удалось подобрать вариант.")
+        if self.reasons == ("NO_QUALIFIED_STRUCTURE",):
+            message = "Источник не предоставил ни одного подтверждённого варианта."
+        elif self.reasons == ("CULINARY_EVIDENCE_UNAVAILABLE",):
+            message = "Не удалось подтвердить применимость кулинарного правила."
+        super().__init__(f"{self.day:%d.%m.%Y}, приём пищи №{self.position}. {message}")
 
 
 @dataclass(frozen=True)
@@ -249,9 +274,7 @@ class InitialCompositeWeekService:
                 slot, eligible
             )["options"]
         if selected.status is not LunchSelectionStatus.PROPOSED:
-            raise CurrentAdmissionUnavailable(
-                "Подбор первичного обеда закрыт: " + selected.status.value
-            )
+            raise InitialSlotUnavailable(slot, selected)
         reference = selected.evidence_pins[0]
         return (
             selected,
