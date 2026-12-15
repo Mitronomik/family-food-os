@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 'f7c378055f0145f85f6c0b1c7b0e8ac908b98b41'
+          ref: 'a8b86c0d713556d360401e4858d7f1e84b877d97'
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -27,7 +27,7 @@ jobs:
       - name: Exact candidate lint, format and diff check
         shell: bash
         env:
-          EXPECTED_HEAD: 'f7c378055f0145f85f6c0b1c7b0e8ac908b98b41'
+          EXPECTED_HEAD: 'a8b86c0d713556d360401e4858d7f1e84b877d97'
           EXPECTED_BASE: '223ee498a2c135e2912ee3c01312c5125f182482'
         run: |
           set -euo pipefail
