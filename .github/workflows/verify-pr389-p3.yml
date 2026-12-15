@@ -1,0 +1,56 @@
+name: PR389 P3 exact-head static verification
+
+on:
+  push:
+    branches:
+      - 'codex/verify-pr389-p3-f7c3780'
+    paths:
+      - '.github/workflows/verify-pr389-p3.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  preview-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 'f7c378055f0145f85f6c0b1c7b0e8ac908b98b41'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'ruff==0.16.8'
+      - name: Exact candidate lint, format and diff check
+        shell: bash
+        env:
+          EXPECTED_HEAD: 'f7c378055f0145f85f6c0b1c7b0e8ac908b98b41'
+          EXPECTED_BASE: '223ee498a2c135e2912ee3c01312c5125f182482'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git merge-base "$EXPECTED_BASE" HEAD)" = "$EXPECTED_BASE"
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+          python -m ruff --version
+          files=(
+            backend/app/services/single_lunch_preview.py
+            backend/app/services/initial_week_recipe_facts.py
+            backend/app/persistence/sqlalchemy_core/composite_lunch_read.py
+            backend/app/tests/persistence/test_single_lunch_preview.py
+          )
+          git hash-object "${files[@]}"
+          lint=0
+          format=0
+          diff=0
+          working=0
+          python -m ruff check "${files[@]}" || lint=$?
+          python -m ruff format --check "${files[@]}" || format=$?
+          git diff --check "$EXPECTED_BASE"...HEAD || diff=$?
+          git diff --check || working=$?
+          printf 'lint=%s format=%s pr_diff=%s working_diff=%s\n' "$lint" "$format" "$diff" "$working"
+          test "$lint" = 0 && test "$format" = 0 && test "$diff" = 0 && test "$working" = 0
