@@ -292,9 +292,12 @@ class SqlAlchemyMealPlanRepository:
         pinned: set[UUID] = set()
         for event in events:
             if event.source_kind is MealSourceKind.COOK_RECIPE:
-                if not isinstance(event.recipe_version_id, UUID):
-                    raise MealPlanPersistenceConflictError("Missing COOK_RECIPE pin.")
-                pinned.add(event.recipe_version_id)
+                # UUID equality uses int, while SQLAlchemy binds hex. Reject
+                # overrides of either representation before deduplication.
+                pin = event.recipe_version_id
+                if type(pin) is not UUID or type(pin.int) is not int:
+                    raise MealPlanPersistenceConflictError("Invalid COOK_RECIPE pin.")
+                pinned.add(pin)
         if not pinned:
             return
         versions = food_recipe_versions_table.c

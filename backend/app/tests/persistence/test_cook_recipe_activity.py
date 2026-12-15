@@ -6,7 +6,7 @@ from dataclasses import fields, replace
 from decimal import Decimal
 from enum import StrEnum
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from app.domain.meal_compositions import (
@@ -83,6 +83,28 @@ def _manual(engine, prior, last, status=MealPlanStatus.CONFIRMED):
             for e in prior.events
         ],
     )
+
+
+def test_uuid_comparison_and_storage_cannot_identify_different_recipes(week):
+    path, engine, prior, versions, _, _ = week
+    active = versions["SECOND_TEST"]
+    inactive = versions["FIRST_TEST"]
+    _deactivate(path, "FIRST_TEST")
+
+    class OtherPin(UUID):
+        @property
+        def hex(self):
+            return inactive.hex
+
+    # A set would merge this with the earlier active pin, but SQLAlchemy
+    # would bind the inactive version for the last event.
+    last = OtherPin(int=active.int)
+    assert last == prior.events[0].recipe_version_id and last.hex == inactive.hex
+    before = _data_rows(path)
+    with pytest.raises(MealPlanValidationError, match="Invalid COOK_RECIPE pin") as err:
+        _manual(engine, prior, last)
+    assert type(err.value.__cause__) is MealPlanPersistenceConflictError
+    assert _data_rows(path) == before
 
 
 def test_old_pin_of_active_owner_is_not_replaced_by_latest(week):
