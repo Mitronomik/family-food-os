@@ -52,7 +52,9 @@ from app.tests.persistence.test_initial_week_generation import (
     _fresh_db,
     _generate,
 )
-from app.tests.persistence.test_initial_week_generation import seed as seed  # noqa: PLC0414
+from app.tests.persistence.test_initial_week_generation import (
+    seed as seed,  # noqa: PLC0414
+)
 from app.tests.test_initial_admission_receipt_migration import _data_rows
 from sqlalchemy import event as sql_event
 
@@ -613,7 +615,7 @@ def test_changed_energy_input_rejects_stale_preview_policy(seed, scenario):
     first = service.preview_lunch(seed.household, WEEK, 1)
     homes = create_household_service(engine)
     homes.update_household_member(
-        seed.household, seed.members[0], {"weight_kg": Decimal("80")}
+        seed.household, seed.members[0], {"weight_kg": Decimal(80)}
     )
     before = _data_rows(path)
     with pytest.raises(LunchPreviewUnavailable) as failed:
@@ -841,7 +843,7 @@ def test_preview_rejects_conflicting_masses_across_admitted_pins(
         joint = first.joint_portions
         offers = {m: dict(row) for m, row in joint.choices_by_member.items()}
         (choice,) = offers[member][version]
-        offers[member][version] = (replace(choice, edible_mass_g=Decimal("80")),)
+        offers[member][version] = (replace(choice, edible_mass_g=Decimal(80)),)
         second = replace(
             first,
             qualification_pin=self.other_pin,
@@ -896,7 +898,7 @@ def test_reissued_energy_targets_change_the_exhaustive_small_pool_winner(
     # of the preview. The only possible complete menus are common MAIN + SIDE.
     new_targets = {
         p.id: calculate_member_reference_target(
-            replace(p, weight_kg=Decimal("110")), as_of_date=WEEK
+            replace(p, weight_kg=Decimal(110)), as_of_date=WEEK
         ).reference_energy_kcal
         * Decimal("0.35")
         for p in people
@@ -931,7 +933,7 @@ def test_reissued_energy_targets_change_the_exhaustive_small_pool_winner(
     scope = documents["policy"]["scope"]
     for person in people:
         updated = homes.update_household_member(
-            seed.household, person.id, {"weight_kg": Decimal("110")}
+            seed.household, person.id, {"weight_kg": Decimal(110)}
         )
         method = reference.get_current_selection(seed.household, person.id)
         profile = member_snapshot_digest(pin_member_reference(uuid4(), updated, method))
@@ -1064,7 +1066,7 @@ def test_preview_preserves_physical_and_search_failures(
             offers[member][version] = None
         elif defect == "unapproved-batch":
             components = tuple(
-                replace(c, batch_factors=frozenset({Decimal("3")}))
+                replace(c, batch_factors=frozenset({Decimal(3)}))
                 if c.recipe_version_id == version
                 else c
                 for c in components
