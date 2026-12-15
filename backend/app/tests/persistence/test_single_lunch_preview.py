@@ -563,6 +563,7 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
     assert {p.member_id for p in sides} == set(seed.members)
     assert _data_rows(path) == before
 
+
 def test_changed_energy_input_rejects_stale_preview_policy(seed, scenario):
     engine, source, path = scenario
     service = create_single_lunch_preview_service(engine, source)
@@ -633,9 +634,7 @@ def test_incomplete_required_composition_is_not_infeasibility(seed, scenario):
     assert _data_rows(path) == before
 
 
-def test_foreign_household_cannot_use_another_households_preview_source(
-    seed, scenario
-):
+def test_foreign_household_cannot_use_another_households_preview_source(seed, scenario):
     engine, source, path = scenario
     service = create_single_lunch_preview_service(engine, source)
     first = service.preview_lunch(seed.household, WEEK, 1)
