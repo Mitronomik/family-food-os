@@ -46,7 +46,7 @@ from app.services.initial_week_qualification import (
     InitialWeekSlot,
 )
 from app.services.initial_week_recipe_facts import (
-    validate_assignment_membership,
+    validate_active_assignments,
     validate_initial_options,
 )
 from app.services.meal_plan_composition_admission import _effective_foods
@@ -331,6 +331,23 @@ def _project(slot, selected, eligible, *, rule=PITTA_LUNCH):
 
 
 class SingleLunchPreviewService:
+    _rule = PITTA_LUNCH
+
+    def _qualify(self, scope, epoch, slot, options):
+        validate_initial_options(scope.plans, scope, self._nutrition, options, cache={})
+        return qualify_culinary_options(epoch, slot, options)
+
+    def _selected_role(self, scope, epoch, slot, options, portions, selected, evidence):
+        validate_active_assignments(
+            scope.plans,
+            tuple((p.recipe_version_id, p.member_id) for p in portions),
+            members=set(slot.member_ids),
+            effective=slot.exclusions_by_member,
+        )
+        return SelectedRole(
+            selected.evidence_pins[0], evidence.get(selected.evidence_pins[0])
+        )
+
     def __init__(
         self,
         read_scope_factory,
@@ -414,7 +431,7 @@ class SingleLunchPreviewService:
                     epoch.assignments,
                 )
                 policy_material, candidate_material = epoch.preview_materials(slot)
-                scope_document = _scope_document(household, week, slot)
+                scope_document = _scope_document(household, week, slot, rule=self._rule)
                 declared_scope = _verified_json(policy_material, policy)
                 if _json_bytes(declared_scope) != _json_bytes(scope_document):
                     raise LunchPreviewUnavailable(
@@ -434,16 +451,13 @@ class SingleLunchPreviewService:
                         PreviewFailure.EDITION, stage=stage, location=location
                     )
                 if any(
-                    o.rule != PITTA_LUNCH or o.standalone or o.joint_portions is None
+                    o.rule != self._rule or o.standalone or o.joint_portions is None
                     for o in options
                 ):
                     raise LunchPreviewUnavailable(
                         PreviewFailure.UNSUPPORTED, stage=stage, location=location
                     )
-                validate_initial_options(
-                    scope.plans, scope, self._nutrition, options, cache={}
-                )
-                eligible, evidence = qualify_culinary_options(epoch, slot, options)
+                eligible, evidence = self._qualify(scope, epoch, slot, options)
                 if _json_bytes(declared["eligible_pool"]) != _json_bytes(
                     slot_pool_projection(slot, eligible)
                 ):
@@ -467,13 +481,10 @@ class SingleLunchPreviewService:
                     raise LunchPreviewUnavailable(
                         reason, stage=stage, location=location
                     )
-                portions, batch = _project(slot, selected, eligible)
+                portions, batch = _project(slot, selected, eligible, rule=self._rule)
                 stage = "assignments"
-                validate_assignment_membership(
-                    scope.plans,
-                    tuple((p.recipe_version_id, p.member_id) for p in portions),
-                    members=set(slot.member_ids),
-                    effective=slot.exclusions_by_member,
+                role = self._selected_role(
+                    scope, epoch, slot, eligible, portions, selected, evidence
                 )
                 context = {
                     "scope": scope_document,
@@ -482,9 +493,6 @@ class SingleLunchPreviewService:
                     "portions": _canonical(portions),
                     "batch": _canonical(batch),
                 }
-                role = SelectedRole(
-                    selected.evidence_pins[0], evidence.get(selected.evidence_pins[0])
-                )
                 bases = self._bases(epoch, assignments, context, portions, role)
                 if (epoch.policy, epoch.candidates, epoch.assignments) != (
                     policy,

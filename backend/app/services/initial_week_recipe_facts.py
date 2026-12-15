@@ -58,6 +58,12 @@ def _read_facts(plans, catalogue, nutrition, version_id):
     facts = _validate_recipe(
         plans.get_diagnostic_recipe_facts({version_id}).get(version_id)
     )
+    return _profile_facts(catalogue, nutrition, detail, facts)
+
+
+def _profile_facts(catalogue, nutrition, detail, facts):
+    version = detail.version
+    version_id = version.id
     if facts.source_document_sha256 != version.source_document_sha256:
         raise CurrentAdmissionUnavailable(
             "Источник текущей рецептуры расходится со снимком состава."
@@ -151,36 +157,39 @@ def validate_initial_options(plans, catalogue, nutrition, options, *, cache) -> 
             if key not in cache:
                 cache[key] = _read_facts(plans, catalogue, nutrition, version_id)
             facts = cache[key]
-            if (
-                row.source_pin != facts.source_pin
-                or row.nutrition_pin != facts.nutrition_pin
-                or row.nutrients_per_serving != facts.nutrients
-                or row.kcal_per_serving != facts.kcal
-            ):
-                raise CurrentAdmissionUnavailable(
-                    "Основания источника или нутриентные значения расходятся с каталогом."
-                )
-            declared = row.present_food_ids
-            if (
-                not isinstance(declared, frozenset)
-                or not all(
-                    isinstance(food_id, UUID) and food_id.version == 4
-                    for food_id in declared
-                )
-                or not facts.known_foods.issubset(declared)
-                or (facts.locally_complete and facts.known_foods != declared)
-            ):
-                raise CurrentAdmissionUnavailable(
-                    "Заявленный состав расходится с каноническими ингредиентами."
-                )
-            # A qualified source can identify additional nested ingredients. It
-            # cannot create new canonical foods or override a locally closed recipe.
-            for food_id in declared - facts.known_foods:
-                food = catalogue.food_ingredients.get(food_id)
-                if food is None or food.id != food_id or not food.is_active:
-                    raise CurrentAdmissionUnavailable(
-                        "Дополнительный ингредиент отсутствует в действующем каталоге."
-                    )
+            _validate_option_facts(catalogue, row, facts)
+
+
+def _validate_option_facts(catalogue, row, facts):
+    if (
+        row.source_pin != facts.source_pin
+        or row.nutrition_pin != facts.nutrition_pin
+        or row.nutrients_per_serving != facts.nutrients
+        or row.kcal_per_serving != facts.kcal
+    ):
+        raise CurrentAdmissionUnavailable(
+            "Основания источника или нутриентные значения расходятся с каталогом."
+        )
+    declared = row.present_food_ids
+    if (
+        not isinstance(declared, frozenset)
+        or not all(
+            isinstance(food_id, UUID) and food_id.version == 4 for food_id in declared
+        )
+        or not facts.known_foods.issubset(declared)
+        or (facts.locally_complete and facts.known_foods != declared)
+    ):
+        raise CurrentAdmissionUnavailable(
+            "Заявленный состав расходится с каноническими ингредиентами."
+        )
+    # A qualified source can identify additional nested ingredients. It
+    # cannot create new canonical foods or override a locally closed recipe.
+    for food_id in declared - facts.known_foods:
+        food = catalogue.food_ingredients.get(food_id)
+        if food is None or food.id != food_id or not food.is_active:
+            raise CurrentAdmissionUnavailable(
+                "Дополнительный ингредиент отсутствует в действующем каталоге."
+            )
 
 
 def validate_initial_assignments(plans, detail, *, effective) -> None:
@@ -190,12 +199,26 @@ def validate_initial_assignments(plans, detail, *, effective) -> None:
         (UUID(row["recipe_version_id"]), UUID(row["member_id"]))
         for row in assignment_rows(detail)
     )
-    validate_assignment_membership(
+    validate_active_assignments(
         plans, assignments, members=members, effective=effective
     )
 
 
-def validate_assignment_membership(plans, assignments, *, members, effective) -> None:
+def validate_active_assignments(plans, assignments, *, members, effective) -> None:
+    version_ids = {version for version, _ in assignments}
+    facts = plans.get_diagnostic_recipe_facts(version_ids)
+    membership = {
+        version: _membership(_validate_recipe(facts.get(version)))
+        for version in version_ids
+    }
+    validate_assignment_membership(
+        membership, assignments, members=members, effective=effective
+    )
+
+
+def validate_assignment_membership(
+    membership, assignments, *, members, effective
+) -> None:
     """Check selected version/member pairs using local facts, independent of a plan."""
     if (
         not isinstance(effective, Mapping)
@@ -213,12 +236,6 @@ def validate_assignment_membership(plans, assignments, *, members, effective) ->
         raise MealPlanIngredientResolutionError(
             "Назначение относится к другому участнику."
         )
-    version_ids = {version for version, _ in assignments}
-    facts = plans.get_diagnostic_recipe_facts(version_ids)
-    membership = {
-        version: _membership(_validate_recipe(facts.get(version)))
-        for version in version_ids
-    }
     unresolved = False
     for version, member in assignments:
         known, complete = membership[version]
