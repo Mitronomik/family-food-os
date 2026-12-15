@@ -329,6 +329,13 @@ def test_physical_refusal_direct_and_initial_then_writable_controls(tmp_path, se
     with _fresh_db(path, seed) as engine:
         assert publish_one(engine, MASH, 1).status == "FRESH"
         foreign = _foreign_family(engine, seed)
+        _, package = issue(engine, seed)
+        service = create_isolated_lunch_preview(
+            path, package=package, holder=Holder(package.release.pin())
+        )
+        with pytest.raises(LunchPreviewUnavailable) as err:
+            service.preview_lunch(foreign.household, WEEK, 1)
+        assert err.value.reason is PreviewFailure.EDITION
         authority = TechnicalWeekSource(seed.archive)
         before = _data_rows(path)
         for _ in range(2):

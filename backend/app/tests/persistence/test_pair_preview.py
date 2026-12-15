@@ -91,6 +91,8 @@ def test_positive_and_cold_replay_with_no_writes(seed, scenario):
 @pytest.mark.parametrize(
     "defect",
     [
+        "policy_collision",
+        "batch_conflict",
         "hidden",
         "incomplete",
         "identity",
@@ -106,7 +108,7 @@ def test_positive_and_cold_replay_with_no_writes(seed, scenario):
 )
 def test_reissued_bad_evidence(seed, scenario, defect):
     engine, path = scenario
-    _, pkg = issue(engine, seed, defect=defect)
+    _, pkg = issue(engine, seed, defect=defect, alternate=defect == "batch_conflict")
     with pytest.raises(LunchPreviewUnavailable) as err:
         preview(path, seed, pkg, Holder(pkg.release.pin()))
     assert err.value.reason is PreviewFailure.EVIDENCE
@@ -253,3 +255,14 @@ def test_real_selector_ranks_two_artificial_distributions_and_retains_unknown(
         "BUTTER_PEASANT_72_5_UNSALTED": (17, 17),
         "SALT_IODIZED": (D("1.25"), D("1.25")),
     }
+
+
+def test_rank_only_whole_distributions_even_when_mixing_would_improve_score(
+    seed, scenario
+):
+    engine, path = scenario
+    _, pkg = issue(engine, seed, alternate=True, crossed=True)
+    result = preview(path, seed, pkg, Holder(pkg.release.pin()))
+    assert {
+        p.course: p.factor for p in result.portions if p.member_id == seed.members[1]
+    } == {"MAIN": D(1), "SIDE": D("1.5")}

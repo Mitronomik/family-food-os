@@ -58,7 +58,16 @@ class Holder:
         return self.pin
 
 
-def issue(engine, seed, *, defect=None, nested=None, additional=None, alternate=False):
+def issue(
+    engine,
+    seed,
+    *,
+    defect=None,
+    nested=None,
+    additional=None,
+    alternate=False,
+    crossed=False,
+):
     with _LunchReadScope(engine) as scope:
         slot = _read_slot(
             scope,
@@ -158,10 +167,29 @@ def issue(engine, seed, *, defect=None, nested=None, additional=None, alternate=
         for row in rulings[1][str(version)].values():
             row["batch"] = "test-large"
         rulings[1][str(version)][str(member)].update(factor="1.5", edible_g="225")
+        if defect == "batch_conflict":
+            processes[1][str(version)]["id"] = "2"
+            for row in rulings[1][str(version)].values():
+                row["batch"] = "2"
         batch[1][1] = "2.5"
         for line in lines:
             if line["course"] == "SIDE" and line["member_id"] == str(member):
                 line.update(factor="1.5", edible_mass_g="225")
+        if crossed:
+            # One larger MAIN or one larger SIDE. Both cannot be enlarged.
+            main = parts[0].recipe_version_id
+            choices[member][main] += (LunchPortionChoice(D("1.25"), D("93.75")),)
+            bounds[member] = LunchMassBounds(D(225), D("318.75"))
+            parts = (
+                replace(parts[0], batch_factors=frozenset({D("2.25"), D(2)})),
+                parts[1],
+            )
+            processes[0][str(main)].update(
+                id="test-extra", edible_g="168.75", factors="2.25"
+            )
+            for row in rulings[0][str(main)].values():
+                row["batch"] = "test-extra"
+            rulings[0][str(main)][str(member)].update(factor="1.25", edible_g="93.75")
     option = QualifiedLunchStructure(
         slot.plan_id,
         slot.event_id,
@@ -193,6 +221,8 @@ def issue(engine, seed, *, defect=None, nested=None, additional=None, alternate=
                 if axis == "ROLE_COMPATIBILITY"
                 else _material("decision-" + axis, axis)
             )
+            if defect == "policy_collision" and axis == "NUTRITION":
+                decision = replace(decision, id=policy.id, revision=policy.revision)
             grant = CurrentDecision(axis, decision.pin(), evidence.pin())
             grants.append((i, grant, decision, evidence))
             bindings.append(

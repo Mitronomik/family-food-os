@@ -243,7 +243,7 @@ def _read_slot(scope, household, week, day, position, additional, clock, tables)
     )
 
 
-def _rank(slot, options, open_evidence=()):
+def _rank(slot, options, open_evidence=(), *, distributions=None):
     return select_initial_lunch(
         plan_id=slot.plan_id,
         event_id=slot.event_id,
@@ -253,6 +253,7 @@ def _rank(slot, options, open_evidence=()):
         options=options,
         exclusions_by_member=slot.exclusions_by_member,
         open_evidence=open_evidence,
+        distributions=distributions,
     )
 
 
@@ -335,7 +336,8 @@ class SingleLunchPreviewService:
 
     def _qualify(self, scope, epoch, slot, options):
         validate_initial_options(scope.plans, scope, self._nutrition, options, cache={})
-        return qualify_culinary_options(epoch, slot, options)
+        eligible, evidence = qualify_culinary_options(epoch, slot, options)
+        return eligible, evidence, None
 
     def _selected_role(self, scope, epoch, slot, options, portions, selected, evidence):
         validate_active_assignments(
@@ -457,7 +459,9 @@ class SingleLunchPreviewService:
                     raise LunchPreviewUnavailable(
                         PreviewFailure.UNSUPPORTED, stage=stage, location=location
                     )
-                eligible, evidence = self._qualify(scope, epoch, slot, options)
+                eligible, evidence, distributions = self._qualify(
+                    scope, epoch, slot, options
+                )
                 if _json_bytes(declared["eligible_pool"]) != _json_bytes(
                     slot_pool_projection(slot, eligible)
                 ):
@@ -470,6 +474,7 @@ class SingleLunchPreviewService:
                     slot,
                     eligible,
                     ("CULINARY_EVIDENCE_UNAVAILABLE",) if eligible != options else (),
+                    distributions=distributions,
                 )
                 if selected.status is not LunchSelectionStatus.PROPOSED:
                     reason = {

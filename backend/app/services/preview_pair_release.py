@@ -4,7 +4,7 @@ import json
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, DecimalException, Inexact, localcontext
 
 from app.domain.initial_admission_receipt import HistoricalMaterial, HistoricalPin
 from app.services.initial_week_pool import _canonical, _unique_pairs
@@ -49,6 +49,15 @@ def _check_release(package, current):
         not p.id.strip() or not p.revision.strip() for p in documents
     ):
         raise ValueError("Missing or ambiguous material identity")
+    identities = {(p.id, p.revision): p for p in documents}
+    for _, grant, decision, evidence in package.grants:
+        for pin, material in ((grant.decision, decision), (grant.evidence, evidence)):
+            if (
+                not isinstance(material, HistoricalMaterial)
+                or not material.matches(pin)
+                or identities.setdefault((pin.id, pin.revision), pin) != pin
+            ):
+                raise ValueError("Conflicting decision or evidence edition")
     declaration = _document(package.release)
     expiry = datetime.fromisoformat(declaration["expires_at"])
     if expiry <= datetime.now(UTC) or declaration != {
@@ -116,6 +125,16 @@ class _PairEpoch:
 
 def verify_distributions(package, slot, options, selected=None):
     """Bind all choices in one joint pool and recheck the selected distribution."""
+    try:
+        with localcontext() as arithmetic:
+            arithmetic.prec = 50
+            arithmetic.traps[Inexact] = True
+            return _checked_distributions(package, slot, options, selected)
+    except DecimalException as exc:
+        raise ValueError("Inexact or invalid batch total") from exc
+
+
+def _checked_distributions(package, slot, options, selected):
     (offer,) = options
     process = _document(package.technology)
     rulings = _document(package.portions)
@@ -147,6 +166,7 @@ def verify_distributions(package, slot, options, selected=None):
                     raise ValueError("Ambiguous portion or invalid mass")
                 choices[key] = (factor, grams)
     approved, covered = set(), set()
+    technologies = {}
     scales = {v: set() for v in versions}
     for batches, portions in zip(process, rulings, strict=True):
         if set(batches) != set(map(str, versions)) or set(portions) != set(
@@ -190,6 +210,7 @@ def verify_distributions(package, slot, options, selected=None):
             if (
                 not isinstance(batch["id"], str)
                 or not batch["id"].strip()
+                or technologies.setdefault((version, batch["id"]), batch) != batch
                 or batch
                 != {
                     "id": batch["id"],
@@ -218,3 +239,4 @@ def verify_distributions(package, slot, options, selected=None):
         not in approved
     ):
         raise ValueError("Selected distribution lacks a complete independent basis")
+    return frozenset(approved)

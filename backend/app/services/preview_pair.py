@@ -21,7 +21,7 @@ class PairLunchPreviewService(SingleLunchPreviewService):
         membership = verify_pair_facts(
             scope, self._nutrition, slot, options, _document(package.composition)
         )
-        verify_distributions(package, slot, options, portions)
+        distributions = verify_distributions(package, slot, options, portions)
         # The existing selector checks the exact closure against exclusions
         # while exploring the complete space. Re-read all local facts before
         # independently checking the selected recipients.
@@ -32,19 +32,21 @@ class PairLunchPreviewService(SingleLunchPreviewService):
                 members=set(slot.member_ids),
                 effective=slot.exclusions_by_member,
             )
-        return role
+        return role, distributions
 
     def _qualify(self, scope, epoch, slot, options):
-        return options, self._check(scope, epoch, slot, options)
+        evidence = self._check(scope, epoch, slot, options)
+        return options, evidence, evidence[1]
 
     def _selected_role(self, scope, epoch, slot, options, portions, selected, evidence):
         checked = self._check(scope, epoch, slot, options, portions)
+        role, _ = checked
         if (
             checked != evidence
-            or checked.decision.reference() != selected.evidence_pins[0]
+            or role.decision.reference() != selected.evidence_pins[0]
         ):
             raise ValueError("Selected role differs from the verified release")
-        return checked
+        return role
 
     @staticmethod
     def _bases(epoch, assignment_pin, context, portions, role):
