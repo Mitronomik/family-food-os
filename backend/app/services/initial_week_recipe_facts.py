@@ -186,6 +186,17 @@ def validate_initial_options(plans, catalogue, nutrition, options, *, cache) -> 
 def validate_initial_assignments(plans, detail, *, effective) -> None:
     """Check all actual standalone and composed recipients against the original UUID admission."""
     members = {pin.member_id for pin in detail.member_selections}
+    assignments = tuple(
+        (UUID(row["recipe_version_id"]), UUID(row["member_id"]))
+        for row in assignment_rows(detail)
+    )
+    validate_assignment_membership(
+        plans, assignments, members=members, effective=effective
+    )
+
+
+def validate_assignment_membership(plans, assignments, *, members, effective) -> None:
+    """Check selected version/member pairs using local facts, independent of a plan."""
     if (
         not isinstance(effective, Mapping)
         or effective.keys() != members
@@ -198,10 +209,10 @@ def validate_initial_assignments(plans, detail, *, effective) -> None:
         raise MealPlanIngredientResolutionError(
             "Отсутствует полный снимок исключений участников."
         )
-    assignments = tuple(
-        (UUID(row["recipe_version_id"]), UUID(row["member_id"]))
-        for row in assignment_rows(detail)
-    )
+    if any(member not in members for _, member in assignments):
+        raise MealPlanIngredientResolutionError(
+            "Назначение относится к другому участнику."
+        )
     version_ids = {version for version, _ in assignments}
     facts = plans.get_diagnostic_recipe_facts(version_ids)
     membership = {

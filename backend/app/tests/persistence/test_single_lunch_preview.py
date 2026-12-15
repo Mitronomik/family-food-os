@@ -3,6 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, time
 from decimal import Decimal
@@ -15,11 +16,17 @@ from app.domain.meal_patterns import MealRole
 from app.persistence.sqlalchemy_core.composite_lunch_read import (
     create_single_lunch_preview_service,
 )
+from app.persistence.sqlalchemy_core.food_ingredient_composition import (
+    create_food_catalogue_service,
+)
 from app.persistence.sqlalchemy_core.household_composition import (
     create_household_service,
 )
 from app.persistence.sqlalchemy_core.initial_week import (
     create_initial_week_shopping_service,
+)
+from app.persistence.sqlalchemy_core.meal_plan_repositories import (
+    SqlAlchemyMealPlanRepository,
 )
 from app.persistence.sqlalchemy_core.reference_methodology_composition import (
     create_reference_methodology_service,
@@ -482,7 +489,7 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
         "version": str(alternate_id),
         "source_pin": "e" * 64,
         "nutrition_pin": "f" * 64,
-        "foods": [f for f in original["foods"] if f != str(seed.beef)],
+        "foods": recipes[technical.CHICKEN]["foods"],
         "kcal": "50000",
         "nutrients": nutrition_values,
     }
@@ -525,7 +532,7 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
             facts,
             source_pin="e" * 64,
             nutrition_pin="f" * 64,
-            known_foods=facts.known_foods - {seed.beef},
+            known_foods=frozenset(UUID(f) for f in recipes[alternate_code]["foods"]),
             locally_complete=True,
             kcal=Decimal(50000),
             nutrients=tuple(
@@ -537,6 +544,27 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
         )
 
     monkeypatch.setattr(initial_week_recipe_facts, "_read_facts", fixture_projection)
+    # The third version is explicitly synthetic at BOTH local catalogue seams.
+    # All real version lookups still use SQLite, including the final guard.
+    read_assignments = SqlAlchemyMealPlanRepository.get_diagnostic_recipe_facts
+    chicken_id = UUID(recipes[technical.CHICKEN]["version"])
+
+    def fixture_assignment_facts(repo, version_ids):
+        real_ids = version_ids - {alternate_id}
+        if alternate_id not in version_ids:
+            return read_assignments(repo, real_ids)
+        facts = read_assignments(repo, real_ids | {chicken_id})
+        synthetic = replace(facts[chicken_id], source_document_sha256="e" * 64)
+        return {
+            **{v: facts[v] for v in real_ids},
+            alternate_id: synthetic,
+        }
+
+    monkeypatch.setattr(
+        SqlAlchemyMealPlanRepository,
+        "get_diagnostic_recipe_facts",
+        fixture_assignment_facts,
+    )
     service = create_single_lunch_preview_service(engine, source)
     source.selected_courses = [technical.CHICKEN, technical.GOULASH]
     before = _data_rows(path)
@@ -670,4 +698,159 @@ def test_foreign_household_cannot_use_another_households_preview_source(seed, sc
     assert engine.pool.checkedout() == 0
     assert not source.lock.locked()
     assert service.preview_lunch(seed.household, WEEK, 1) == first
+    assert _data_rows(path) == before
+
+
+def test_preview_preserves_local_nested_exclusion_guard(seed, scenario):
+    engine, source, path = scenario
+    potato = create_food_catalogue_service(engine).get_by_code("POTATO").id
+    with source.hold_current(seed.household, WEEK) as epoch:
+        candidate = epoch.recipes[technical.GOULASH]
+        assert candidate["synthetic_composition_complete"]
+        assert not candidate["catalogue_membership_complete"]
+        assert str(potato) not in candidate["foods"]
+    source.exclusions = {str(seed.members[1]): frozenset({potato})}
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(
+            seed.household, WEEK, 1, {seed.members[1]: frozenset({potato})}
+        )
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EVIDENCE,
+        "assignments",
+    )
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+@pytest.mark.parametrize("defect", ["cmp-all-axes", "shared-decision", "other-evidence"])
+def test_preview_rejects_rehashed_conflicting_decision_bindings(
+    seed, scenario, monkeypatch, defect
+):
+    engine, source, path = scenario
+    original = PreviewEpoch.__init__
+
+    def adversarial(self, base, exclusions, selected_courses):
+        original(self, base, exclusions, selected_courses)
+        manifest = json.loads(self.assignment_material.content)
+        grants = self.preissued_grants
+        cmp_row = next(row for row in grants if row[1].axis == "ROLE_COMPATIBILITY")
+        composition = next(row for row in grants if row[1].axis == "COMPOSITION")
+        updated = []
+        for index, grant, decision, evidence in grants:
+            if defect == "cmp-all-axes":
+                decision, evidence = cmp_row[2:]
+            elif defect == "shared-decision" and grant.axis == "PORTION":
+                decision, evidence = composition[2:]
+            elif defect == "other-evidence" and (
+                index == 1 and grant.axis == "COMPOSITION"
+            ):
+                evidence = HistoricalMaterial(
+                    "test-other-evidence", evidence.revision, b"other evidence"
+                )
+            updated.append(
+                (
+                    index,
+                    CurrentDecision(grant.axis, decision.pin(), evidence.pin()),
+                    decision,
+                    evidence,
+                )
+            )
+        self.preissued_grants = updated
+        manifest["bindings"] = [
+            {
+                "index": index,
+                "axis": grant.axis,
+                "decision": asdict(grant.decision),
+                "evidence": asdict(grant.evidence),
+            }
+            for index, grant, _, _ in updated
+        ]
+        self.assignment_material = HistoricalMaterial(
+            self.assignment_material.id,
+            self.assignment_material.revision,
+            json.dumps(manifest).encode(),
+        )
+        self.assignments = self.assignment_material.pin()
+
+    monkeypatch.setattr(PreviewEpoch, "__init__", adversarial)
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EVIDENCE,
+        "assignments",
+    )
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_preview_rejects_conflicting_masses_across_admitted_pins(
+    seed, scenario, monkeypatch
+):
+    engine, source, path = scenario
+    original = PreviewEpoch.__init__
+    original_options = PreviewEpoch.options_for_slot
+    original_evidence = PreviewEpoch.current_culinary_evidence
+    member, version = seed.members[0], UUID(seed.versions[technical.CHICKEN])
+
+    def adversarial(self, base, exclusions, selected_courses):
+        original(self, base, exclusions, selected_courses)
+        culinary = base.material("culinary")
+        self.other_culinary = HistoricalMaterial(culinary.id, "2", culinary.content)
+        self.other_pin = culinary_decision(self.other_culinary).pin().reference()
+        document = json.loads(self.candidate_material.content)
+        other = deepcopy(document["slot_pool"]["options"][0])
+        other["qualification_pin"] = self.other_pin
+        choices = other["joint_portions"]["choices_by_member"][str(member)][str(version)]
+        choices[0]["edible_mass_g"] = "80"
+        for key in ("slot_pool", "eligible_pool"):
+            document[key]["options"].append(deepcopy(other))
+        self.candidate_material = HistoricalMaterial(
+            self.candidate_material.id,
+            self.candidate_material.revision,
+            json.dumps(document).encode(),
+        )
+        self.candidates = self.candidate_material.pin()
+
+    def options(self, slot):
+        (first,) = original_options(self, slot)
+        joint = first.joint_portions
+        offers = {m: dict(row) for m, row in joint.choices_by_member.items()}
+        (choice,) = offers[member][version]
+        offers[member][version] = (replace(choice, edible_mass_g=Decimal("80")),)
+        second = replace(
+            first,
+            qualification_pin=self.other_pin,
+            joint_portions=replace(joint, choices_by_member=offers),
+        )
+        return first, second
+
+    def evidence(self, slot, option):
+        if option.qualification_pin == self.other_pin:
+            return self.other_culinary
+        return original_evidence(self, slot, option)
+
+    def unexpected_rank(*_args, **_kwargs):
+        pytest.fail("Conflicting admitted masses reached ranking")
+
+    monkeypatch.setattr(PreviewEpoch, "__init__", adversarial)
+    monkeypatch.setattr(PreviewEpoch, "options_for_slot", options)
+    monkeypatch.setattr(PreviewEpoch, "current_culinary_evidence", evidence)
+    monkeypatch.setattr("app.services.single_lunch_preview._rank", unexpected_rank)
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EVIDENCE,
+        "selection",
+    )
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
     assert _data_rows(path) == before

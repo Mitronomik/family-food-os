@@ -44,7 +44,10 @@ from app.services.initial_week_qualification import (
     InitialMemberScope,
     InitialWeekSlot,
 )
-from app.services.initial_week_recipe_facts import validate_initial_options
+from app.services.initial_week_recipe_facts import (
+    validate_assignment_membership,
+    validate_initial_options,
+)
 from app.services.meal_plan_composition_admission import _effective_foods
 from app.services.meal_plan_contracts import (
     MealPlanIngredientResolutionError,
@@ -252,6 +255,23 @@ def _rank(slot, options, open_evidence=()):
     )
 
 
+def _validate_pool_masses(eligible):
+    """Reject conflicting physical masses across all admitted offers."""
+    masses = {}
+    for option in eligible:
+        for member, offers in option.joint_portions.choices_by_member.items():
+            for version, choices in offers.items():
+                if choices is None:
+                    continue
+                for choice in choices:
+                    key = (member, version, choice.factor)
+                    if (
+                        masses.setdefault(key, choice.edible_mass_g)
+                        != choice.edible_mass_g
+                    ):
+                        raise ValueError("Conflicting edible masses in admitted pool")
+
+
 def _project(slot, selected, eligible):
     proposal = selected.proposal
     if (
@@ -428,6 +448,7 @@ class SingleLunchPreviewService:
                         PreviewFailure.EDITION, stage=stage, location=location
                     )
                 stage = "selection"
+                _validate_pool_masses(eligible)
                 selected = _rank(
                     slot,
                     eligible,
@@ -445,6 +466,12 @@ class SingleLunchPreviewService:
                     )
                 portions, batch = _project(slot, selected, eligible)
                 stage = "assignments"
+                validate_assignment_membership(
+                    scope.plans,
+                    tuple((p.recipe_version_id, p.member_id) for p in portions),
+                    members=set(slot.member_ids),
+                    effective=slot.exclusions_by_member,
+                )
                 context = {
                     "scope": scope_document,
                     "policy": _canonical(policy),
@@ -528,6 +555,7 @@ class SingleLunchPreviewService:
             "STRUCTURE",
         }
         distinct, pins, bindings = set(), {}, []
+        decision_bindings = {}
         for index, grant, decision, evidence in grants:
             if (
                 not isinstance(grant, CurrentDecision)
@@ -538,11 +566,19 @@ class SingleLunchPreviewService:
                 or not _same(decision, grant.decision)
                 or not _same(evidence, grant.evidence)
                 or (
+                    grant.decision.id == PITTA_LUNCH.code
+                    and grant.axis != "ROLE_COMPATIBILITY"
+                )
+                or (
                     grant.axis == "ROLE_COMPATIBILITY"
                     and not role.matches(grant.decision, grant.evidence)
                 )
             ):
                 raise ValueError("Invalid preview decision")
+            decision_key = (grant.decision.id, grant.decision.revision)
+            binding = (grant.decision, grant.axis, grant.evidence)
+            if decision_bindings.setdefault(decision_key, binding) != binding:
+                raise ValueError("Conflicting scope or evidence for a decision edition")
             distinct.add((index, grant.axis))
             bindings.append(
                 {
