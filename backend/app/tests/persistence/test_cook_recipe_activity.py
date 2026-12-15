@@ -2,8 +2,10 @@
 
 import sqlite3
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import fields, replace
 from decimal import Decimal
+from enum import StrEnum
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -136,8 +138,8 @@ def test_late_inactive_pin_without_optional_guards_and_history(week, status):
     assert _data_rows(path) == before
 
 
-@pytest.mark.parametrize("missing", [False, True])
-def test_repository_conflict_caught_and_committed_has_no_partial_rows(week, missing):
+@pytest.mark.parametrize("case", ["missing", "not active", "untyped event"])
+def test_repository_conflict_caught_and_committed_has_no_partial_rows(week, case):
     path, engine, prior, versions, _, _ = week
     (pin,) = prior.member_selections
     detail = _plan(
@@ -147,7 +149,7 @@ def test_repository_conflict_caught_and_committed_has_no_partial_rows(week, miss
         revision=2,
         supersedes=prior.plan.id,
     )
-    last = uuid4() if missing else versions["FIRST_TEST"]
+    last = uuid4() if case == "missing" else versions["FIRST_TEST"]
     _deactivate(path, "FIRST_TEST")
     detail = replace(
         detail,
@@ -164,12 +166,20 @@ def test_repository_conflict_caught_and_committed_has_no_partial_rows(week, miss
             for e in detail.events
         ),
     )
+    if case == "untyped event":
+
+        class OtherKind(StrEnum):
+            COOK_RECIPE = "COOK_RECIPE"
+
+        original = detail.events[-1]
+        foreign = SimpleNamespace(
+            **{f.name: getattr(original, f.name) for f in fields(original)}
+        )
+        foreign.source_kind = OtherKind.COOK_RECIPE
+        detail = replace(detail, events=(*detail.events[:-1], foreign))
     before = _data_rows(path)
     with SqlAlchemyMealPlanUnitOfWork(engine) as scope:
-        with pytest.raises(
-            MealPlanPersistenceConflictError,
-            match="missing" if missing else "not active",
-        ):
+        with pytest.raises(MealPlanPersistenceConflictError, match=case):
             scope.plans.add_detail(detail)
         scope.commit()
     assert _data_rows(path) == before

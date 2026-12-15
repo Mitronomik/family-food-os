@@ -325,6 +325,16 @@ class SqlAlchemyMealPlanRepository:
     def _insert_detail(self, detail: MealPlanDetail) -> None:
         """Low-level shared insertion; diagnostic caller validates first."""
         events = tuple(detail.events)
+        # Admission uses enum identity, storage uses its value. A foreign enum
+        # with the same spelling must not skip the guard and serialize as COOK_RECIPE.
+        if any(
+            type(event) is not HouseholdMealEvent
+            or type(event.source_kind) is not MealSourceKind
+            for event in events
+        ):
+            raise MealPlanPersistenceConflictError(
+                "MealPlan contains an untyped event."
+            )
         composite_ids = {
             event.id
             for event in events
