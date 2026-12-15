@@ -21,6 +21,9 @@ from app.persistence.sqlalchemy_core.isolated_lunch_preview import (
     _reader,
     create_isolated_lunch_preview,
 )
+from app.persistence.sqlalchemy_core.meal_plan_repositories import (
+    SqlAlchemyMealPlanRepository,
+)
 from app.persistence.sqlalchemy_core.meal_plan_uow import SqlAlchemyMealPlanReadScope
 from app.persistence.sqlalchemy_core.reference_methodology_composition import (
     create_reference_methodology_service,
@@ -33,7 +36,11 @@ from app.services.meal_plan_contracts import (
     MealPlanPersistenceConflictError,
     MealPlanPersistenceError,
 )
-from app.services.meal_plans import MealEventDraft, MealPlanNotFoundError
+from app.services.meal_plans import (
+    MealEventDraft,
+    MealPlanNotFoundError,
+    MealPlanValidationError,
+)
 from app.services.reference_methodology import BASELINE_NUTRITION_CONFIG_VERSION
 from app.services.single_lunch_preview import (
     LunchPreview,
@@ -163,8 +170,8 @@ def _direct_week(engine, seed, path, monday_code):
 
 @pytest.mark.parametrize("monday", [CHICKEN, MASH])
 @pytest.mark.parametrize("stage", ["absent", "issued", "revoked"])
-def test_direct_cook_recipe_baseline(seed, tmp_path, monday, stage):
-    # The inactive case documents a pre-existing blocker, never eligibility.
+def test_direct_cook_recipe_activity(seed, tmp_path, monday, stage):
+    # #393 previously saved 26 rows even for inactive MASH in all three states.
     path = tmp_path / "direct.sqlite"
     with _fresh_db(path, seed) as engine:
         receipt = publish_one(engine, MASH, 1)
@@ -188,9 +195,19 @@ def test_direct_cook_recipe_baseline(seed, tmp_path, monday, stage):
                         path, package=pkg, holder=holder
                     ).preview_lunch(seed.household, WEEK, 1)
                 assert err.value.reason is PreviewFailure.EVIDENCE
+        if monday == MASH:
+            before = _data_rows(path)
+            with pytest.raises(
+                MealPlanValidationError, match="COOK_RECIPE.*not active"
+            ) as err:
+                _direct_week(engine, seed, path, monday)
+            assert type(err.value.__cause__) is MealPlanPersistenceConflictError
+            assert engine.pool.checkedout() == 0
+            assert _data_rows(path) == before
+            return
         saved = _direct_week(engine, seed, path, monday)
         event = next(e for e in saved.events if e.local_date == WEEK)
-        assert (event.recipe_version_id == receipt.version_id) == (monday == MASH)
+        assert event.recipe_version_id != receipt.version_id
 
 
 def _predecessor(engine, path, seed):
@@ -313,7 +330,7 @@ def _physical_refusal(engine, path, *, initial=False):
         cause = err.value.__cause__
         assert isinstance(cause, OperationalError), repr(cause)
         assert cause.orig.sqlite_errorcode == sqlite3.SQLITE_READONLY
-        expected = "INSERT INTO meal_plans " if initial else "UPDATE household_members "
+        expected = "UPDATE meal_plans " if initial else "UPDATE household_members "
         assert cause.statement.startswith(expected)
         assert len(rejected) == 1 and rejected[0] in rolled_back
         assert rejected[0].closed
@@ -321,6 +338,42 @@ def _physical_refusal(engine, path, *, initial=False):
     finally:
         event.remove(engine, "handle_error", on_error)
         event.remove(engine, "rollback", rollback)
+
+
+def test_initial_mixed_week_rechecks_standalone_pins_before_insert(
+    tmp_path, seed, monkeypatch
+):
+    # Inject a catalogue fault inside this disposable UoW after qualification.
+    # A separate writer cannot enter the initial BEGIN IMMEDIATE transaction.
+    path = tmp_path / "initial-activity.sqlite"
+    insert_detail = SqlAlchemyMealPlanRepository._insert_detail
+
+    def deactivate_then_insert(repo, detail):
+        assert detail.compositions
+        assert any(e.source_kind is MealSourceKind.COOK_RECIPE for e in detail.events)
+        assert (
+            repo._connection.exec_driver_sql(
+                "UPDATE food_recipes SET is_active=0 WHERE canonical_code=?", (CHICKEN,)
+            ).rowcount
+            == 1
+        )
+        insert_detail(repo, detail)
+
+    with _fresh_db(path, seed) as engine:
+        before = _data_rows(path)
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                SqlAlchemyMealPlanRepository, "_insert_detail", deactivate_then_insert
+            )
+            with pytest.raises(
+                MealPlanPersistenceConflictError, match="COOK_RECIPE.*not active"
+            ):
+                _generate(engine, TechnicalWeekSource(seed.archive), seed)
+        assert engine.pool.checkedout() == 0
+        assert _data_rows(path) == before
+        _assert_fresh_graph(
+            _generate(engine, TechnicalWeekSource(seed.archive), seed), seed
+        )
 
 
 def test_physical_refusal_direct_and_initial_then_writable_controls(tmp_path, seed):
@@ -341,13 +394,14 @@ def test_physical_refusal_direct_and_initial_then_writable_controls(tmp_path, se
         for _ in range(2):
             with _read_only(path) as ro:
                 for family in (seed, foreign):
-                    with _physical_refusal(ro, path):
-                        _direct_week(ro, family, path, MASH)
+                    for code in (CHICKEN, MASH):
+                        with _physical_refusal(ro, path):
+                            _direct_week(ro, family, path, code)
                 with _physical_refusal(ro, path, initial=True):
                     _generate(ro, authority, seed)
             assert _data_rows(path) == before
-        # Same inputs on the same disposable copy with writes enabled.
-        _direct_week(engine, foreign, path, MASH)
+        # Active control on the same disposable copy with writes enabled.
+        _direct_week(engine, foreign, path, CHICKEN)
         saved = _generate(engine, authority, seed)
         _assert_fresh_graph(saved, seed)
         assert _receipt(engine, authority, seed.household, saved.plan.id) is not None
