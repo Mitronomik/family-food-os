@@ -11,6 +11,7 @@ from threading import Event, Lock, current_thread
 from uuid import UUID, uuid4
 
 import pytest
+from app.domain.composite_lunch_selection import LunchPortionChoice
 from app.domain.initial_admission_projection import member_snapshot_digest
 from app.domain.initial_admission_receipt import HistoricalMaterial
 from app.domain.meal_patterns import MealRole
@@ -35,7 +36,8 @@ from app.persistence.sqlalchemy_core.reference_methodology_composition import (
 )
 from app.services import initial_week_recipe_facts
 from app.services.culinary_lunch import PITTA_LUNCH, culinary_decision
-from app.services.initial_week_qualification import CurrentDecision
+from app.services.initial_week_pool import slot_pool_projection
+from app.services.initial_week_qualification import CurrentDecision, InitialWeekSlot
 from app.services.meal_plans import pin_member_reference
 from app.services.reference_methodology import BASELINE_NUTRITION_CONFIG_VERSION
 from app.services.single_lunch_preview import LunchPreviewUnavailable, PreviewFailure
@@ -254,6 +256,7 @@ def test_preview_is_repeatable_and_never_issues_write(seed, scenario):
         assert unavailable.value.reason is PreviewFailure.NO_SOURCE
         preview = create_single_lunch_preview_service(engine, source)
         one = preview.preview_lunch(seed.household, WEEK, 1)
+        engine.dispose()
         assert one == preview.preview_lunch(seed.household, WEEK, 1)
     finally:
         sql_event.remove(engine, "before_cursor_execute", statements)
@@ -738,7 +741,9 @@ def test_preview_preserves_local_nested_exclusion_guard(seed, scenario):
     assert _data_rows(path) == before
 
 
-@pytest.mark.parametrize("defect", ["cmp-all-axes", "shared-decision", "other-evidence"])
+@pytest.mark.parametrize(
+    "defect", ["cmp-all-axes", "shared-decision", "other-evidence"]
+)
 def test_preview_rejects_rehashed_conflicting_decision_bindings(
     seed, scenario, monkeypatch, defect
 ):
@@ -819,7 +824,8 @@ def test_preview_rejects_conflicting_masses_across_admitted_pins(
         document = json.loads(self.candidate_material.content)
         other = deepcopy(document["slot_pool"]["options"][0])
         other["qualification_pin"] = self.other_pin
-        choices = other["joint_portions"]["choices_by_member"][str(member)][str(version)]
+        by_member = other["joint_portions"]["choices_by_member"]
+        choices = by_member[str(member)][str(version)]
         choices[0]["edible_mass_g"] = "80"
         for key in ("slot_pool", "eligible_pool"):
             document[key]["options"].append(deepcopy(other))
@@ -928,9 +934,7 @@ def test_reissued_energy_targets_change_the_exhaustive_small_pool_winner(
             seed.household, person.id, {"weight_kg": Decimal("110")}
         )
         method = reference.get_current_selection(seed.household, person.id)
-        profile = member_snapshot_digest(
-            pin_member_reference(uuid4(), updated, method)
-        )
+        profile = member_snapshot_digest(pin_member_reference(uuid4(), updated, method))
         subject = scope["subjects"][str(person.id)]
         subject["meal_kcal"] = str(new_targets[person.id])
         subject["profile_digest"] = profile
@@ -1028,4 +1032,134 @@ def test_concurrent_exclusion_change_never_mixes_household_snapshots(seed, scena
     with pytest.raises(LunchPreviewUnavailable) as excluded:
         service.preview_lunch(seed.household, WEEK, 1)
     assert excluded.value.reason is PreviewFailure.INFEASIBLE
+    assert _data_rows(path) == before
+
+
+@pytest.mark.parametrize(
+    ("defect", "reason"),
+    [
+        ("missing-mass", PreviewFailure.EVIDENCE),
+        ("continuous-only", PreviewFailure.EVIDENCE),
+        ("unapproved-batch", PreviewFailure.INFEASIBLE),
+        ("search-limit", PreviewFailure.SEARCH_LIMIT),
+    ],
+)
+def test_preview_preserves_physical_and_search_failures(
+    seed, scenario, monkeypatch, defect, reason
+):
+    engine, source, path = scenario
+    original = PreviewEpoch.__init__
+    original_options = PreviewEpoch.options_for_slot
+    member, version = seed.members[0], UUID(seed.versions[technical.CHICKEN])
+
+    def transform(options):
+        (option,) = options
+        joint = option.joint_portions
+        offers = {m: dict(row) for m, row in joint.choices_by_member.items()}
+        components = option.components
+        if defect == "missing-mass":
+            (choice,) = offers[member][version]
+            offers[member][version] = (replace(choice, edible_mass_g=None),)
+        elif defect == "continuous-only":
+            offers[member][version] = None
+        elif defect == "unapproved-batch":
+            components = tuple(
+                replace(c, batch_factors=frozenset({Decimal("3")}))
+                if c.recipe_version_id == version
+                else c
+                for c in components
+            )
+        elif defect == "search-limit":
+            # 9 choices including omission in each of four dimensions;
+            # 9**4 > the ordinary selector's 4096-combination limit.
+            for row in offers.values():
+                for v in row:
+                    row[v] = tuple(
+                        LunchPortionChoice(Decimal(i), Decimal(75 * i))
+                        for i in range(1, 9)
+                    )
+        return (
+            replace(
+                option,
+                components=components,
+                joint_portions=replace(joint, choices_by_member=offers),
+            ),
+        )
+
+    def issue(self, base, exclusions, selected_courses):
+        original(self, base, exclusions, selected_courses)
+        # Issue a new finite or explicitly incomplete test offer from the
+        # fixture's own calendar and members, independently of the request.
+        slot = InitialWeekSlot(
+            uuid4(),
+            uuid4(),
+            WEEK,
+            1,
+            1,
+            MealRole.LUNCH,
+            tuple(sorted(seed.members)),
+            {},
+            {},
+            {},
+        )
+        pool = slot_pool_projection(slot, transform(base.options_for_slot(slot)))
+        self.candidate_material = HistoricalMaterial(
+            self.candidate_material.id,
+            self.candidate_material.revision,
+            json.dumps({"slot_pool": pool, "eligible_pool": pool}).encode(),
+        )
+        self.candidates = self.candidate_material.pin()
+
+    def options(self, slot):
+        return transform(original_options(self, slot))
+
+    monkeypatch.setattr(PreviewEpoch, "__init__", issue)
+    monkeypatch.setattr(PreviewEpoch, "options_for_slot", options)
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (reason, "selection")
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_preview_rejects_source_edition_change_after_selection(
+    seed, scenario, monkeypatch
+):
+    engine, source, path = scenario
+    original = PreviewEpoch.preview_decisions
+
+    def changed(self, context):
+        material, grants = original(self, context)
+        self.candidates = replace(self.candidates, revision="changed")
+        return material, grants
+
+    monkeypatch.setattr(PreviewEpoch, "preview_decisions", changed)
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EDITION,
+        "assignments",
+    )
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_preview_rejects_nonexistent_schedule_position_before_source(seed, scenario):
+    engine, source, path = scenario
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    for position in (0, 999):
+        with pytest.raises(LunchPreviewUnavailable) as failed:
+            preview.preview_lunch(seed.household, WEEK, position)
+        assert failed.value.reason is PreviewFailure.INVALID
+        assert (failed.value.day, failed.value.position) == (None, None)
+    assert source.attempts == 0
+    assert engine.pool.checkedout() == 0
     assert _data_rows(path) == before
