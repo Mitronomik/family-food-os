@@ -21,9 +21,13 @@ from app.persistence.sqlalchemy_core.household_composition import (
 from app.persistence.sqlalchemy_core.initial_week import (
     create_initial_week_shopping_service,
 )
+from app.persistence.sqlalchemy_core.reference_methodology_composition import (
+    create_reference_methodology_service,
+)
 from app.services import initial_week_recipe_facts
 from app.services.culinary_lunch import PITTA_LUNCH, culinary_decision
 from app.services.initial_week_qualification import CurrentDecision
+from app.services.reference_methodology import BASELINE_NUTRITION_CONFIG_VERSION
 from app.services.single_lunch_preview import LunchPreviewUnavailable, PreviewFailure
 from app.tests import initial_week_qualification as technical
 from app.tests.persistence.test_initial_week_culinary import (
@@ -40,7 +44,11 @@ from app.tests.persistence.test_initial_week_generation import seed as seed  # n
 from app.tests.test_initial_admission_receipt_migration import _data_rows
 from sqlalchemy import event as sql_event
 
-from scripts.audit_dc4_corpus_readiness_rerun import _accept_custom_pattern, _services
+from scripts.audit_dc4_corpus_readiness_rerun import (
+    _accept_custom_pattern,
+    _add_member,
+    _services,
+)
 
 
 class PreviewEpoch:
@@ -553,4 +561,114 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
     sides = [p for p in result.portions if p.course == "SIDE"]
     assert {p.recipe_version_id for p in sides} == {alternate_id}
     assert {p.member_id for p in sides} == set(seed.members)
+    assert _data_rows(path) == before
+
+def test_changed_energy_input_rejects_stale_preview_policy(seed, scenario):
+    engine, source, path = scenario
+    service = create_single_lunch_preview_service(engine, source)
+    first = service.preview_lunch(seed.household, WEEK, 1)
+    homes = create_household_service(engine)
+    homes.update_household_member(
+        seed.household, seed.members[0], {"weight_kg": Decimal("80")}
+    )
+    before = _data_rows(path)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        service.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EDITION,
+        "options",
+    )
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    assert len(first.portions) == 4
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_revoked_culinary_fact_cannot_reuse_successful_preview(seed, scenario):
+    engine, source, path = scenario
+    service = create_single_lunch_preview_service(engine, source)
+    first = service.preview_lunch(seed.household, WEEK, 1)
+    before = _data_rows(path)
+    source.revoked_fact = "test-fact-" + seed.versions[technical.GOULASH]
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        service.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EDITION,
+        "options",
+    )
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+    source.revoked_fact = None
+    assert service.preview_lunch(seed.household, WEEK, 1) == first
+    assert _data_rows(path) == before
+
+
+def test_incomplete_required_composition_is_not_infeasibility(seed, scenario):
+    engine, source, path = scenario
+    service = create_single_lunch_preview_service(engine, source)
+    assert len(service.preview_lunch(seed.household, WEEK, 1).portions) == 4
+    source_path = source.path / "edition-1.json"
+    documents = json.loads(source_path.read_bytes())
+    recipes = documents["candidates"]["recipes"]
+    recipes[technical.GOULASH]["synthetic_composition_complete"] = False
+    epoch = CulinaryEpoch(documents, "1")
+    ref = culinary_decision(epoch.material("culinary")).pin().reference()
+    documents["candidates"]["initial_slot_pools_v1"] = technical._publish_slot_pools(
+        documents["policy"]["scope"], recipes, ref
+    )
+    source_path.write_text(json.dumps(documents))
+    before = _data_rows(path)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        service.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EVIDENCE,
+        "selection",
+    )
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_foreign_household_cannot_use_another_households_preview_source(
+    seed, scenario
+):
+    engine, source, path = scenario
+    service = create_single_lunch_preview_service(engine, source)
+    first = service.preview_lunch(seed.household, WEEK, 1)
+    _, plans, homes, *_ = _services(engine)
+    foreign = homes.create_household(
+        name="Другая техническая семья",
+        timezone_name="Europe/Moscow",
+        city="Москва",
+    )
+    member = _add_member(homes, foreign.id, 1)
+    _accept_custom_pattern(plans, foreign.id, member.id, (MealRole.LUNCH,))
+    create_reference_methodology_service(engine).accept_member_selection(
+        household_id=foreign.id,
+        member_id=member.id,
+        acceptance_request_id=uuid4(),
+        expected_current_selection_id=None,
+        nutrition_config_version=BASELINE_NUTRITION_CONFIG_VERSION,
+        group_reference_methodology_version=None,
+    )
+    before = _data_rows(path)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        service.preview_lunch(foreign.id, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (
+        PreviewFailure.EVIDENCE,
+        "source",
+    )
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    with pytest.raises(LunchPreviewUnavailable) as foreign_member:
+        service.preview_lunch(
+            seed.household, WEEK, 1, {member.id: frozenset({seed.beef})}
+        )
+    assert foreign_member.value.reason is PreviewFailure.INVALID
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert service.preview_lunch(seed.household, WEEK, 1) == first
     assert _data_rows(path) == before
