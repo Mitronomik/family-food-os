@@ -115,6 +115,8 @@ def issue(
         rows = {}
         for i, m in enumerate(members):
             grams = (50, 100)[i] if pos == 1 and defect == "transfer" else g
+            if defect == "inexact" and pos == 1 and i == 0:
+                grams = "75.00000000000000000000000000001"
             choices[m][key] = (LunchPortionChoice(D(1), D(grams)),)
             lines.append(
                 {
@@ -129,7 +131,7 @@ def issue(
             cuts[str(m)] = f"test-part-{pos}-{i}"
             rows[str(m)] = {
                 "factor": "1",
-                "edible_g": str(g),
+                "edible_g": str(grams if defect == "inexact" else g),
                 "edible_part": "unsupported"
                 if defect == "cut" and pos == 1
                 else cuts[str(m)],

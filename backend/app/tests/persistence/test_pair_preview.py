@@ -266,3 +266,75 @@ def test_rank_only_whole_distributions_even_when_mixing_would_improve_score(
     assert {
         p.course: p.factor for p in result.portions if p.member_id == seed.members[1]
     } == {"MAIN": D(1), "SIDE": D("1.5")}
+
+
+def test_no_rounding_away_an_unallocated_fraction(seed, scenario):
+    engine, path = scenario
+    _, pkg = issue(engine, seed, defect="inexact")
+    with pytest.raises(LunchPreviewUnavailable) as err:
+        preview(path, seed, pkg, Holder(pkg.release.pin()))
+    assert (err.value.reason, err.value.stage) == (PreviewFailure.EVIDENCE, "options")
+    assert str(err.value.__cause__) == "Batch distribution not supported by technology"
+
+
+def test_read_only_snapshot_releases_before_week_writer_commit(seed, scenario):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from threading import Event
+
+    from app.tests.initial_week_qualification import TechnicalWeekSource
+    from app.tests.persistence.test_initial_week_generation import _generate
+
+    engine, path = scenario
+    _, pkg = issue(engine, seed)
+    reading, committing, finish = Event(), Event(), Event()
+
+    class SharedHolder(Holder, TechnicalWeekSource):
+        @contextmanager
+        def hold_current(self, household_id, week_start):
+            with (
+                self.lock,
+                TechnicalWeekSource.hold_current(
+                    self, household_id, week_start
+                ) as epoch,
+            ):
+                yield epoch
+
+        @contextmanager
+        def try_hold_current(self, household, week):
+            reading.set()
+            assert committing.wait(timeout=15)
+            with super().try_hold_current(household, week) as lease:
+                yield lease
+
+    holder = SharedHolder(pkg.release.pin())
+    TechnicalWeekSource.__init__(holder, seed.archive)
+    with engine.connect() as conn:
+        assert (
+            conn.exec_driver_sql("PRAGMA journal_mode").scalar_one().lower() == "delete"
+        )
+
+    def pause_commit(_conn):
+        committing.set()
+        assert finish.wait(timeout=15)
+
+    event.listen(engine, "commit", pause_commit)
+    try:
+        with ThreadPoolExecutor(2) as workers:
+            pending = workers.submit(preview, path, seed, pkg, holder)
+            assert reading.wait(timeout=15)
+            writer = workers.submit(_generate, engine, holder, seed)
+            try:
+                with pytest.raises(LunchPreviewUnavailable) as err:
+                    pending.result(timeout=16)
+                assert err.value.reason is PreviewFailure.BUSY
+            finally:
+                finish.set()
+            saved = writer.result(timeout=15)
+    finally:
+        event.remove(engine, "commit", pause_commit)
+    before = _data_rows(path)
+    assert _generate(engine, holder, seed) == saved
+    assert len(preview(path, seed, pkg, holder).portions) == 4
+    assert before == _data_rows(path)
+    assert not holder.lock.locked()
