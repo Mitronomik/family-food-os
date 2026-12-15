@@ -456,6 +456,8 @@ def select_initial_lunch(
     exclusions_by_member: Mapping[UUID, frozenset[UUID]] | None = None,
     open_evidence: tuple[str, ...] = (),
     search_limit: int = 4096,
+    distributions: frozenset[frozenset[tuple[UUID, UUID, Decimal, Decimal]]]
+    | None = None,
 ) -> LunchSelection:
     """Choose portions for the scheduled attendees of an unpersisted slot.
 
@@ -481,6 +483,7 @@ def select_initial_lunch(
         exclusions_by_member,
         search_limit,
         True,
+        distributions,
     )
 
 
@@ -503,6 +506,7 @@ def _select_qualified(
     exclusions_by_member,
     search_limit,
     require_joint_portions,
+    distributions=None,
 ):
     members = slot.members
     if (
@@ -697,6 +701,18 @@ def _select_qualified(
                     ):
                         if factor is not None:
                             assigned[member].append((version, factor))
+                    # A reviewed batch can restrict combinations beyond the
+                    # individual factors. Keep the original search budget.
+                    if (
+                        distributions is not None
+                        and frozenset(
+                            (v, m, f, masses[m, v, f])
+                            for m in members
+                            for v, f in assigned[m]
+                        )
+                        not in distributions
+                    ):
+                        continue
                     menus = tuple(assigned[m] for m in members)
                     result, unresolved = _evaluate(
                         slot,

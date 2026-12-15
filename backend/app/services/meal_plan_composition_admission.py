@@ -136,6 +136,13 @@ def _is_normalized_allergen(code: object) -> bool:
 
 
 def _validate_recipe(facts: DiagnosticRecipeFacts | None) -> DiagnosticRecipeFacts:
+    _validate_source(facts)
+    if facts.is_active is not True:
+        raise MealPlanPersistenceConflictError("Component source Recipe is not active.")
+    return _validate_ingredients(facts)
+
+
+def _validate_source(facts):
     if (
         facts is None
         or facts.verification_status != "SOURCE_VERIFIED"
@@ -146,8 +153,9 @@ def _validate_recipe(facts: DiagnosticRecipeFacts | None) -> DiagnosticRecipeFac
         raise MealPlanPersistenceConflictError(
             "Component RecipeVersion is not source/right verified."
         )
-    if facts.is_active is not True:
-        raise MealPlanPersistenceConflictError("Component source Recipe is not active.")
+
+
+def _validate_ingredients(facts):
     if not facts.ingredients:
         raise MealPlanIngredientResolutionError(
             "Component recipe has no ingredient rows."
