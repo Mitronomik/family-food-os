@@ -1,0 +1,556 @@
+"""One real SQLite read path against synthetic authority and disposable writers."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import asdict, replace
+from datetime import UTC, datetime, time
+from decimal import Decimal
+from threading import Event, Lock, current_thread
+from uuid import UUID, uuid4
+
+import pytest
+from app.domain.initial_admission_receipt import HistoricalMaterial
+from app.domain.meal_patterns import MealRole
+from app.persistence.sqlalchemy_core.composite_lunch_read import (
+    create_single_lunch_preview_service,
+)
+from app.persistence.sqlalchemy_core.household_composition import (
+    create_household_service,
+)
+from app.persistence.sqlalchemy_core.initial_week import (
+    create_initial_week_shopping_service,
+)
+from app.services import initial_week_recipe_facts
+from app.services.culinary_lunch import PITTA_LUNCH, culinary_decision
+from app.services.initial_week_qualification import CurrentDecision
+from app.services.single_lunch_preview import LunchPreviewUnavailable, PreviewFailure
+from app.tests import initial_week_qualification as technical
+from app.tests.persistence.test_initial_week_culinary import (
+    CulinaryEpoch,
+    CulinarySource,
+    _publish,
+)
+from app.tests.persistence.test_initial_week_generation import (
+    WEEK,
+    _fresh_db,
+    _generate,
+)
+from app.tests.persistence.test_initial_week_generation import seed as seed  # noqa: PLC0414
+from app.tests.test_initial_admission_receipt_migration import _data_rows
+from sqlalchemy import event as sql_event
+
+from scripts.audit_dc4_corpus_readiness_rerun import _accept_custom_pattern, _services
+
+
+class PreviewEpoch:
+    """Synthetic authority, built only from the preissued test documents."""
+
+    def __init__(self, base, exclusions, selected_courses=None):
+        self.base = base
+        source_policy = base.documents["policy"]
+        policy_scope = source_policy["scope"]
+        day = WEEK.isoformat()
+        published_slot = policy_scope["slots"][day]
+        pool = next(
+            row
+            for row in base.documents["candidates"]["initial_slot_pools_v1"]
+            if row["day"] == day and row["position"] == 1
+        )
+        self.candidate_material = HistoricalMaterial(
+            "test-preview-candidates",
+            base.policy.revision,
+            json.dumps({"slot_pool": pool, "eligible_pool": pool}).encode(),
+        )
+        self.candidates = self.candidate_material.pin()
+        subjects = policy_scope["subjects"]
+        scope = {
+            "household": policy_scope["household"],
+            "week": policy_scope["week"],
+            "day": day,
+            "position": published_slot["position"],
+            "occurrence": 1,
+            "role": published_slot["role"],
+            "class": [PITTA_LUNCH.code, 1],
+            "planner_version": source_policy["planner_version"],
+            "members": {
+                member: {
+                    "selection": subjects[member]["selection"],
+                    "method": subjects[member]["method"],
+                    "profile": subjects[member]["profile_digest"],
+                    "target_kcal": self._decimal(subjects[member]["meal_kcal"]),
+                    "excluded": sorted(map(str, exclusions.get(member, ()))),
+                }
+                for member in published_slot["members"]
+            },
+        }
+        self.policy_material = HistoricalMaterial(
+            "test-preview-policy",
+            base.policy.revision,
+            json.dumps(scope).encode(),
+        )
+        self.policy = self.policy_material.pin()
+        recipes = base.documents["candidates"]["recipes"]
+        portions = []
+        batch = []
+        for position, code in enumerate(
+            selected_courses or published_slot["courses"],
+            1,
+        ):
+            recipe = recipes[code]
+            version = recipe["version"]
+            factor_sum = Decimal(0)
+            for member, factors in sorted(published_slot["members"].items()):
+                factor = factors[version]
+                factor_sum += Decimal(factor)
+                portions.append(
+                    {
+                        "member_id": member,
+                        "component_position": position,
+                        "course": recipe["course"],
+                        "recipe_version_id": version,
+                        "factor": self._decimal(factor),
+                        "edible_mass_g": self._decimal(recipe["synthetic_mass_g"]),
+                    }
+                )
+            batch.append([version, self._decimal(factor_sum)])
+        self.preissued_grants = []
+        manifest = {
+            "context": {
+                "scope": scope,
+                "policy": asdict(self.policy),
+                "candidates": asdict(self.candidates),
+                "portions": portions,
+                "batch": batch,
+            },
+            "bindings": [],
+        }
+        for i in range(len(portions)):
+            for axis in sorted((*technical.AXES, "STRUCTURE")):
+                if axis == "ROLE_COMPATIBILITY":
+                    evidence = base.material("culinary")
+                    decision = culinary_decision(evidence)
+                else:
+                    evidence = base.material("evidence")
+                    decision = base.material(axis)
+                grant = CurrentDecision(axis, decision.pin(), evidence.pin())
+                self.preissued_grants.append((i, grant, decision, evidence))
+                manifest["bindings"].append(
+                    {
+                        "index": i,
+                        "axis": axis,
+                        "decision": asdict(grant.decision),
+                        "evidence": asdict(grant.evidence),
+                    }
+                )
+        self.assignment_material = HistoricalMaterial(
+            "test-preview-assignments",
+            base.policy.revision,
+            json.dumps(manifest).encode(),
+        )
+        self.assignments = self.assignment_material.pin()
+
+    @staticmethod
+    def _decimal(value):
+        return format(Decimal(value).normalize(), "f")
+
+    def preview_materials(self, slot):
+        assert (slot.day, slot.position) == (WEEK, 1)
+        return self.policy_material, self.candidate_material
+
+    def options_for_slot(self, slot):
+        return self.base.options_for_slot(slot)
+
+    def current_culinary_evidence(self, slot, option):
+        return self.base.current_culinary_evidence(slot, option)
+
+    def current_culinary_attestation(self, slot, pin):
+        return self.base.current_culinary_attestation(slot, pin)
+
+    def preview_decisions(self, _context):
+        return self.assignment_material, tuple(self.preissued_grants)
+
+
+class Source(CulinarySource):
+    def __init__(self, path):
+        super().__init__(path)
+        self.lock = Lock()
+        self.before_try = None
+        self.attempts = 0
+        self.exclusions = {}
+        self.fail_release = False
+        self.selected_courses = None
+
+    @contextmanager
+    def hold_current(self, household, week):
+        with self.lock, super().hold_current(household, week) as epoch:
+            yield epoch
+
+    @contextmanager
+    def try_hold_current(self, household, week):
+        if self.before_try is not None:
+            self.before_try()
+        self.attempts += 1
+        if not self.lock.acquire(blocking=False):
+            yield None
+            return
+        try:
+            with super().hold_current(household, week) as epoch:
+                assert isinstance(epoch, CulinaryEpoch)
+                yield PreviewEpoch(epoch, self.exclusions, self.selected_courses)
+                if self.fail_release:
+                    raise OSError("failure releasing provider lease")
+        finally:
+            self.lock.release()
+
+
+@pytest.fixture
+def scenario(seed, tmp_path, monkeypatch):
+    monkeypatch.setattr(technical, "_rule", lambda composed: PITTA_LUNCH)
+    _publish(tmp_path, seed.archive, "1")
+    path = tmp_path / "preview.sqlite"
+    with _fresh_db(path, seed) as engine:
+        homes = create_household_service(engine)
+        homes.replace_member_excluded_food_ids(
+            seed.household,
+            seed.members[0],
+            expected=frozenset({seed.beef}),
+            selected=frozenset(),
+        )
+        yield engine, Source(tmp_path), path
+
+
+def test_preview_is_repeatable_and_never_issues_write(seed, scenario):
+    engine, source, path = scenario
+    before = _data_rows(path)
+    sql = []
+
+    def statements(_conn, _cursor, statement, *_):
+        sql.append(statement.lstrip())
+
+    sql_event.listen(engine, "before_cursor_execute", statements)
+    try:
+        missing = create_single_lunch_preview_service(engine)
+        with pytest.raises(LunchPreviewUnavailable) as unavailable:
+            missing.preview_lunch(seed.household, WEEK, 1)
+        assert unavailable.value.reason is PreviewFailure.NO_SOURCE
+        preview = create_single_lunch_preview_service(engine, source)
+        one = preview.preview_lunch(seed.household, WEEK, 1)
+        assert one == preview.preview_lunch(seed.household, WEEK, 1)
+    finally:
+        sql_event.remove(engine, "before_cursor_execute", statements)
+    assert len(one.portions) == 4
+    assert {p.course for p in one.portions} == {"MAIN", "SIDE"}
+    assert len({n.target_kcal for n in one.nutrition}) == 2
+    assert any(s.startswith("SELECT") for s in sql)
+    assert all(
+        s.startswith("SELECT") or s == 'PRAGMA main.table_xinfo("food_recipe_versions")'
+        for s in sql
+    ), [s for s in sql if not s.startswith("SELECT")]
+    assert _data_rows(path) == before
+
+
+@pytest.mark.parametrize("writer", ["week", "shopping"])
+def test_preview_releases_snapshot_before_the_real_writer_commits(
+    seed, scenario, writer
+):
+    engine, source, path = scenario
+    with engine.connect() as conn:
+        assert (
+            conn.exec_driver_sql("PRAGMA journal_mode").scalar_one().lower() == "delete"
+        )
+
+    if writer == "shopping":
+        saved = _generate(engine, source, seed)
+        shopping = create_initial_week_shopping_service(
+            engine,
+            source,
+            clock=lambda: datetime.combine(WEEK, time(9), tzinfo=UTC),
+        )
+        write = lambda: shopping.generate_diagnostic(seed.household, saved.plan.id)
+    else:
+        write = lambda: _generate(engine, source, seed)
+
+    reading, committing, release_writer = Event(), Event(), Event()
+
+    def before_try():
+        reading.set()
+        assert committing.wait(timeout=10)
+
+    def before_commit(_connection):
+        if current_thread().name.startswith("preview-writer"):
+            committing.set()
+            assert release_writer.wait(timeout=10)
+
+    def before_statement(conn, _cursor, statement, *_):
+        if statement == "COMMIT":
+            before_commit(conn)
+
+    source.before_try = before_try
+    event_name, hook = (
+        ("before_cursor_execute", before_statement)
+        if writer == "shopping"
+        else ("commit", before_commit)
+    )
+    sql_event.listen(engine, event_name, hook)
+    try:
+        with (
+            ThreadPoolExecutor(1, thread_name_prefix="preview-reader") as reader,
+            ThreadPoolExecutor(1, thread_name_prefix="preview-writer") as worker,
+        ):
+            preview = create_single_lunch_preview_service(engine, source)
+            read = reader.submit(preview.preview_lunch, seed.household, WEEK, 1)
+            assert reading.wait(timeout=10)
+            written = worker.submit(write)
+            try:
+                try:
+                    with pytest.raises(LunchPreviewUnavailable) as unavailable:
+                        read.result(timeout=12)
+                except (AssertionError, TimeoutError):
+                    if written.done():
+                        written.result()
+                    raise
+                assert unavailable.value.reason is PreviewFailure.BUSY
+                assert (unavailable.value.day, unavailable.value.position) == (WEEK, 1)
+                assert source.attempts == 1
+            finally:
+                release_writer.set()
+            result = written.result(timeout=10)
+            assert result is not None
+    finally:
+        sql_event.remove(engine, event_name, hook)
+    assert engine.pool.checkedout() == 0
+    before = _data_rows(path)
+    assert write() == result
+    assert _data_rows(path) == before
+    source.before_try = None
+    assert len(preview.preview_lunch(seed.household, WEEK, 1).portions) == 4
+    assert _data_rows(path) == before
+
+
+@pytest.mark.parametrize(
+    ("defect", "stage", "reason"),
+    [
+        ("foreign-pool", "options", PreviewFailure.EDITION),
+        ("missing-assignment", "assignments", PreviewFailure.EVIDENCE),
+        ("wrong-assignment-scope", "assignments", PreviewFailure.EVIDENCE),
+    ],
+)
+def test_incomplete_or_stale_source_never_returns_a_partial_lunch(
+    seed, scenario, monkeypatch, defect, stage, reason
+):
+    engine, source, path = scenario
+    before = _data_rows(path)
+    if defect == "foreign-pool":
+        monkeypatch.setattr(PreviewEpoch, "options_for_slot", lambda *_: ())
+    elif defect == "missing-assignment":
+        original = PreviewEpoch.preview_decisions
+
+        def missing(self, ctx):
+            material, rows = original(self, ctx)
+            return material, rows[:-1]
+
+        monkeypatch.setattr(PreviewEpoch, "preview_decisions", missing)
+    else:
+        original = PreviewEpoch.__init__
+
+        def wrong_scope(self, base, exclusions, selected_courses):
+            original(self, base, exclusions, selected_courses)
+            body = json.loads(self.assignment_material.content)
+            body["context"]["portions"][0]["edible_mass_g"] = "999"
+            wrong = HistoricalMaterial(
+                self.assignment_material.id,
+                self.assignment_material.revision,
+                json.dumps(body).encode(),
+            )
+            self.assignment_material = wrong
+            self.assignments = wrong.pin()
+
+        monkeypatch.setattr(PreviewEpoch, "__init__", wrong_scope)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(seed.household, WEEK, 1)
+    assert (failed.value.reason, failed.value.stage) == (reason, stage)
+    assert (failed.value.day, failed.value.position) == (WEEK, 1)
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_local_exclusion_overrides_source_and_invalid_position_does_not_query(
+    seed, scenario
+):
+    engine, source, path = scenario
+    service = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as invalid:
+        service.preview_lunch(seed.household, WEEK, True)
+    assert invalid.value.reason is PreviewFailure.INVALID
+    assert source.attempts == 0
+    source.exclusions = {str(seed.members[0]): frozenset({seed.beef})}
+    before = _data_rows(path)
+    with pytest.raises(LunchPreviewUnavailable) as excluded:
+        service.preview_lunch(
+            seed.household, WEEK, 1, {seed.members[0]: frozenset({seed.beef})}
+        )
+    assert excluded.value.reason is PreviewFailure.INFEASIBLE
+    assert _data_rows(path) == before
+
+
+def test_later_lunch_uses_its_own_occurrence_and_attendees(seed, scenario, monkeypatch):
+    engine, source, path = scenario
+    _, plans, *_ = _services(engine)
+    _accept_custom_pattern(
+        plans,
+        seed.household,
+        seed.members[0],
+        (MealRole.LUNCH, MealRole.SNACK, MealRole.LUNCH),
+    )
+    _accept_custom_pattern(plans, seed.household, seed.members[1], (MealRole.LUNCH,))
+    requests = []
+
+    def unavailable(self, slot):
+        requests.append((slot.day, slot.position, slot.occurrence, slot.member_ids))
+        raise OSError("private provider details")
+
+    monkeypatch.setattr(PreviewEpoch, "preview_materials", unavailable)
+    service = create_single_lunch_preview_service(engine, source)
+    before = _data_rows(path)
+    with pytest.raises(LunchPreviewUnavailable) as snack:
+        service.preview_lunch(seed.household, WEEK, 2)
+    assert snack.value.reason is PreviewFailure.UNSUPPORTED
+    assert not requests
+    with pytest.raises(LunchPreviewUnavailable) as wrong_attendee:
+        service.preview_lunch(
+            seed.household, WEEK, 3, {seed.members[1]: frozenset({seed.beef})}
+        )
+    assert wrong_attendee.value.reason is PreviewFailure.INVALID
+    assert not requests
+    with pytest.raises(LunchPreviewUnavailable) as provider_error:
+        service.preview_lunch(seed.household, WEEK, 3)
+    assert provider_error.value.stage == "options"
+    assert (provider_error.value.day, provider_error.value.position) == (WEEK, 3)
+    assert "private provider details" not in str(provider_error.value)
+    assert requests == [(WEEK, 3, 2, (seed.members[0],))]
+    assert _data_rows(path) == before
+
+
+def test_scope_and_cleanup_are_independent_of_valid_source_digests(seed, scenario):
+    engine, source, path = scenario
+    before = _data_rows(path)
+    preview = create_single_lunch_preview_service(engine, source)
+    with pytest.raises(LunchPreviewUnavailable) as scope_mismatch:
+        preview.preview_lunch(
+            seed.household, WEEK, 1, {seed.members[0]: frozenset({seed.beef})}
+        )
+    assert scope_mismatch.value.reason is PreviewFailure.EDITION
+    assert scope_mismatch.value.stage == "options"
+    source.fail_release = True
+    with pytest.raises(LunchPreviewUnavailable) as failed:
+        preview.preview_lunch(seed.household, WEEK, 1)
+    assert failed.value.reason is PreviewFailure.EVIDENCE
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
+    seed, scenario, monkeypatch
+):
+    """Only the third recipe facts are injected; the preview and the other facts use SQLite."""
+    engine, source, path = scenario
+    source_path = source.path / "edition-1.json"
+    documents = json.loads(source_path.read_bytes())
+    recipes = documents["candidates"]["recipes"]
+    original = recipes[technical.GOULASH]
+    original_id = UUID(original["version"])
+    alternate_code = "TEST_ONLY_THIRD_RECIPE"
+    alternate_id = uuid4()
+    nutrition_values = [
+        [code, "50000" if code == "ENERGY_KCAL" else value]
+        for code, value in original["nutrients"]
+    ]
+    recipes[alternate_code] = {
+        **original,
+        "version": str(alternate_id),
+        "source_pin": "e" * 64,
+        "nutrition_pin": "f" * 64,
+        "foods": [f for f in original["foods"] if f != str(seed.beef)],
+        "kcal": "50000",
+        "nutrients": nutrition_values,
+    }
+    slot = documents["policy"]["scope"]["slots"][WEEK.isoformat()]
+    slot["courses"].append(alternate_code)
+    for factors in slot["members"].values():
+        factors[str(alternate_id)] = "1"
+
+    fact_name = "test-fact-" + str(alternate_id)
+    fact = {
+        "recipe_source": "e" * 64,
+        "course": "SIDE",
+        "form": "FRESH_LETTUCE_TOMATO_CUCUMBER_RED_PEPPER_SALAD",
+    }
+    body = [PITTA_LUNCH.code, 1, str(alternate_id), fact.copy()]
+    material = HistoricalMaterial(
+        fact_name,
+        "1",
+        json.dumps(body, sort_keys=True, separators=(",", ":")).encode(),
+    )
+    documents["facts"][fact_name] = body
+    fact["basis"] = asdict(material.pin())
+    documents["culinary"]["versions"][str(alternate_id)] = fact
+    epoch = CulinaryEpoch(documents, "1")
+    ref = culinary_decision(epoch.material("culinary")).pin().reference()
+    documents["candidates"]["initial_slot_pools_v1"] = technical._publish_slot_pools(
+        documents["policy"]["scope"], recipes, ref
+    )
+    source_path.write_text(json.dumps(documents))
+
+    current_read = initial_week_recipe_facts._read_facts
+    reads = []
+
+    def fixture_projection(plans, catalogue, nutrition, version_id):
+        reads.append(version_id)
+        if version_id != alternate_id:
+            return current_read(plans, catalogue, nutrition, version_id)
+        facts = current_read(plans, catalogue, nutrition, original_id)
+        return replace(
+            facts,
+            source_pin="e" * 64,
+            nutrition_pin="f" * 64,
+            known_foods=facts.known_foods - {seed.beef},
+            locally_complete=True,
+            kcal=Decimal(50000),
+            nutrients=tuple(
+                replace(amount, amount=Decimal(50000))
+                if amount.code == "ENERGY_KCAL"
+                else amount
+                for amount in facts.nutrients
+            ),
+        )
+
+    monkeypatch.setattr(initial_week_recipe_facts, "_read_facts", fixture_projection)
+    service = create_single_lunch_preview_service(engine, source)
+    source.selected_courses = [technical.CHICKEN, technical.GOULASH]
+    before = _data_rows(path)
+    picked = service.preview_lunch(seed.household, WEEK, 1)
+    assert {
+        row.recipe_version_id for row in picked.portions if row.course == "SIDE"
+    } == {original_id}
+    assert alternate_id in reads
+    assert _data_rows(path) == before
+
+    homes = create_household_service(engine)
+    homes.replace_member_excluded_food_ids(
+        seed.household,
+        seed.members[0],
+        expected=frozenset(),
+        selected=frozenset({seed.beef}),
+    )
+    source.exclusions = {str(seed.members[0]): frozenset({seed.beef})}
+    source.selected_courses = [technical.CHICKEN, alternate_code]
+    before = _data_rows(path)
+    result = service.preview_lunch(seed.household, WEEK, 1)
+    sides = [p for p in result.portions if p.course == "SIDE"]
+    assert {p.recipe_version_id for p in sides} == {alternate_id}
+    assert {p.member_id for p in sides} == set(seed.members)
+    assert _data_rows(path) == before

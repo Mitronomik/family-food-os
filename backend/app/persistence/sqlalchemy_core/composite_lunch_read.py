@@ -16,7 +16,9 @@ from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
 from app.persistence.sqlalchemy_core.reference_methodology_repositories import (
     SqlAlchemyMemberReferenceMethodologySelectionRepository,
 )
+from app.seed.russian_reference_table_step5 import russian_reference_table_provider
 from app.services.composite_lunch_selection import CompositeLunchSelectionService
+from app.services.single_lunch_preview import SingleLunchPreviewService
 
 
 class _LunchReadScope(SqlAlchemyRecipeNutritionV2ReadScope):
@@ -42,4 +44,14 @@ class _LunchReadScope(SqlAlchemyRecipeNutritionV2ReadScope):
 def create_composite_lunch_service(engine: Engine) -> CompositeLunchSelectionService:
     return CompositeLunchSelectionService(
         lambda: _LunchReadScope(engine), create_recipe_nutrition_v2_service(engine)
+    )
+
+
+def create_single_lunch_preview_service(engine: Engine, authority=None):
+    """Build the internal preview on the same connection as its catalogue reads."""
+    return SingleLunchPreviewService(
+        lambda: _LunchReadScope(engine),
+        create_recipe_nutrition_v2_service(engine),
+        authority,
+        russian_reference_tables=russian_reference_table_provider,
     )
