@@ -35,6 +35,9 @@ PITTA_LUNCH = DraftMealStructureRule(
     ),
     RequiredCourseCoverage.PER_PARTICIPANT,
 )
+# Same cardinalities, distinct evidence domain. No week or archive authority.
+CHICKEN_POTATO = replace(PITTA_LUNCH, code="BOILED_CHICKEN_MASHED_POTATO")
+
 _READY_FORMS = {
     MealCourseKind.MAIN: "TOASTED_PITTA_WITH_READY_HOUMOUS",
     MealCourseKind.SIDE: "FRESH_LETTUCE_TOMATO_CUCUMBER_RED_PEPPER_SALAD",
@@ -85,7 +88,7 @@ class SelectedRole:
     culinary_evidence: HistoricalPin | None = None
 
     def matches(self, decision, evidence):
-        if self.reference != decision.reference():
+        if decision.id == CHICKEN_POTATO.code or self.reference != decision.reference():
             return False
         if decision.id == PITTA_LUNCH.code:
             return self.culinary_evidence == evidence
@@ -99,13 +102,13 @@ def _bundle(evidence):
     return bundle
 
 
-def _fact_pin(row, subject):
+def _fact_pin(row, subject, rule=PITTA_LUNCH):
     """The embedded claim must reproduce the independently issued fact bytes."""
     basis = row["basis"]
     _require_pin(basis)
     facts = {k: v for k, v in row.items() if k != "basis"}
     claim = json.dumps(
-        [PITTA_LUNCH.code, PITTA_LUNCH.version, subject, facts],
+        [rule.code, rule.version, subject, facts],
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
@@ -116,11 +119,11 @@ def _fact_pin(row, subject):
     return pin
 
 
-def _member(bundle, member, profile):
+def _member(bundle, member, profile, rule=PITTA_LUNCH):
     row = bundle["members"][member]
     if set(row) != {"basis", "profile"} or row["profile"] != profile:
         raise ValueError("Recipient outside the reviewed population")
-    return _fact_pin(row, member)
+    return _fact_pin(row, member, rule)
 
 
 def _version(bundle, version, course, source):
@@ -182,6 +185,8 @@ def qualify_culinary_options(epoch, slot, options):
     for option in options:
         if not isinstance(option.rule, DraftMealStructureRule):
             raise TypeError("Missing versioned lunch structure")
+        if option.rule.code == CHICKEN_POTATO.code:
+            raise ValueError("This class is restricted to isolated lunch preview")
         if option.rule.code != PITTA_LUNCH.code:
             eligible.append(option)
             continue

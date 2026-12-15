@@ -24,6 +24,7 @@ from app.domain.meal_patterns import MealRole
 from app.domain.nutrient_vector import NutrientVectorUnavailableError
 from app.domain.recipe_nutrition_v2 import REGISTRY_VERSION, CanonicalNutrientAmount
 from app.services.culinary_lunch import (
+    CHICKEN_POTATO,
     PITTA_LUNCH,
     SelectedRole,
     qualify_culinary_options,
@@ -131,7 +132,7 @@ def _json_bytes(value):
     ).encode()
 
 
-def _scope_document(household, week, slot):
+def _scope_document(household, week, slot, *, rule=PITTA_LUNCH):
     return _canonical(
         {
             "household": household,
@@ -140,7 +141,7 @@ def _scope_document(household, week, slot):
             "position": slot.position,
             "occurrence": slot.occurrence,
             "role": slot.role,
-            "class": (PITTA_LUNCH.code, PITTA_LUNCH.version),
+            "class": (rule.code, rule.version),
             "planner_version": PLANNER_VERSION,
             "members": {
                 member: {
@@ -272,11 +273,13 @@ def _validate_pool_masses(eligible):
                         raise ValueError("Conflicting edible masses in admitted pool")
 
 
-def _project(slot, selected, eligible):
+def _project(slot, selected, eligible, *, rule=PITTA_LUNCH):
     proposal = selected.proposal
     if (
         proposal is None
-        or selected.rule != PITTA_LUNCH
+        or rule not in (PITTA_LUNCH, CHICKEN_POTATO)
+        or selected.rule != rule
+        or any(option.rule != rule for option in eligible)
         or len(proposal.components) != 2
     ):
         raise ValueError("Unsupported lunch proposal")
@@ -566,7 +569,7 @@ class SingleLunchPreviewService:
                 or not _same(decision, grant.decision)
                 or not _same(evidence, grant.evidence)
                 or (
-                    grant.decision.id == PITTA_LUNCH.code
+                    grant.decision.id in (PITTA_LUNCH.code, CHICKEN_POTATO.code)
                     and grant.axis != "ROLE_COMPATIBILITY"
                 )
                 or (
