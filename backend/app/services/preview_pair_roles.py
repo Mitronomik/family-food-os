@@ -18,7 +18,6 @@ from app.services.culinary_lunch import (
     _fact_pin,
     _member,
     _require_pin,
-    _unique_pairs,
 )
 from app.services.school2022_corpus_prepared import EDITION, POTATO_REVIEWED_PIN
 
@@ -35,6 +34,16 @@ PAIR_FORMS = {
         EDITION,
     ),
 }
+
+
+@dataclass(frozen=True)
+class PreviewRolePins:
+    """Purpose-specific pins from the independent release, outside the decision."""
+
+    decision: HistoricalPin
+    compatibility: HistoricalPin
+    rights: HistoricalPin
+    evidence: HistoricalPin
 
 
 @dataclass(frozen=True)
@@ -75,8 +84,9 @@ def _version_basis(bundle, part):
     return _fact_pin(row, key, CHICKEN_POTATO)
 
 
-def verify_preview_roles(epoch, slot, options, *, policy, decision):
+def verify_preview_roles(epoch, slot, options, *, policy, pins: PreviewRolePins):
     """The caller supplies pins from the current release, never from an offer."""
+    decision = pins.decision
     if (
         slot.role is not MealRole.LUNCH
         or len(slot.member_ids) != 2
@@ -111,18 +121,19 @@ def verify_preview_roles(epoch, slot, options, *, policy, decision):
     independent(asdict(policy))
     used.add((policy.id, policy.revision))
     raw = read(decision).content
-    claim = json.loads(raw, object_pairs_hook=_unique_pairs)
     expected = {
         "class": [CHICKEN_POTATO.code, CHICKEN_POTATO.version],
         "structure": rule_snapshot_digest(CHICKEN_POTATO),
         "policy": asdict(policy),
-        **{k: claim[k] for k in ("compatibility", "rights", "evidence")},
+        "compatibility": asdict(pins.compatibility),
+        "rights": asdict(pins.rights),
+        "evidence": asdict(pins.evidence),
     }
     if json.dumps(expected, sort_keys=True, separators=(",", ":")).encode() != raw:
         raise ValueError("Wrong class, structure or event policy")
     for field in ("compatibility", "rights"):
-        read(independent(claim[field]))
-    evidence = independent(claim["evidence"])
+        read(independent(expected[field]))
+    evidence = independent(expected["evidence"])
     bundle = _bundle(read(evidence))
     if (
         not isinstance(bundle["members"], dict)

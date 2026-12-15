@@ -18,7 +18,7 @@ from app.services.culinary_lunch import (
     qualify_culinary_options,
 )
 from app.services.initial_week_qualification import InitialWeekSlot
-from app.services.preview_pair_roles import verify_preview_roles
+from app.services.preview_pair_roles import PreviewRolePins, verify_preview_roles
 from app.services.single_lunch_preview import _project, _rank, _scope_document
 from app.tests.test_composite_lunch_selection import _joint_control
 
@@ -68,6 +68,8 @@ def issue_roles(slot, policy, parts, *, defect=None):
     evidence = add("bundle", {"members": members, "versions": versions})
     menu = add("pair-source", "synthetic example of joint service only")
     rights = add("pair-rights", "synthetic permission for role verification")
+    if defect == "swap_purposes":
+        menu, rights = rights, menu
     decision = add(
         "BOILED_CHICKEN_MASHED_POTATO",
         {
@@ -140,21 +142,31 @@ def pair():
     return slot, policy, option
 
 
+class _Issued(dict):
+    def __init__(self, documents):
+        super().__init__(documents)
+        self.original = {name: doc.pin() for name, doc in documents.items()}
+
+
 def _issued(pair, defect=None):
     slot, policy, option = pair
     materials = issue_roles(slot, policy, option.components, defect=defect)
     pin = materials[CHICKEN_POTATO.code].pin()
-    return materials, pin, replace(option, qualification_pin=pin.reference())
+    return _Issued(materials), pin, replace(option, qualification_pin=pin.reference())
 
 
 def _check(pair, materials, pin, *options):
     slot, policy, _ = pair
+    pins = PreviewRolePins(
+        decision=pin,
+        compatibility=materials.original["pair-source"],
+        rights=materials.original["pair-rights"],
+        evidence=materials.original["bundle"],
+    )
     epoch = SimpleNamespace(
         current_culinary_attestation=lambda slot, p: materials.get(p.id)
     )
-    return verify_preview_roles(
-        epoch, slot, tuple(options), policy=policy, decision=pin
-    )
+    return verify_preview_roles(epoch, slot, tuple(options), policy=policy, pins=pins)
 
 
 def test_second_class_checks_preissued_facts_before_existing_selector(pair):
@@ -186,6 +198,7 @@ def test_second_class_checks_preissued_facts_before_existing_selector(pair):
         "extra_member",
         "foreign_class",
         "same_source",
+        "swap_purposes",
     ],
 )
 def test_correct_digest_does_not_authorize_another_claim(pair, defect):
