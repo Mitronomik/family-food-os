@@ -11,8 +11,10 @@ from threading import Event, Lock, current_thread
 from uuid import UUID, uuid4
 
 import pytest
+from app.domain.initial_admission_projection import member_snapshot_digest
 from app.domain.initial_admission_receipt import HistoricalMaterial
 from app.domain.meal_patterns import MealRole
+from app.domain.nutrition_targets import calculate_member_reference_target
 from app.persistence.sqlalchemy_core.composite_lunch_read import (
     create_single_lunch_preview_service,
 )
@@ -34,6 +36,7 @@ from app.persistence.sqlalchemy_core.reference_methodology_composition import (
 from app.services import initial_week_recipe_facts
 from app.services.culinary_lunch import PITTA_LUNCH, culinary_decision
 from app.services.initial_week_qualification import CurrentDecision
+from app.services.meal_plans import pin_member_reference
 from app.services.reference_methodology import BASELINE_NUTRITION_CONFIG_VERSION
 from app.services.single_lunch_preview import LunchPreviewUnavailable, PreviewFailure
 from app.tests import initial_week_qualification as technical
@@ -257,6 +260,7 @@ def test_preview_is_repeatable_and_never_issues_write(seed, scenario):
     assert len(one.portions) == 4
     assert {p.course for p in one.portions} == {"MAIN", "SIDE"}
     assert len({n.target_kcal for n in one.nutrition}) == 2
+    assert all(any(a.amount is None for a, _ in n.amounts) for n in one.nutrition)
     assert any(s.startswith("SELECT") for s in sql)
     assert all(
         s.startswith("SELECT") or s == 'PRAGMA main.table_xinfo("food_recipe_versions")'
@@ -468,11 +472,9 @@ def test_scope_and_cleanup_are_independent_of_valid_source_digests(seed, scenari
     assert _data_rows(path) == before
 
 
-def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
-    seed, scenario, monkeypatch
-):
-    """Only the third recipe facts are injected; the preview and the other facts use SQLite."""
-    engine, source, path = scenario
+def _add_test_alternative(scenario, monkeypatch, *, alternate_kcal):
+    """Preissue an explicitly synthetic third version for small-pool tests."""
+    _, source, _ = scenario
     source_path = source.path / "edition-1.json"
     documents = json.loads(source_path.read_bytes())
     recipes = documents["candidates"]["recipes"]
@@ -481,7 +483,7 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
     alternate_code = "TEST_ONLY_THIRD_RECIPE"
     alternate_id = uuid4()
     nutrition_values = [
-        [code, "50000" if code == "ENERGY_KCAL" else value]
+        [code, str(alternate_kcal) if code == "ENERGY_KCAL" else value]
         for code, value in original["nutrients"]
     ]
     recipes[alternate_code] = {
@@ -490,7 +492,7 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
         "source_pin": "e" * 64,
         "nutrition_pin": "f" * 64,
         "foods": recipes[technical.CHICKEN]["foods"],
-        "kcal": "50000",
+        "kcal": str(alternate_kcal),
         "nutrients": nutrition_values,
     }
     slot = documents["policy"]["scope"]["slots"][WEEK.isoformat()]
@@ -534,9 +536,9 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
             nutrition_pin="f" * 64,
             known_foods=frozenset(UUID(f) for f in recipes[alternate_code]["foods"]),
             locally_complete=True,
-            kcal=Decimal(50000),
+            kcal=alternate_kcal,
             nutrients=tuple(
-                replace(amount, amount=Decimal(50000))
+                replace(amount, amount=alternate_kcal)
                 if amount.code == "ENERGY_KCAL"
                 else amount
                 for amount in facts.nutrients
@@ -564,6 +566,16 @@ def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
         SqlAlchemyMealPlanRepository,
         "get_diagnostic_recipe_facts",
         fixture_assignment_facts,
+    )
+    return alternate_code, alternate_id, original_id, reads
+
+
+def test_one_saved_exclusion_selects_the_same_alternative_side_for_both(
+    seed, scenario, monkeypatch
+):
+    engine, source, path = scenario
+    alternate_code, alternate_id, original_id, reads = _add_test_alternative(
+        scenario, monkeypatch, alternate_kcal=Decimal(50000)
     )
     service = create_single_lunch_preview_service(engine, source)
     source.selected_courses = [technical.CHICKEN, technical.GOULASH]
@@ -853,4 +865,167 @@ def test_preview_rejects_conflicting_masses_across_admitted_pins(
     )
     assert engine.pool.checkedout() == 0
     assert not source.lock.locked()
+    assert _data_rows(path) == before
+
+
+def test_reissued_energy_targets_change_the_exhaustive_small_pool_winner(
+    seed, scenario, monkeypatch
+):
+    engine, source, path = scenario
+    homes = create_household_service(engine)
+    people = homes.list_household_members(seed.household)
+    reference = create_reference_methodology_service(engine)
+    document_path = source.path / "edition-1.json"
+    original = json.loads(document_path.read_bytes())
+    records = original["candidates"]["recipes"]
+    low = sum(
+        Decimal(records[code]["kcal"])
+        for code in (technical.CHICKEN, technical.GOULASH)
+    )
+    old_targets = {
+        UUID(member): Decimal(subject["meal_kcal"])
+        for member, subject in original["policy"]["scope"]["subjects"].items()
+    }
+    # The fixture issues both target sets and the two finite menus independently
+    # of the preview. The only possible complete menus are common MAIN + SIDE.
+    new_targets = {
+        p.id: calculate_member_reference_target(
+            replace(p, weight_kg=Decimal("110")), as_of_date=WEEK
+        ).reference_energy_kcal
+        * Decimal("0.35")
+        for p in people
+    }
+    high = (sum(old_targets.values()) + sum(new_targets.values())) / 2 - low
+    alternate_kcal = high - Decimal(records[technical.CHICKEN]["kcal"])
+
+    def score(energy, targets):
+        return sum(abs(energy - target) for target in targets.values())
+
+    assert score(low, old_targets) < score(high, old_targets)
+    assert score(high, new_targets) < score(low, new_targets)
+    alternate_code, alternate_id, original_id, _ = _add_test_alternative(
+        scenario, monkeypatch, alternate_kcal=alternate_kcal
+    )
+    service = create_single_lunch_preview_service(engine, source)
+    source.selected_courses = [technical.CHICKEN, technical.GOULASH]
+    before = _data_rows(path)
+    first = service.preview_lunch(seed.household, WEEK, 1)
+    assert {p.recipe_version_id for p in first.portions if p.course == "SIDE"} == {
+        original_id
+    }
+    assert {n.member_id: n.target_kcal for n in first.nutrition} == old_targets
+    assert {n.member_id: n.deviation_kcal for n in first.nutrition} == {
+        m: low - target for m, target in old_targets.items()
+    }
+    assert _data_rows(path) == before
+
+    # Reissue the source edition from the updated household and the predeclared
+    # offers, not from a preview response or selected assignment.
+    documents = json.loads(document_path.read_bytes())
+    scope = documents["policy"]["scope"]
+    for person in people:
+        updated = homes.update_household_member(
+            seed.household, person.id, {"weight_kg": Decimal("110")}
+        )
+        method = reference.get_current_selection(seed.household, person.id)
+        profile = member_snapshot_digest(
+            pin_member_reference(uuid4(), updated, method)
+        )
+        subject = scope["subjects"][str(person.id)]
+        subject["meal_kcal"] = str(new_targets[person.id])
+        subject["profile_digest"] = profile
+        row = documents["culinary"]["members"][str(person.id)]
+        row["profile"] = profile
+        basis = row["basis"]
+        claim = [PITTA_LUNCH.code, 1, str(person.id), {"profile": profile}]
+        documents["facts"][basis["id"]] = claim
+        row["basis"] = asdict(
+            HistoricalMaterial(
+                basis["id"],
+                "2",
+                json.dumps(claim, sort_keys=True, separators=(",", ":")).encode(),
+            ).pin()
+        )
+    documents["policy"]["edition"] = "2"
+    documents["evidence"].update(
+        scope=scope, catalogue=documents["candidates"]["recipes"]
+    )
+    epoch = CulinaryEpoch(documents, "2")
+    for axis in (*technical.AXES, "STRUCTURE"):
+        documents[axis]["evidence_sha256"] = epoch.material("evidence").pin().sha256
+    ref = culinary_decision(epoch.material("culinary")).pin().reference()
+    documents["candidates"]["initial_slot_pools_v1"] = technical._publish_slot_pools(
+        scope, documents["candidates"]["recipes"], ref
+    )
+    (source.path / "edition-2.json").write_text(json.dumps(documents))
+    source.edition = "2"
+    source.selected_courses = [technical.CHICKEN, alternate_code]
+    before = _data_rows(path)
+    second = service.preview_lunch(seed.household, WEEK, 1)
+    assert {p.recipe_version_id for p in second.portions if p.course == "SIDE"} == {
+        alternate_id
+    }
+    assert {n.member_id: n.target_kcal for n in second.nutrition} == new_targets
+    assert {n.member_id: n.deviation_kcal for n in second.nutrition} == {
+        m: high - target for m, target in new_targets.items()
+    }
+    assert first.policy != second.policy
+    assert second == service.preview_lunch(seed.household, WEEK, 1)
+    assert _data_rows(path) == before
+
+
+def test_concurrent_exclusion_change_never_mixes_household_snapshots(seed, scenario):
+    engine, source, path = scenario
+    homes = create_household_service(engine)
+    service = create_single_lunch_preview_service(engine, source)
+    first = service.preview_lunch(seed.household, WEEK, 1)
+    reading, committing, release_writer = Event(), Event(), Event()
+
+    def before_try():
+        reading.set()
+        assert committing.wait(timeout=10)
+
+    def before_commit(_connection):
+        if current_thread().name.startswith("exclusion-writer"):
+            committing.set()
+            assert release_writer.wait(timeout=10)
+
+    def change():
+        return homes.replace_member_excluded_food_ids(
+            seed.household,
+            seed.members[0],
+            expected=frozenset(),
+            selected=frozenset({seed.beef}),
+        )
+
+    source.before_try = before_try
+    sql_event.listen(engine, "commit", before_commit)
+    try:
+        with (
+            ThreadPoolExecutor(1, thread_name_prefix="exclusion-reader") as reader,
+            ThreadPoolExecutor(1, thread_name_prefix="exclusion-writer") as writer,
+        ):
+            pending = reader.submit(service.preview_lunch, seed.household, WEEK, 1)
+            assert reading.wait(timeout=10)
+            changed = writer.submit(change)
+            try:
+                # The writer has changed rows but has not committed; the read
+                # must still observe the original coherent SQLite snapshot.
+                assert pending.result(timeout=12) == first
+            finally:
+                release_writer.set()
+            assert changed.result(timeout=10) is not None
+    finally:
+        sql_event.remove(engine, "commit", before_commit)
+        source.before_try = None
+    assert engine.pool.checkedout() == 0
+    assert not source.lock.locked()
+    before = _data_rows(path)
+    with pytest.raises(LunchPreviewUnavailable) as stale:
+        service.preview_lunch(seed.household, WEEK, 1)
+    assert stale.value.reason is PreviewFailure.EDITION
+    source.exclusions = {str(seed.members[0]): frozenset({seed.beef})}
+    with pytest.raises(LunchPreviewUnavailable) as excluded:
+        service.preview_lunch(seed.household, WEEK, 1)
+    assert excluded.value.reason is PreviewFailure.INFEASIBLE
     assert _data_rows(path) == before
