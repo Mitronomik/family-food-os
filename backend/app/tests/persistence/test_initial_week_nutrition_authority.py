@@ -16,22 +16,34 @@ from app.domain.food_composition import (
     MassState,
 )
 from app.domain.nutrient_vector_backfill_v1 import value_set_digest
+from app.domain.nutrition import NutritionStatus, NutritionValues
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
-from app.persistence.sqlalchemy_core.meal_plan_uow import SqlAlchemyMealPlanReadScope
+from app.persistence.sqlalchemy_core.household_uow import SqlAlchemyHouseholdReadScope
+from app.persistence.sqlalchemy_core.meal_pattern_uow import (
+    SqlAlchemyMealPatternCatalogueReadScope,
+)
+from app.persistence.sqlalchemy_core.meal_plan_uow import (
+    SqlAlchemyMealPlanReadScope,
+    SqlAlchemyMealPlanUnitOfWork,
+)
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     SqlAlchemyRecipeNutritionV2ReadScope,
     create_recipe_nutrition_v2_service,
 )
 from app.services.composite_lunch_selection import _nutrient_units
+from app.services.initial_admission_history import InitialAdmissionHistoryUnavailable
 from app.services.initial_week_nutrition import nutrition_fingerprint
 from app.services.initial_week_qualification import CurrentAdmissionUnavailable
+from app.services.meal_plans import MealPlanService
 from app.tests.initial_week_qualification import (
     CHICKEN,
+    GOULASH,
     TechnicalWeekSource,
     issue_grants,
 )
 from app.tests.persistence.test_initial_week_generation import (
     WEEK,
+    _assert_fresh_graph,
     _fresh_db,
     _generate,
     _receipt,
@@ -39,6 +51,7 @@ from app.tests.persistence.test_initial_week_generation import (
 from app.tests.persistence.test_initial_week_generation import (
     seed as seed,  # noqa: PLC0414 -- expose existing pytest fixture
 )
+from app.tests.test_initial_admission_receipt_migration import _data_rows
 from app.tests.test_recipe_nutrition_v2 import baseline as baseline  # noqa: PLC0414
 from app.tests.test_recipe_nutrition_v2 import (
     database as database,  # noqa: PLC0414 -- expose existing pytest fixture
@@ -395,3 +408,71 @@ def test_same_units_and_values_with_a_changed_registry_definition_require_new_ev
             assert db.execute(
                 "SELECT COUNT(*) FROM meal_plan_initial_admission_receipts"
             ).fetchone() == (0,)
+
+
+def test_initial_week_nutrition_requires_archive_even_with_every_projection(
+    seed, tmp_path
+):
+    path = tmp_path / "initial-nutrition.sqlite"
+    with _fresh_db(path, seed) as engine:
+        saved = _generate(engine, TechnicalWeekSource(seed.archive), seed)
+        _assert_fresh_graph(saved, seed)
+        engine.dispose()
+        before = _data_rows(path)
+        nutrition = create_recipe_nutrition_v2_service(engine)
+        chicken, goulash = (UUID(seed.versions[code]) for code in (CHICKEN, GOULASH))
+        projections = {
+            pin: nutrition.neutral_consumption_projection(pin)
+            for pin in (chicken, goulash)
+        }
+
+        def calculate(archive):
+            plans = MealPlanService(
+                lambda: SqlAlchemyMealPlanUnitOfWork(engine),
+                lambda: SqlAlchemyMealPlanReadScope(
+                    engine, initial_admission_archive=archive
+                ),
+                lambda: SqlAlchemyHouseholdReadScope(engine),
+                lambda: SqlAlchemyMealPatternCatalogueReadScope(engine),
+            )
+            return plans.calculate_plan_nutrition(
+                seed.household, saved.plan.id, projections
+            )
+
+        with pytest.raises(InitialAdmissionHistoryUnavailable):
+            calculate(None)
+        assert _data_rows(path) == before
+
+        result = calculate(TechnicalWeekSource(seed.archive))
+        assert len(result.servings) == 12 and len(result.component_servings) == 3
+        first, second = seed.members
+        assert {
+            (row.serving.member_id, row.component.recipe_version_id): row.values
+            for row in result.component_servings
+        } == {
+            (first, chicken): NutritionValues(kcal=Decimal("167.7")),
+            (second, chicken): NutritionValues(kcal=Decimal("167.7")),
+            (second, goulash): NutritionValues(kcal=Decimal("185.6")),
+        }
+        assert {
+            row.member_id: row.values
+            for row in result.member_days
+            if row.local_date == WEEK
+        } == {
+            first: NutritionValues(kcal=Decimal("167.7")),
+            second: NutritionValues(kcal=Decimal("353.3")),
+        }
+        assert {row.member_id: row.values for row in result.member_weeks} == {
+            first: NutritionValues(kcal=Decimal("1173.9")),
+            second: NutritionValues(kcal=Decimal("1359.5")),
+        }
+        assert all(
+            row.status is NutritionStatus.INCOMPLETE
+            for row in (
+                *result.component_servings,
+                *result.member_days,
+                *result.member_weeks,
+            )
+        )
+        assert calculate(TechnicalWeekSource(seed.archive)) == result
+        assert _data_rows(path) == before
