@@ -42,7 +42,6 @@ from app.domain.recipe_nutrition_v2 import (
 )
 from app.domain.units import UnitCode
 from app.services import school2022_corpus_prepared as corpus_policy
-from app.services.declared_macros import DeclaredPortion, load_portions, project_current
 from app.services.food_composition import ApplicabilityAwareCompositionCalculator
 from app.services.food_recipes import (
     TrustedRecipeSeed,
@@ -693,25 +692,6 @@ class RecipeNutritionV2Service:
                 self._legacy_recipe_nutrition(recipe_version_id)
             )
         raise AssertionError("Nutrition authority classification is incomplete.")
-
-    def declared_portion(self, recipe_version_id: UUID) -> DeclaredPortion | None:
-        pins = load_portions()
-        if not pins:
-            return None
-        with self._read_scope_factory() as scope:
-            detail = scope.versions.get_detail(recipe_version_id)
-            if detail is None or detail.recipe.canonical_code not in pins:
-                return None
-            current = scope.versions.get_current_verified(detail.recipe.id)
-            if current is None or current.version.id != recipe_version_id:
-                return None
-            try:
-                profile = self.prepared_canonical_nutrition_in_scope(
-                    scope, recipe_version_id
-                )
-            except RecipeNutritionV2UnavailableError:
-                return None
-            return project_current(scope, current, profile, pins)
 
     def prepared_canonical_nutrition(
         self, recipe_version_id: UUID

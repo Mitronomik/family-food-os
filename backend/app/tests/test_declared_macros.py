@@ -39,9 +39,10 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
     lunch = create_composite_lunch_service(engine)
     ids = (home, week.plan.id, _on_soup_day(week, MealRole.LUNCH).id)
     nutrition = create_recipe_nutrition_v2_service(engine)
+    reader = dm.DeclaredRecipeNutrition(lambda: _LunchReadScope(engine), nutrition)
     initial = lunch.assess(*ids)
     old = next(c.recipe_version_id for c in initial.candidates if c.canonical_code == GOULASH)
-    assert nutrition.declared_portion(old) is None
+    assert reader.declared_portion(old) is None
     publish_mr_prepared_minerals(cfg)
     publish_mr_prepared_portions(cfg)
     publish_school2022_prepared_portions(cfg)
@@ -56,11 +57,11 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
         c.kcal_per_serving is not None and absent.isdisjoint(c.known_nutrient_codes)
         for c in candidates
     )
-    assert nutrition.declared_portion(old) is None
+    assert reader.declared_portion(old) is None
     portions = {c.canonical_code: c.declared_portion for c in candidates}
     for c in candidates:
         assert c.declared_portion.recipe_version_id == c.recipe_version_id
-        assert c.declared_portion == nutrition.declared_portion(c.recipe_version_id)
+        assert c.declared_portion == reader.declared_portion(c.recipe_version_id)
     assert Counter(
         sum(x.amount is not None for x in p.fields) for p in portions.values()
     ) == {4: 44, 3: 1, 0: 6}
@@ -97,7 +98,7 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
         batch.audit(cfg.path, tmp_path / "bad.zip")
     assert lunch.assess(*ids) == assessment
     monkeypatch.setattr(dm, "PACKAGE", tmp_path)
-    assert nutrition.declared_portion(g.recipe_version_id) is None
+    assert reader.declared_portion(g.recipe_version_id) is None
     assert lunch.assess(*ids) == replace(
         assessment, candidates=tuple(replace(c, declared_portion=None) for c in candidates)
     )

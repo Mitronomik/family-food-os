@@ -14,6 +14,7 @@ from app.domain.recipe_nutrition_v2 import CanonicalPreparedRecipeVersionNutriti
 from app.services.food_recipes import _fixture_persisted_seed
 from app.services.mr_prepared_mineral_decisions import seed_digest, source_metadata_digest
 from app.services.pr10_ff_typed_ids import FixtureIdentityError
+from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
 
 PACKAGE = Path(__file__).resolve().parents[3] / "data/curation/declared-macros-v1"
 PORTIONS_SHA = "b36655788c9447e172cb9c8f4a0a6cc63f3efead80e5b692afa5d410dc001a2b"
@@ -198,3 +199,30 @@ def project_current(scope, detail, profile, pins) -> DeclaredPortion | None:
         pin.output_g,
         pin.fields,
     )
+
+
+class DeclaredRecipeNutrition:
+    """Compose the pinned V2 reader without changing its historical implementation."""
+
+    def __init__(self, read_scope_factory, nutrition):
+        self._read_scope_factory = read_scope_factory
+        self._nutrition = nutrition
+
+    def declared_portion(self, recipe_version_id: UUID) -> DeclaredPortion | None:
+        pins = load_portions()
+        if not pins:
+            return None
+        with self._read_scope_factory() as scope:
+            detail = scope.versions.get_detail(recipe_version_id)
+            if detail is None or detail.recipe.canonical_code not in pins:
+                return None
+            current = scope.versions.get_current_verified(detail.recipe.id)
+            if current is None or current.version.id != recipe_version_id:
+                return None
+            try:
+                profile = self._nutrition.prepared_canonical_nutrition_in_scope(
+                    scope, recipe_version_id
+                )
+            except RecipeNutritionV2UnavailableError:
+                return None
+            return project_current(scope, current, profile, pins)
