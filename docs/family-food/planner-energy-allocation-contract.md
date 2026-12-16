@@ -1,5 +1,7 @@
 # Planner Energy Allocation — Implementation Contract Gate
 
+> [Поправка от 15 декабря](master-roadmap-addendum-2026-12-15-daily-balance.md) уточняет применение §8 только для будущего совместного подбора. Расчёт исходных долей и поведение выпущенных конфигураций сохраняются.
+
 **Status:** docs-only Implementation Contract Gate
 **Decision date:** 2026-09-27
 **Accepted base:** `cf96e9bb43bb991625a56d7d4c0fa0bad2842b1a` (merged PR #106; includes accepted PR #104 runtime plus post-merge integrity correction)

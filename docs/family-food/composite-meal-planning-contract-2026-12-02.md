@@ -1,5 +1,7 @@
 # Composite Meal Planning — roadmap amendment and Implementation Contract Gate
 
+> Для новой очереди этапов B–F и будущего совместного ранжирования по пп. 5–7 действует [поправка от 15 декабря](master-roadmap-addendum-2026-12-15-daily-balance.md). Критерии проверки недели сохраняются.
+
 **Decision.** On 2 December the owner prioritized automatic component selection and joint member Servings before PR10. Accepted base is `03b8a3c956380e82f996f86d56d68a9518401982`. This gate takes effect on reviewed merge. It supersedes the immediate return to PR10 or single-dish repair in §§4–5 of the November addendum only. The original measurements remain historical evidence. [Owner decision](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7329088679) · [Earlier sequence](master-roadmap-addendum-2026-11-30-core-recovery.md) · [Accepted baseline](weekly-quality-baseline-2026-12-02.md)
 
 | Stage | Bounded deliverable and exit evidence |
