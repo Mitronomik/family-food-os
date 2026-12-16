@@ -1,7 +1,9 @@
 """Member-day totals from stored component assignments, including the #327 week."""
 
+import json
 from collections import defaultdict
 from dataclasses import replace
+from datetime import UTC, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
 from uuid import uuid4
@@ -12,10 +14,23 @@ from app.domain.errors import DomainValidationError
 from app.domain.meal_plans import MealSourceKind, calculate_meal_plan_nutrition
 from app.domain.nutrition import NutritionStatus, NutritionValues
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
+from app.persistence.sqlalchemy_core.food_ingredient_composition import (
+    create_food_catalogue_service,
+)
+from app.persistence.sqlalchemy_core.pantry_uow import (
+    SqlAlchemyPantryReadScope,
+    SqlAlchemyPantryUnitOfWork,
+)
+from app.persistence.sqlalchemy_core.shopping_uow import (
+    SqlAlchemyShoppingReadScope,
+    SqlAlchemyShoppingUnitOfWork,
+)
 from app.seed.dc4_a3_russian_step_corrections import (
     seed_dc4_a3_russian_step_corrections,
 )
 from app.services.meal_plans import MealPlanNotFoundError
+from app.services.pantry import PantryService
+from app.services.shopping_diagnostic import DiagnosticCompositionShoppingService
 from app.tests.persistence.test_meal_plan_composition_persistence import _compose
 from app.tests.persistence.test_meal_plan_composition_persistence import (
     _setup as synthetic_week,
@@ -40,6 +55,32 @@ def test_reopened_dc4_week_preserves_legacy_history_and_counts_each_pin_once(tmp
         pins = {v: setup.nutrition.neutral_consumption_projection(v) for v in ids}
         old = plans.calculate_plan_nutrition(home, old_id, pins)
         commit_draft(engine, setup.draft, {m.id: frozenset() for m in setup.members})
+        onion = create_food_catalogue_service(engine).get_by_code("ONION_BULB_FRESH")
+        first_day = setup.draft.plan.week_start
+        now = datetime.combine(first_day, time(9), tzinfo=UTC)
+        pantry = PantryService(
+            lambda: SqlAlchemyPantryUnitOfWork(engine),
+            lambda: SqlAlchemyPantryReadScope(engine),
+            clock=lambda: now,
+        )
+        lot = pantry.add_stock(
+            home,
+            food_ingredient_id=onion.id,
+            quantity="15",
+            unit="g",
+            purchased_on=first_day,
+            expires_on=first_day,
+        )
+        shopping = DiagnosticCompositionShoppingService(
+            lambda: SqlAlchemyShoppingUnitOfWork(engine),
+            lambda: SqlAlchemyShoppingReadScope(engine),
+            clock=lambda: now,
+        )
+        saved = shopping.generate_diagnostic(home, plan_id)
+        allocations = json.loads(saved.shopping_list.provenance_json)["allocations"]
+        assert saved.items and any(
+            row["pantry_item_id"] == str(lot.id) for row in allocations
+        )
         engine.dispose()
         before = database_snapshot(cfg.path)
         result = plans.calculate_plan_nutrition(home, plan_id, pins)
@@ -66,7 +107,6 @@ def test_reopened_dc4_week_preserves_legacy_history_and_counts_each_pin_once(tmp
 
         # The first day was replaced in full. Other slots retain their original
         # exact factors. This oracle never uses the new component calculation.
-        first_day = setup.anchored.plan.week_start
         expected = {(m.id, first_day): Decimal("297.600000") for m in setup.members}
         dates = {e.id: e.local_date for e in setup.anchored.events}
         versions = {e.id: e.recipe_version_id for e in setup.anchored.events}
