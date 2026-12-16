@@ -1,6 +1,6 @@
 # Готовый продукт как компонент обеда
 
-[Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7763308395) · [Этап C](master-roadmap-addendum-2026-12-15-daily-balance.md) · База `825f11181a5b2a43877a90b426dd6ff03d8815d3`.
+[Решение владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7763308395) · [Этап C](master-roadmap-addendum-2026-12-15-daily-balance.md) · База `f657ee68bfb5ea328237cc6563a16c65f0cca267`.
 
 ## Какой выбор открывается
 

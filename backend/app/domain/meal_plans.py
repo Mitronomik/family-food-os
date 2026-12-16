@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from app.domain.decimal_utils import parse_decimal, quantize_decimal
@@ -24,6 +25,12 @@ from app.domain.nutrition import (
     aggregate_nutrition_values,
     scale_nutrition_values,
 )
+
+if TYPE_CHECKING:
+    from app.domain.meal_compositions import (
+        PersistedMealComponent,
+        PersistedMemberComponentServing,
+    )
 
 _PORTION_QUANT = Decimal("0.000001")
 INITIAL_MAX_OPPORTUNITIES_PER_DAY = 6
@@ -847,6 +854,15 @@ class ServingNutrition:
 
 
 @dataclass(frozen=True)
+class ComponentServingNutrition:
+    serving: "PersistedMemberComponentServing"
+    component: "PersistedMealComponent"
+    event: HouseholdMealEvent
+    values: NutritionValues
+    status: NutritionStatus
+
+
+@dataclass(frozen=True)
 class MemberDayNutrition:
     member_id: UUID
     local_date: date
@@ -866,6 +882,7 @@ class MealPlanNutrition:
     servings: tuple[ServingNutrition, ...]
     member_days: tuple[MemberDayNutrition, ...]
     member_weeks: tuple[MemberWeekNutrition, ...]
+    component_servings: tuple[ComponentServingNutrition, ...] = ()
 
 
 def validate_complete_plan(
@@ -934,50 +951,73 @@ def validate_complete_plan(
                 )
 
 
+def _portion_nutrition(
+    version_id: UUID | None,
+    factor: Decimal,
+    projections: dict[UUID, RecipeNutritionConsumption],
+) -> tuple[NutritionValues, NutritionStatus]:
+    nutrition = projections.get(version_id) if version_id is not None else None
+    if nutrition is None:
+        return NutritionValues(), NutritionStatus.INCOMPLETE
+    if nutrition.recipe_version_id != version_id:
+        raise _issue(
+            DomainIssueCode.INVALID_IDENTIFIER,
+            "Recipe nutrition must match the event RecipeVersion.",
+            field="recipe_version_id",
+            value=version_id,
+        )
+    values = scale_nutrition_values(nutrition.per_base_serving, factor)
+    return values, aggregate_nutrition_status((nutrition.legacy_status,), values)
+
+
 def calculate_meal_plan_nutrition(
     detail: MealPlanDetail,
     recipe_nutrition_by_version_id: dict[UUID, RecipeNutritionConsumption],
 ) -> MealPlanNutrition:
     """Compose existing Nutrition truth; unsupported source nutrition stays unknown."""
-    if detail.compositions:
-        raise _issue(
-            DomainIssueCode.INVALID_CODE,
-            "Nutrition calculation does not support composed events yet.",
-            field="compositions",
-            value="UNSUPPORTED_COMPOSITION",
-        )
     event_by_id = {event.id: event for event in detail.events}
     serving_results: list[ServingNutrition] = []
     for serving in detail.servings:
         event = event_by_id[serving.event_id]
-        if (
-            event.source_kind is MealSourceKind.COOK_RECIPE
-            and event.recipe_version_id is not None
-        ):
-            nutrition = recipe_nutrition_by_version_id.get(event.recipe_version_id)
-            if nutrition is None:
-                values = NutritionValues()
-                status = NutritionStatus.INCOMPLETE
-            elif nutrition.recipe_version_id != event.recipe_version_id:
-                raise _issue(
-                    DomainIssueCode.INVALID_IDENTIFIER,
-                    "Recipe nutrition must match the event RecipeVersion.",
-                    field="recipe_version_id",
-                    value=event.recipe_version_id,
-                )
-            else:
-                values = scale_nutrition_values(
-                    nutrition.per_base_serving,
-                    serving.portion_servings,
-                )
-                status = aggregate_nutrition_status((nutrition.legacy_status,), values)
-        else:
-            values = NutritionValues()
-            status = NutritionStatus.INCOMPLETE
+        version_id = (
+            event.recipe_version_id
+            if event.source_kind is MealSourceKind.COOK_RECIPE
+            else None
+        )
+        values, status = _portion_nutrition(
+            version_id, serving.portion_servings, recipe_nutrition_by_version_id
+        )
         serving_results.append(ServingNutrition(serving, event, values, status))
 
-    grouped_days: dict[tuple[UUID, date], list[ServingNutrition]] = defaultdict(list)
-    for result in serving_results:
+    # A composed event has no parent Serving. Its assignments are keyed by
+    # component, even when different positions use the same RecipeVersion.
+    component_results: list[ComponentServingNutrition] = []
+    for meal in detail.compositions:
+        event = event_by_id[meal.event_id]
+        parts = {part.id: part for part in meal.components}
+        for assignment in meal.servings:
+            part = parts[assignment.component_id]
+            values, status = _portion_nutrition(
+                part.recipe_version_id,
+                assignment.portion_servings,
+                recipe_nutrition_by_version_id,
+            )
+            component_results.append(
+                ComponentServingNutrition(assignment, part, event, values, status)
+            )
+    component_results.sort(
+        key=lambda row: (
+            row.event.local_date,
+            row.event.position,
+            row.component.position,
+            row.serving.member_id.hex,
+        )
+    )
+
+    grouped_days: dict[
+        tuple[UUID, date], list[ServingNutrition | ComponentServingNutrition]
+    ] = defaultdict(list)
+    for result in (*serving_results, *component_results):
         grouped_days[(result.serving.member_id, result.event.local_date)].append(result)
     member_days: list[MemberDayNutrition] = []
     for (member_id, local_date), results in sorted(
@@ -1002,4 +1042,5 @@ def calculate_meal_plan_nutrition(
         servings=tuple(serving_results),
         member_days=tuple(member_days),
         member_weeks=tuple(member_weeks),
+        component_servings=tuple(component_results),
     )
