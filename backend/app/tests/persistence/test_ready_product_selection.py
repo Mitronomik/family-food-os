@@ -198,6 +198,8 @@ def test_member_exclusions_and_local_failure(seed, scenario):
         ("edible_g", "0"),
         ("edible_g", "-2"),
         ("edible_g", "NaN"),
+        ("edible_g", "031.125"),
+        ("edible_g", "31.125e0"),
         ("edible_g", "Infinity"),
         ("edible_g", False),
         ("edible_g", 1.5),
@@ -284,7 +286,18 @@ def test_busy_revoked_and_exit_failure_release_snapshot(seed, scenario):
 
 
 @pytest.mark.parametrize(
-    "defect", ["hold", "composition", "missing", "omitted", "alternate_uuid"]
+    "defect",
+    [
+        "hold",
+        "composition",
+        "missing",
+        "omitted",
+        "alternate_uuid",
+        "leading_zero",
+        "exponent",
+        "number",
+        "version_text",
+    ],
 )
 def test_release_order_and_contradiction(seed, scenario, defect):
     import json
@@ -305,6 +318,14 @@ def test_release_order_and_contradiction(seed, scenario, defect):
         withheld["evidence"]["id"] = "missing"
     elif defect == "alternate_uuid":
         withheld["food"] = withheld["food"].replace("-", "")
+    elif defect == "leading_zero":
+        withheld["edible_g"] = "031.125"
+    elif defect == "exponent":
+        withheld["edible_g"] = "31.125e0"
+    elif defect == "number":
+        withheld["edible_g"] = 31.125
+    elif defect == "version_text":
+        withheld["composition_version"] = "1"
     elif defect == "omitted":
         del withheld["reviewer"]
     for name in ("before", "zzz-after"):

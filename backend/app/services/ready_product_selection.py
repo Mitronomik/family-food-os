@@ -1,5 +1,6 @@
 """One independently cleared edible component, never a recipe or a complete meal."""
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from app.domain.composite_lunch_selection import LunchSelectionStatus
 from app.domain.food_composition import calculation_context
 from app.domain.initial_admission_receipt import HistoricalMaterial, HistoricalPin
 from app.domain.meal_compositions import MealCourseKind
+from app.services.initial_week_pool import _unique_pairs
 from app.services.ready_product_nutrition import ready_food_facts
 from app.services.reference_methodology import _age_years
 from app.services.single_lunch_preview import (
@@ -115,28 +117,37 @@ def _subject(slot, scope_hash, row, subjects):
     if type(row["member"]) is not str or type(row["food"]) is not str:
         return None, "IDENTITY"
     member, food = UUID(row["member"]), UUID(row["food"])
-    version = row["composition_version"]
+    version, text = row["composition_version"], row["edible_g"]
     if (
         not _id(food)
         or member not in slot.member_ids
-        or type(version) is not int
-        or version < 1
+        or type(version) not in (int, str, Decimal)
     ):
         return None, "IDENTITY"
-    text = row["edible_g"]
+    if type(text) not in (int, str, Decimal):
+        return None, "MASS"
+    # Recognize numerically identical denials even when the encoding itself
+    # cannot authorize a serving. Never pass a coerced version to a repository.
+    number, grams = Decimal(version), Decimal(text)
+    if not number.is_finite() or number < 1:
+        return None, "IDENTITY"
+    if not grams.is_finite() or grams <= 0:
+        return None, "MASS"
+    identity = member, food, number, grams
+    if identity in subjects:
+        raise LunchPreviewUnavailable(PreviewFailure.EDITION, stage="duplicate")
+    subjects.add(identity)
+    if (
+        type(version) is not int
+        or str(food) != row["food"]
+        or str(member) != row["member"]
+    ):
+        return None, "IDENTITY"
     if type(text) is not str or not re.fullmatch(
         r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", text
     ):
         return None, "MASS"
-    grams = Decimal(text)
-    if not grams.is_finite() or grams <= 0:
-        return None, "MASS"
     subject = member, food, version, grams
-    if subject in subjects:
-        raise LunchPreviewUnavailable(PreviewFailure.EDITION, stage="duplicate")
-    subjects.add(subject)
-    if str(food) != row["food"] or str(member) != row["member"]:
-        return None, "IDENTITY"
     return subject, None
 
 
@@ -196,7 +207,11 @@ def _choose(scope, slot, course, context, release, doc, materials):
     chosen_versions = {}
     subjects = set()
     for pin in sorted(pins, key=lambda x: x.reference()):
-        row = _verified_json(materials[pin], pin)
+        # Index keys are exact byte pins. Keep noncanonical JSON numbers
+        # exact for duplicate detection, never for a positive grant.
+        row = json.loads(
+            materials[pin].content, object_pairs_hook=_unique_pairs, parse_float=Decimal
+        )
         try:
             subject, reason = _subject(slot, context_hash, row, subjects)
             item = None
