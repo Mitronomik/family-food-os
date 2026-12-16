@@ -89,6 +89,7 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
         i["status"] == "NO_V8" for r in report["recipes"].values() for i in r["inputs"]
     )
     _mismatch_cases(engine, nutrition, g)
+    _synthetic_v8(cfg.path, tmp_path, monkeypatch)
     if os.getenv("FOODOS_V8_ARCHIVE"):
         _real_archive(cfg.path, Path(os.environ["FOODOS_V8_ARCHIVE"]))
     (tmp_path / "bad.zip").write_bytes(b"bad")
@@ -238,3 +239,64 @@ def test_archive_read_only_and_member_pins(tmp_path, monkeypatch):
     write([adapter.MEMBER, "extra.sqlite"])
     with pytest.raises(ValueError), adapter.open_archive(path):
         pytest.fail()
+
+
+def _synthetic_v8(database, tmp_path, monkeypatch):
+    """Run the full archive-to-snapshot path in public CI without a supplier asset."""
+    lookup = dm.pinned_json(dm.PACKAGE / "foodos.json", batch.LOOKUP_SHA, 54)
+    kinds = {n: "test" for x in lookup.values() for n in x["ids"]}
+    kinds[173424] = "test"
+    for x in lookup.values():
+        if "type" in x:
+            kinds[x["ids"][0]] = batch.KINDS[x["type"]]
+    db_path = tmp_path / "synthetic.sqlite"
+    with closing(sqlite3.connect(db_path)) as db:
+        db.executescript("""
+        CREATE TABLE foodos_catalog_v7(item_id,release_id,data_type,state_code,composition_basis,fdc_id);
+        CREATE TABLE fdc_nutrient_values(nutrient_code,amount_per_100g,unit,source_nutrient_id,source_row_id,loq,fdc_id,value_status);
+        CREATE TABLE v8_technologies(technology_id,method,raw_fdc_id,output_fdc_id,input_basis,output_basis,yield_factor,retention_code,status);
+        CREATE TABLE nutrient_retention_active(nutrient_code);
+        INSERT INTO v8_technologies VALUES('PATH_FY00476','варка',NULL,173424,'SOURCE_U','COOKED','0.9',NULL,'active');
+        INSERT INTO v8_technologies VALUES('FAKE','варка',748967,173424,'NET','COOKED','0.7',NULL,'inactive');
+        """)
+        for number, kind in kinds.items():
+            db.execute(
+                "INSERT INTO foodos_catalog_v7 VALUES(?, 'test', ?, 'test', 'reported_edible_food', ?)",
+                (number, kind, number),
+            )
+            db.execute(
+                "INSERT INTO fdc_nutrient_values VALUES('203', '10', 'G', 1003, ?, NULL, ?, 'official_archive_value')",
+                (number, number),
+            )
+        db.commit()
+    archive = tmp_path / "synthetic.zip"
+    with ZipFile(archive, "w") as bundle:
+        bundle.write(db_path, adapter.MEMBER)
+
+    def pin(path):
+        return path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter, "DATABASE", pin(db_path))
+        patch.setattr(adapter, "ARCHIVE", pin(archive))
+        patch.setattr(batch, "DATABASE", pin(db_path))
+        patch.setattr(batch, "ARCHIVE", pin(archive))
+        report = batch.audit(database, archive)
+    rows = [i for r in report["recipes"].values() for i in r["inputs"]]
+    assert len(rows) == 312
+    assert Counter(i["status"] for i in rows) == {
+        "INPUT_LOOKUP_ONLY": 104,
+        "CANDIDATE_ONLY": 200,
+        "NO_CANDIDATE": 8,
+    }
+    assert not any(i["raw_routes"] or i["processed"] for i in rows)
+    assert all(not i["observations"] for i in rows if i["status"] != "INPUT_LOOKUP_ONLY")
+    egg = report["recipes"]["HARD_BOILED_EGG"]
+    assert egg["input_diagnostics"]["203"]["total"] == D(4)
+    assert egg["processed"]["203"]["total"] is None
+    assert egg["comparison"]["protein"]["reason"] == "SHELL_INPUT_NOT_NET"
+    assert report["foodos"]["control"]["values"]["203"]["contribution"] == D(4)
+    assert report["foodos"]["active_routes"] == 1
+    control = report["foodos"]["control"]
+    with pytest.raises(ValueError):
+        batch._control({"routes": [dict(control["route"], input_basis="NET")]})
