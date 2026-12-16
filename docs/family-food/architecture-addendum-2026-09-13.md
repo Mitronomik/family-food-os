@@ -164,6 +164,11 @@ that source as available supply, known nutrition or known cost.
 | `ORDER_OUT` | explicit user-fixed event or future validated provider/order reference | authoritative provider/platform profile when present; otherwise unknown | no grocery ingredient demand | no | user-confirmed/provider cost when authoritative; otherwise unknown | PR8 may preserve/render user-fixed events; automatic selection deferred |
 | `EAT_OUT` | explicit user-fixed external event | authoritative provider/platform profile when present; otherwise unknown | no grocery ingredient demand | no | user-confirmed/provider cost when authoritative; otherwise unknown | PR8 may preserve/render user-fixed events; automatic selection deferred |
 
+The [16 December ready-product contract](ready-product-selection-contract.md)
+allows internal selection of an independently qualified, unchanged edible
+FoodIngredient form pinned to ATOMIC for one component only. It does not
+open automatic READY_MEAL events, supply, purchase or persistence.
+
 Rules:
 
 - `representable != Planner-selectable`;
