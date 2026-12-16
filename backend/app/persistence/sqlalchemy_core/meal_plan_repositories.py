@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import insert, or_, select
+from sqlalchemy import false, insert, or_, select, update
 from sqlalchemy.engine import Connection, Row
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
@@ -101,6 +101,7 @@ from app.services.meal_plan_contracts import (
     MealPlanIngredientResolutionError,
     MealPlanPersistenceConflictError,
     MealPlanPersistenceError,
+    require_active_cook_recipes,
 )
 
 
@@ -287,11 +288,59 @@ class SqlAlchemyMealPlanRepository:
         )
         return accepted_at is not None and accepted_at <= plan.created_at
 
+    def _guard_cook_recipes(self, events: tuple[HouseholdMealEvent, ...]) -> None:
+        pinned: set[UUID] = set()
+        for event in events:
+            if event.source_kind is MealSourceKind.COOK_RECIPE:
+                # UUID equality uses int, while SQLAlchemy binds hex. Reject
+                # overrides of either representation before deduplication.
+                pin = event.recipe_version_id
+                if type(pin) is not UUID or type(pin.int) is not int:
+                    raise MealPlanPersistenceConflictError("Invalid COOK_RECIPE pin.")
+                pinned.add(pin)
+        if not pinned:
+            return
+        versions = food_recipe_versions_table.c
+        recipes = food_recipes_table.c
+        try:
+            # Even a manual revision with no optional member guards must own
+            # SQLite's writer reservation before reading activity. Touch no rows.
+            self._connection.execute(
+                update(meal_plans_table).where(false()).values(id=meal_plans_table.c.id)
+            )
+            rows = self._connection.execute(
+                select(versions.id, recipes.is_active.is_(True))
+                .join(food_recipes_table, recipes.id == versions.recipe_id)
+                .where(versions.id.in_(pinned))
+            )
+            require_active_cook_recipes(pinned, {key: active for key, active in rows})
+        except DBAPIError as exc:
+            if isinstance(exc, OperationalError) and is_sqlite_concurrency_conflict(
+                exc
+            ):
+                raise MealPlanPersistenceConflictError(
+                    "Concurrent COOK_RECIPE activity check."
+                ) from exc
+            raise MealPlanPersistenceError(
+                "COOK_RECIPE activity check failed."
+            ) from exc
+
     def _insert_detail(self, detail: MealPlanDetail) -> None:
         """Low-level shared insertion; diagnostic caller validates first."""
+        events = tuple(detail.events)
+        # Admission uses enum identity, storage uses its value. A foreign enum
+        # with the same spelling must not skip the guard and serialize as COOK_RECIPE.
+        if any(
+            type(event) is not HouseholdMealEvent
+            or type(event.source_kind) is not MealSourceKind
+            for event in events
+        ):
+            raise MealPlanPersistenceConflictError(
+                "MealPlan contains an untyped event."
+            )
         composite_ids = {
             event.id
-            for event in detail.events
+            for event in events
             if event.source_kind is MealSourceKind.COOK_COMPOSITION
         }
         registered_ids = {composition.event_id for composition in detail.compositions}
@@ -306,6 +355,7 @@ class SqlAlchemyMealPlanRepository:
             raise MealPlanPersistenceConflictError(
                 "Composed events must be DRAFT and cannot carry legacy Servings."
             )
+        self._guard_cook_recipes(events)
         plan = detail.plan
         for pin in detail.member_selections:
             member_household = self._connection.scalar(
@@ -420,10 +470,10 @@ class SqlAlchemyMealPlanRepository:
                         for item in detail.reference_methodology_pins
                     ],
                 )
-            if detail.events:
+            if events:
                 self._connection.execute(
                     insert(meal_plan_events_table),
-                    [_event_values(item) for item in detail.events],
+                    [_event_values(item) for item in events],
                 )
             if detail.servings:
                 self._connection.execute(

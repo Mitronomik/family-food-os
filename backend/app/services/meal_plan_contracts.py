@@ -152,3 +152,17 @@ class MealPlanFoodExclusionConflictError(MealPlanPersistenceConflictError):
 
 class MealPlanIngredientResolutionError(MealPlanPersistenceConflictError):
     """Ingredient identities or membership evidence cannot support admission."""
+
+
+def require_active_cook_recipes(
+    pinned: set[UUID], activity: Mapping[UUID, bool]
+) -> None:
+    """New COOK_RECIPE events require active owners, including copied slots."""
+    if activity.keys() != pinned:
+        raise MealPlanPersistenceConflictError(
+            "COOK_RECIPE version or owning Recipe is missing."
+        )
+    if any(active is not True for active in activity.values()):
+        raise MealPlanPersistenceConflictError(
+            "COOK_RECIPE source Recipe is not active."
+        )
