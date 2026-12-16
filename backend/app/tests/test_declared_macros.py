@@ -1,0 +1,240 @@
+"""Contract #401. Use the actual catalogue and a frozen synthetic family week."""
+
+import hashlib
+import os
+import sqlite3
+from collections import Counter
+from contextlib import closing
+from dataclasses import replace
+from decimal import Decimal as D
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+from app.domain.meal_patterns import MealRole
+from app.persistence.sqlalchemy_core.composite_lunch_read import (
+    create_composite_lunch_service,
+)
+from app.persistence.sqlalchemy_core.isolated_lunch_preview import _LunchReadScope
+from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
+    create_recipe_nutrition_v2_service,
+)
+from app.seed.mr_prepared_minerals import publish_mr_prepared_minerals
+from app.seed.mr_prepared_portions import publish_mr_prepared_portions
+from app.seed.school2022_prepared_portions import publish_school2022_prepared_portions
+from app.services import declared_macros as dm
+from app.services.mr_prepared_mineral_decisions import source_manifest
+from app.tests.test_composite_lunch_application import _on_soup_day
+from app.tests.test_composite_lunch_application import technical_week as technical_week
+
+from scripts import foodos_batch_declared_macros as batch
+from scripts import foodos_batch_v8 as adapter
+from scripts.core_integration_recovery import database_snapshot
+
+GOULASH = "SCHOOL2022_54_2M_BEEF_GOULASH"
+
+
+def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_path):
+    cfg, engine, home, week, _ = technical_week
+    lunch = create_composite_lunch_service(engine)
+    ids = (home, week.plan.id, _on_soup_day(week, MealRole.LUNCH).id)
+    nutrition = create_recipe_nutrition_v2_service(engine)
+    initial = lunch.assess(*ids)
+    old = next(c.recipe_version_id for c in initial.candidates if c.canonical_code == GOULASH)
+    assert nutrition.declared_portion(old) is None
+    publish_mr_prepared_minerals(cfg)
+    publish_mr_prepared_portions(cfg)
+    publish_school2022_prepared_portions(cfg)
+    before = database_snapshot(cfg.path)
+    assessment = lunch.assess(*ids)
+    candidates = assessment.candidates
+    assert len(candidates) == 51
+    assert sum(len(c.known_nutrient_codes) for c in candidates) == 491
+    assert sum("FAT_TOTAL" in c.known_nutrient_codes for c in candidates) == 43
+    absent = set(batch.CANONICAL) - {"ENERGY_KCAL", "FAT_TOTAL"}
+    assert all(
+        c.kcal_per_serving is not None and absent.isdisjoint(c.known_nutrient_codes)
+        for c in candidates
+    )
+    assert nutrition.declared_portion(old) is None
+    portions = {c.canonical_code: c.declared_portion for c in candidates}
+    for c in candidates:
+        assert c.declared_portion.recipe_version_id == c.recipe_version_id
+        assert c.declared_portion == nutrition.declared_portion(c.recipe_version_id)
+    assert Counter(
+        sum(x.amount is not None for x in p.fields) for p in portions.values()
+    ) == {4: 44, 3: 1, 0: 6}
+    assert Counter(
+        x.hold for p in portions.values() for x in p.fields if x.hold
+    ) == {"CARB_ZERO": 1, "UNLABELLED_TOTAL": 4, "BRANCH_UNRESOLVED": 20}
+    assert Counter(
+        x.printed_minus_declared == 0
+        for p in portions.values()
+        for x in p.fields
+        if x.printed_sum is not None
+    ) == {True: 126, False: 22}
+    g = portions[GOULASH]
+    assert g.at(D(1)) == tuple(map(D, ("185.6", "13.5", "13.1", "3.2")))
+    assert g.at(D("0.5")) == tuple(map(D, ("92.8", "6.75", "6.55", "1.6")))
+    assert portions["MR2019_2_14_BOILED_CHICKEN_CATEGORY_1"].at(D(1))[-1] is None
+    with pytest.raises(ValueError):
+        g.at(D("NaN"))
+    report = batch.audit(cfg.path)
+    assert report == batch.audit(cfg.path) and report["foodos"] is None
+    assert all(
+        r["declared"]["recipe_version_id"] == portions[k].recipe_version_id
+        for k, r in report["recipes"].items()
+    )
+    assert all(
+        i["status"] == "NO_V8" for r in report["recipes"].values() for i in r["inputs"]
+    )
+    _mismatch_cases(engine, nutrition, g)
+    if os.getenv("FOODOS_V8_ARCHIVE"):
+        _real_archive(cfg.path, Path(os.environ["FOODOS_V8_ARCHIVE"]))
+    (tmp_path / "bad.zip").write_bytes(b"bad")
+    with pytest.raises(ValueError):
+        batch.audit(cfg.path, tmp_path / "bad.zip")
+    assert lunch.assess(*ids) == assessment
+    monkeypatch.setattr(dm, "PACKAGE", tmp_path)
+    assert nutrition.declared_portion(g.recipe_version_id) is None
+    assert lunch.assess(*ids) == replace(
+        assessment, candidates=tuple(replace(c, declared_portion=None) for c in candidates)
+    )
+    assert database_snapshot(cfg.path) == before
+
+
+def _mismatch_cases(engine, nutrition, g):
+    pins = dm.load_portions()
+    with _LunchReadScope(engine) as scope:
+        d = scope.versions.get_detail(g.recipe_version_id)
+        v = d.version
+        p = nutrition.prepared_canonical_nutrition_in_scope(scope, v.id)
+        assert dm.project_current(scope, d, p, pins) == g
+        for changes in (
+            dict(version_number=99),
+            dict(source_recipe_id="another"),
+            dict(source_document_sha256="b" * 64),
+            dict(source_output_g=v.source_output_g + 1),
+            dict(rights_basis="Иное основание"),
+        ):
+            other = replace(d, version=replace(v, **changes))
+            assert dm.project_current(scope, other, p, pins) is None
+        first, *rest = d.ingredients
+        for changes in (
+            dict(quantity=first.quantity + 1),
+            dict(unit="ml"),
+            dict(food_ingredient_id=rest[0].food_ingredient_id),
+        ):
+            other = replace(d, ingredients=(replace(first, **changes), *rest))
+            assert dm.project_current(scope, other, p, pins) is None
+        step, *tail = d.steps
+        for changes in (dict(instruction="Другой порядок"), dict(stage_code="prep")):
+            other = replace(d, steps=(replace(step, **changes), *tail))
+            assert dm.project_current(scope, other, p, pins) is None
+        inactive = replace(d, recipe=replace(d.recipe, is_active=False))
+        assert dm.project_current(scope, inactive, p, pins) is None
+
+
+def _real_archive(path, archive):
+    first = batch.audit(path, archive)
+    assert first == batch.audit(path, archive)
+    v = first["foodos"]
+    assert v["active_routes"] == 340 and v["retention_codes"] == []
+    assert [
+        v["control"]["values"][k]["contribution"] for k in ("208", "203", "204", "205")
+    ] == list(map(D, ("62", "5.032", "4.244", "0.448")))
+    rows = [i for r in first["recipes"].values() for i in r["inputs"]]
+    assert len(rows) == 312 and len({i["food"] for i in rows}) == 54
+    assert Counter(i["status"] for i in rows) == {
+        "INPUT_LOOKUP_ONLY": 104, "CANDIDATE_ONLY": 200, "NO_CANDIDATE": 8
+    }
+    assert not any(i["raw_routes"] or i["processed"] for i in rows)
+    assert sum(
+        sum(x["contribution"] is not None for k, x in i["observations"].items() if k != "291") == 4
+        for i in rows
+    ) == 49
+    assert all(
+        c["delta"] is None
+        for r in first["recipes"].values()
+        for c in r["comparison"].values()
+    )
+
+
+def test_package_column_order_and_mr_source_pins(monkeypatch, tmp_path):
+    pins = dm.load_portions()
+    cards = source_manifest()["cards"]
+    assert len(cards) == 11
+    for card, decision in cards.items():
+        pin = pins[decision["recipe_code"]]
+        assert pin.card_sha == decision["source_card_sha256"]
+        assert pin.locator == "APPENDIX_5 " + card + " " + decision["variant"]
+    original = (dm.PACKAGE / "portions.json").read_bytes()
+    monkeypatch.setattr(dm, "PACKAGE", tmp_path)
+    path = tmp_path / "portions.json"
+    assert not dm.load_portions()
+    path.write_bytes(original.replace(b'["185,6", "13,5"', b'["13,5", "185,6"'))
+    assert not dm.load_portions()
+    raw = b'{"a":1,"a":2}'
+    path.write_bytes(raw)
+    with pytest.raises(ValueError):
+        dm.pinned_json(path, hashlib.sha256(raw).hexdigest(), 1)
+
+
+def test_incompatible_basis_and_observations():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript("""
+        CREATE TABLE foodos_catalog_v7(item_id,release_id,data_type,state_code,composition_basis,fdc_id);
+        INSERT INTO foodos_catalog_v7 VALUES('a','s','foundation_food','raw','reported_edible_food',1);
+        CREATE TABLE fdc_nutrient_values(nutrient_code,amount_per_100g,unit,source_nutrient_id,source_row_id,loq,fdc_id,value_status);
+        INSERT INTO fdc_nutrient_values VALUES ('203','1.25','G',1003,'a',NULL,1,'official_archive_value');
+        INSERT INTO fdc_nutrient_values VALUES ('205','0','G',1005,'b',NULL,1,'official_archive_value');
+        """)
+        item = adapter._item(db, 1)
+        values = batch._scale(item, D(40))
+        assert values["203"]["contribution"] == D("0.50")
+        assert values["205"]["status"] == "ZERO_REVIEW"
+        assert values["205"]["contribution"] is None
+        with pytest.raises(ValueError):
+            batch._scale(dict(item, basis="SOURCE_U"), D(40))
+        report = batch._coverage([{"x": values}, {"x": {}}], "x")
+        assert report["203"]["partial_sum"] == D("0.5")
+        assert report["203"]["total"] is None and report["205"]["partial_sum"] is None
+        db.execute("UPDATE fdc_nutrient_values SET unit='MG'")
+        with pytest.raises(ValueError):
+            adapter._item(db, 1)
+        db.execute("UPDATE fdc_nutrient_values SET unit='G'")
+        db.execute("INSERT INTO fdc_nutrient_values SELECT * FROM fdc_nutrient_values")
+        with pytest.raises(ValueError):
+            adapter._item(db, 1)
+
+
+def test_archive_read_only_and_member_pins(tmp_path, monkeypatch):
+    path = tmp_path / "test.zip"
+    payload = b"SQLite format 3\x00"
+
+    def pin(raw):
+        return len(raw), hashlib.sha256(raw).hexdigest()
+
+    def write(names):
+        with ZipFile(path, "w") as archive:
+            for name in names:
+                archive.writestr(name, payload)
+        monkeypatch.setattr(adapter, "ARCHIVE", pin(path.read_bytes()))
+
+    monkeypatch.setattr(adapter, "DATABASE", pin(payload))
+    write([adapter.MEMBER])
+    with adapter.open_archive(path) as db:
+        assert db.execute("pragma query_only").fetchone() == (1,)
+        with pytest.raises(sqlite3.DatabaseError):
+            db.execute("create table t(a)")
+    monkeypatch.setattr(adapter, "DATABASE", pin(b"x" * len(payload)))
+    with pytest.raises(ValueError), adapter.open_archive(path):
+        pytest.fail()
+    monkeypatch.setattr(adapter, "DATABASE", pin(payload))
+    with pytest.warns(UserWarning):
+        write([adapter.MEMBER, adapter.MEMBER])
+    with pytest.raises(ValueError), adapter.open_archive(path):
+        pytest.fail()
+    write([adapter.MEMBER, "extra.sqlite"])
+    with pytest.raises(ValueError), adapter.open_archive(path):
+        pytest.fail()

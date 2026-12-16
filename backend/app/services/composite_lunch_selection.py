@@ -21,6 +21,7 @@ from app.domain.recipe_nutrition_v2 import (
     CanonicalNutrientAmount,
     CanonicalRecipeVersionNutrition,
 )
+from app.services.declared_macros import DeclaredPortion, load_portions, project_current
 from app.services.meal_plan_contracts import MealPlanIngredientResolutionError
 from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
 
@@ -68,6 +69,7 @@ class LunchCandidate:
     composition_calculation_version: str | None
     nutrients_per_serving: tuple[CanonicalNutrientAmount, ...]
     nutrient_units: tuple[tuple[str, str], ...]
+    declared_portion: DeclaredPortion | None = None
 
 
 @dataclass(frozen=True)
@@ -203,7 +205,7 @@ def _nutrient_units(registry, version):
     return tuple(units)
 
 
-def _candidate(scope, nutrition, detail, attendees, units_by_registry):
+def _candidate(scope, nutrition, detail, attendees, units_by_registry, pins=None):
     version = detail.version
     limits = list(_APPLICABILITY_GAPS)
     if version.rights_review_status is not RightsReviewStatus.REVIEWED:
@@ -300,6 +302,7 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry):
         ),
         nutrients_per_serving=profile.per_base_serving if profile else (),
         nutrient_units=units,
+        declared_portion=project_current(scope, detail, profile, pins) if pins else None,
     )
 
 
@@ -321,6 +324,7 @@ class CompositeLunchSelectionService:
             for i in (household_id, plan_id, event_id)
         ):
             raise CompositeLunchInputError("INVALID_ID")
+        pins = load_portions()
         with self._read() as scope:
             plan = scope.plans.get_detail(household_id, plan_id)
             if plan is None:
@@ -386,7 +390,7 @@ class CompositeLunchSelectionService:
                     continue
                 candidates.append(
                     _candidate(
-                        scope, self._nutrition, detail, attendees, units_by_registry
+                        scope, self._nutrition, detail, attendees, units_by_registry, pins
                     )
                 )
             if event.recipe_version_id not in {c.recipe_version_id for c in candidates}:
