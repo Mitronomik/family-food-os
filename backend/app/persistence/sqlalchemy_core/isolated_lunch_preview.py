@@ -38,3 +38,17 @@ def create_isolated_lunch_preview(path, *, package=None, holder=None):
         source,
         russian_reference_tables=russian_reference_table_provider,
     )
+
+
+def create_ready_product_selector(path, *, release=None, materials=(), holder=None):
+    """No default release, no profile-only eligibility and no write connection."""
+    from app.services.ready_product_selection import ReadyProductSelector
+
+    engine = _reader(path)
+    return ReadyProductSelector(
+        lambda: _LunchReadScope(engine),
+        russian_reference_table_provider,
+        release,
+        materials,
+        holder,
+    )
