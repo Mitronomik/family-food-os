@@ -302,7 +302,9 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, pins=None
         ),
         nutrients_per_serving=profile.per_base_serving if profile else (),
         nutrient_units=units,
-        declared_portion=project_current(scope, detail, profile, pins) if pins else None,
+        declared_portion=project_current(scope, detail, profile, pins)
+        if pins
+        else None,
     )
 
 
@@ -390,7 +392,12 @@ class CompositeLunchSelectionService:
                     continue
                 candidates.append(
                     _candidate(
-                        scope, self._nutrition, detail, attendees, units_by_registry, pins
+                        scope,
+                        self._nutrition,
+                        detail,
+                        attendees,
+                        units_by_registry,
+                        pins,
                     )
                 )
             if event.recipe_version_id not in {c.recipe_version_id for c in candidates}:
