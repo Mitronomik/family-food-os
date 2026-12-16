@@ -283,7 +283,10 @@ def test_busy_revoked_and_exit_failure_release_snapshot(seed, scenario):
     assert _data_rows(scenario[1]) == before
 
 
-def test_release_order_and_contradiction(seed, scenario):
+@pytest.mark.parametrize(
+    "defect", ["hold", "composition", "missing", "omitted", "alternate_uuid"]
+)
+def test_release_order_and_contradiction(seed, scenario, defect):
     import json
 
     release, materials = _issue(seed, scenario)
@@ -296,12 +299,27 @@ def test_release_order_and_contradiction(seed, scenario):
     withheld = json.loads(materials[2].content)
     withheld["ready"] = "HOLD"
     withheld["edible_g"] += "0"
-    contradiction = _material("contradiction", withheld)
-    body["decisions"].append(asdict(contradiction.pin()))
-    with pytest.raises(LunchPreviewUnavailable):
-        _select(
-            seed, scenario, (_material("conflict", body), (*materials, contradiction))
-        )
+    if defect == "composition":
+        withheld["composition"].append(str(scenario[2][0]))
+    elif defect == "missing":
+        withheld["evidence"]["id"] = "missing"
+    elif defect == "alternate_uuid":
+        withheld["food"] = withheld["food"].replace("-", "")
+    elif defect == "omitted":
+        del withheld["reviewer"]
+    for name in ("before", "zzz-after"):
+        contradiction = _material(name, withheld)
+        amended = {
+            **body,
+            "decisions": [*body["decisions"], asdict(contradiction.pin())],
+        }
+        with pytest.raises(LunchPreviewUnavailable):
+            _select(
+                seed,
+                scenario,
+                (_material("conflict", amended), (*materials, contradiction)),
+            )
+        body["decisions"].reverse()
 
 
 def test_expiry_during_read_closes_connection(seed, scenario, monkeypatch):

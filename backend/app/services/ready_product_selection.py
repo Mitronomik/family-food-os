@@ -105,42 +105,24 @@ _FIELDS = {
 }
 
 
-def _portion(
-    scope, slot, course, scope_hash, pin, row, editions, available, cache, subjects
-):
-    # The independent holder vouches for the conclusion, never the request.
-    if (
-        not isinstance(row, dict)
-        or row.keys() != _FIELDS
-        or row["scope_sha256"] != scope_hash
-    ):
+def _subject(slot, scope_hash, row, subjects):
+    # Register a recognizable key before any row-local hold. Otherwise a
+    # contradictory denial could disappear because its evidence is incomplete.
+    if not isinstance(row, dict) or row.get("scope_sha256") != scope_hash:
         return None, "SUBJECT"
-    evidence = _pin(row["evidence"])
-    if editions.setdefault((evidence.id, evidence.revision), evidence) != evidence:
-        raise LunchPreviewUnavailable(PreviewFailure.EDITION, stage="collision")
-    if (
-        evidence not in available
-        or type(row["reviewer"]) is not str
-        or not row["reviewer"].strip()
-    ):
-        return None, "EVIDENCE"
+    if not {"member", "food", "composition_version", "edible_g"} <= row.keys():
+        return None, "IDENTITY"
     if type(row["member"]) is not str or type(row["food"]) is not str:
         return None, "IDENTITY"
     member, food = UUID(row["member"]), UUID(row["food"])
     version = row["composition_version"]
     if (
-        str(food) != row["food"]
-        or str(member) != row["member"]
-        or not _id(food)
+        not _id(food)
         or member not in slot.member_ids
         or type(version) is not int
         or version < 1
     ):
         return None, "IDENTITY"
-    if food in slot.exclusions_by_member[member]:
-        return None, "EXCLUDED"
-    if row["composition"] != [str(food)] or row["form"] != "UNCHANGED_EDIBLE":
-        return None, "FORM"
     text = row["edible_g"]
     if type(text) is not str or not re.fullmatch(
         r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", text
@@ -153,6 +135,28 @@ def _portion(
     if subject in subjects:
         raise LunchPreviewUnavailable(PreviewFailure.EDITION, stage="duplicate")
     subjects.add(subject)
+    if str(food) != row["food"] or str(member) != row["member"]:
+        return None, "IDENTITY"
+    return subject, None
+
+
+def _portion(scope, slot, course, subject, pin, row, editions, available, cache):
+    member, food, version, grams = subject
+    if row.keys() != _FIELDS:
+        return None, "SUBJECT"
+    evidence = _pin(row["evidence"])
+    if editions.setdefault((evidence.id, evidence.revision), evidence) != evidence:
+        raise LunchPreviewUnavailable(PreviewFailure.EDITION, stage="collision")
+    if (
+        evidence not in available
+        or type(row["reviewer"]) is not str
+        or not row["reviewer"].strip()
+    ):
+        return None, "EVIDENCE"
+    if food in slot.exclusions_by_member[member]:
+        return None, "EXCLUDED"
+    if row["composition"] != [str(food)] or row["form"] != "UNCHANGED_EDIBLE":
+        return None, "FORM"
     for axis in _AXES:
         if row[axis] != "APPROVED":
             return None, axis.upper()
@@ -192,20 +196,14 @@ def _choose(scope, slot, course, context, release, doc, materials):
     chosen_versions = {}
     subjects = set()
     for pin in sorted(pins, key=lambda x: x.reference()):
+        row = _verified_json(materials[pin], pin)
         try:
-            row = _verified_json(materials[pin], pin)
-            item, reason = _portion(
-                scope,
-                slot,
-                course,
-                context_hash,
-                pin,
-                row,
-                editions,
-                available,
-                cache,
-                subjects,
-            )
+            subject, reason = _subject(slot, context_hash, row, subjects)
+            item = None
+            if subject is not None:
+                item, reason = _portion(
+                    scope, slot, course, subject, pin, row, editions, available, cache
+                )
         except LunchPreviewUnavailable:
             raise
         except (ValueError, TypeError, DecimalException, OverflowError, RecursionError):
