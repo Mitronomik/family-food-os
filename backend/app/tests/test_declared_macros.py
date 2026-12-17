@@ -1,11 +1,12 @@
 """Contract #401. Use the actual catalogue and a frozen synthetic family week."""
 
 import hashlib
+import json
 import os
 import sqlite3
 from collections import Counter
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import asdict, replace
 from decimal import Decimal as D
 from pathlib import Path
 from zipfile import ZipFile
@@ -23,7 +24,9 @@ from app.seed.mr_prepared_minerals import publish_mr_prepared_minerals
 from app.seed.mr_prepared_portions import publish_mr_prepared_portions
 from app.seed.school2022_prepared_portions import publish_school2022_prepared_portions
 from app.services import declared_macros as dm
+from app.services import recipe_fic_inputs as fic
 from app.services.mr_prepared_mineral_decisions import source_manifest
+from app.services.recipe_fic_inputs import BUTTER, ONION, PreparedRecipeReader
 from app.tests.test_composite_lunch_application import _on_soup_day
 from app.tests.test_composite_lunch_application import technical_week as technical_week
 
@@ -41,7 +44,9 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
     nutrition = create_recipe_nutrition_v2_service(engine)
     reader = dm.DeclaredRecipeNutrition(lambda: _LunchReadScope(engine), nutrition)
     initial = lunch.assess(*ids)
-    old = next(c.recipe_version_id for c in initial.candidates if c.canonical_code == GOULASH)
+    old = next(
+        c.recipe_version_id for c in initial.candidates if c.canonical_code == GOULASH
+    )
     assert reader.declared_portion(old) is None
     publish_mr_prepared_minerals(cfg)
     publish_mr_prepared_portions(cfg)
@@ -65,9 +70,11 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
     assert Counter(
         sum(x.amount is not None for x in p.fields) for p in portions.values()
     ) == {4: 44, 3: 1, 0: 6}
-    assert Counter(
-        x.hold for p in portions.values() for x in p.fields if x.hold
-    ) == {"CARB_ZERO": 1, "UNLABELLED_TOTAL": 4, "BRANCH_UNRESOLVED": 20}
+    assert Counter(x.hold for p in portions.values() for x in p.fields if x.hold) == {
+        "CARB_ZERO": 1,
+        "UNLABELLED_TOTAL": 4,
+        "BRANCH_UNRESOLVED": 20,
+    }
     assert Counter(
         x.printed_minus_declared == 0
         for p in portions.values()
@@ -89,6 +96,8 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
     assert all(
         i["status"] == "NO_V8" for r in report["recipes"].values() for i in r["inputs"]
     )
+    _check_inputs(candidates, report)
+    _input_failures(engine, nutrition, candidates, monkeypatch)
     _mismatch_cases(engine, nutrition, g)
     _synthetic_v8(cfg.path, tmp_path, monkeypatch)
     if os.getenv("FOODOS_V8_ARCHIVE"):
@@ -100,7 +109,10 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
     monkeypatch.setattr(dm, "PACKAGE", tmp_path)
     assert reader.declared_portion(g.recipe_version_id) is None
     assert lunch.assess(*ids) == replace(
-        assessment, candidates=tuple(replace(c, declared_portion=None) for c in candidates)
+        assessment,
+        candidates=tuple(
+            replace(c, declared_portion=None, ingredient_inputs=()) for c in candidates
+        ),
     )
     assert database_snapshot(cfg.path) == before
 
@@ -148,13 +160,23 @@ def _real_archive(path, archive):
     rows = [i for r in first["recipes"].values() for i in r["inputs"]]
     assert len(rows) == 312 and len({i["food"] for i in rows}) == 54
     assert Counter(i["status"] for i in rows) == {
-        "INPUT_LOOKUP_ONLY": 104, "CANDIDATE_ONLY": 200, "NO_CANDIDATE": 8
+        "INPUT_LOOKUP_ONLY": 104,
+        "CANDIDATE_ONLY": 200,
+        "NO_CANDIDATE": 8,
     }
     assert not any(i["raw_routes"] or i["processed"] for i in rows)
-    assert sum(
-        sum(x["contribution"] is not None for k, x in i["observations"].items() if k != "291") == 4
-        for i in rows
-    ) == 49
+    assert (
+        sum(
+            sum(
+                x["contribution"] is not None
+                for k, x in i["observations"].items()
+                if k != "291"
+            )
+            == 4
+            for i in rows
+        )
+        == 49
+    )
     assert all(
         c["delta"] is None
         for r in first["recipes"].values()
@@ -291,7 +313,9 @@ def _synthetic_v8(database, tmp_path, monkeypatch):
         "NO_CANDIDATE": 8,
     }
     assert not any(i["raw_routes"] or i["processed"] for i in rows)
-    assert all(not i["observations"] for i in rows if i["status"] != "INPUT_LOOKUP_ONLY")
+    assert all(
+        not i["observations"] for i in rows if i["status"] != "INPUT_LOOKUP_ONLY"
+    )
     egg = report["recipes"]["HARD_BOILED_EGG"]
     assert egg["input_diagnostics"]["203"]["total"] == D(4)
     assert egg["processed"]["203"]["total"] is None
@@ -301,3 +325,147 @@ def _synthetic_v8(database, tmp_path, monkeypatch):
     control = report["foodos"]["control"]
     with pytest.raises(ValueError):
         batch._control({"routes": [dict(control["route"], input_basis="NET")]})
+
+
+def _check_inputs(candidates, report):
+    rows = []
+    purposes = Counter()
+    for c in candidates:
+        audited = report["recipes"][c.canonical_code]
+        assert audited["ingredient_inputs"] == [asdict(r) for r in c.ingredient_inputs]
+        for r in c.ingredient_inputs:
+            assert r.version_id == c.recipe_version_id
+            assert len(r.amounts) == 54
+            fields = {code: value for code, unit, value in r.amounts}
+            assert len(fields) == 54
+            assert (
+                fields["CARBOHYDRATE_AVAILABLE"]
+                is fields["CARBOHYDRATE_BY_DIFFERENCE"]
+                is None
+            )
+            known = sum(v is not None for v in fields.values())
+            if r.food == BUTTER:
+                assert r.source_id == "1417" and known == 17 and fields["WATER"] is None
+                assert fields["FAT_TOTAL"] == r.mass_g * D("0.725")
+            else:
+                assert r.food == ONION and r.source_id == "1186" and known == 18
+                assert fields["ENERGY_KCAL"] == r.mass_g * D("0.402")
+                assert fields["VITAMIN_A_RE"] == 0
+            if r.purpose == "GREASE_ONLY":
+                assert r.mass_g == 2 and fields["ENERGY_KCAL"] == D("13.218")
+            purposes[r.purpose] += 1
+            rows.append(
+                [
+                    c.canonical_code,
+                    r.position,
+                    r.food,
+                    format(r.mass_g.normalize(), "f"),
+                    r.purpose,
+                    {
+                        k: None if v is None else format(v.normalize(), "f")
+                        for k, v in fields.items()
+                    },
+                ]
+            )
+    assert len({r[0] for r in rows}) == 46
+    assert Counter(r[2] for r in rows) == {BUTTER: 37, ONION: 18}
+    assert purposes == {
+        "INPUT_ONLY": 48,
+        "VEGETABLES": 4,
+        "GREASE_ONLY": 1,
+        "MIX": 1,
+        "AFTER_DRAIN": 1,
+    }
+    # Independent pre-integration projection of all 55 rows, including unknowns.
+    digest = hashlib.sha256(
+        json.dumps(sorted(rows), sort_keys=True).encode()
+    ).hexdigest()
+    assert digest == "5e5d461fbefc401e7216d2a9dbabbfa0f2fa2b0451898d63de96ba096629bccc"
+
+
+def _input_failures(engine, nutrition, candidates, monkeypatch):
+    soup = next(
+        c for c in candidates if c.canonical_code == "MR2019_1_16_POTATO_SPLIT_PEA_SOUP"
+    )
+    onion, butter = soup.ingredient_inputs
+    reader = PreparedRecipeReader(nutrition)
+
+    def missing_registry():
+        raise FileNotFoundError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fic, "registry_definitions", missing_registry)
+        unavailable = PreparedRecipeReader(nutrition)
+    with _LunchReadScope(engine) as scope:
+        d = scope.versions.get_detail(soup.recipe_version_id)
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                fic,
+                "registry_definitions",
+                lambda: pytest.fail("Registry read inside snapshot"),
+            )
+            baseline = reader.in_scope(scope, d)
+            assert unavailable.in_scope(scope, d) == replace(
+                baseline, ingredient_inputs=()
+            )
+        assert baseline.ingredient_inputs == (onion, butter)
+        assert baseline.prepared.per_base_serving == soup.nutrients_per_serving
+        without_butter = replace(baseline, ingredient_inputs=(onion,))
+        profiles = type(scope.nutrition_profiles)
+        vectors = type(scope.nutrient_vectors)
+        get_vector = vectors.get
+        get_obs = profiles.list_observations
+        butter_id = d.ingredients[butter.position - 1].food_ingredient_id
+
+        def corrupt_vector(repo, profile_id):
+            vector = get_vector(repo, profile_id)
+            if profile_id == butter.profile_id:
+                return replace(vector, observations_json="[]")
+            return vector
+
+        for cls, attr, fn in [
+            (
+                profiles,
+                "get_current",
+                lambda _, food_id: object() if food_id == butter_id else None,
+            ),
+            (
+                profiles,
+                "list_observations",
+                lambda repo, key: (
+                    () if key == butter.profile_id else get_obs(repo, key)
+                ),
+            ),
+            (vectors, "get", corrupt_vector),
+        ]:
+            with monkeypatch.context() as patch:
+                patch.setattr(cls, attr, fn)
+                with _LunchReadScope(engine) as altered:
+                    assert reader.in_scope(altered, d) == without_butter
+        with monkeypatch.context() as patch:
+            patch.setattr(type(scope.versions), "get_current_verified", lambda *_: None)
+            assert reader.in_scope(scope, d) == replace(
+                baseline, declared=None, ingredient_inputs=()
+            )
+        assert reader.in_scope(scope, d) == baseline
+
+
+def test_fic_publication_fingerprints():
+    from app.seed.ru_nut_db_r1a import load_ru_nut_db_r1a_bundles
+    from app.seed.ru_nut_db_step8_butter import load_ru_nut_db_step8_butter_bundle
+    from app.services.recipe_fic_inputs import _PUBLICATIONS, _signature
+
+    onion = next(
+        b for b in load_ru_nut_db_r1a_bundles() if b.ingredient.canonical_code == ONION
+    )
+    for bundle in (onion, load_ru_nut_db_step8_butter_bundle()):
+        assert (
+            _signature(
+                bundle.profile,
+                bundle.profile.observations,
+                bundle.vector.observations_json,
+                bundle.vector.value_sha256,
+                bundle.atomic_composition.provenance,
+            )
+            == _PUBLICATIONS[bundle.ingredient.canonical_code]
+        )
