@@ -267,7 +267,7 @@ def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatc
         get = vectors.get
 
     milk, beef = first.results
-    original = profiles.get_by_provenance
+    original = profiles.id_by_provenance
     find = compositions.find_version
 
     def missing(repo, key, *args):
@@ -281,7 +281,7 @@ def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatc
 
     # The same contract reference alone cannot establish that the pair exists.
     for cls, attr, fn in (
-        (profiles, "get_by_provenance", missing),
+        (profiles, "id_by_provenance", missing),
         (compositions, "find_version", substituted),
     ):
         with monkeypatch.context() as m:
@@ -314,6 +314,26 @@ def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatc
                 for c in actual.candidates
             ),
         )
+
+    # Damage a non-identity column only when materialising milk. A full
+    # profile SELECT in the pair check would also suppress all beef rows.
+    def bad_date(conn, cursor, statement, params, context, many):
+        field = "food_nutrition_profiles.verified_at"
+        if statement.startswith("SELECT ") and field in statement:
+            statement = statement.replace(
+                field,
+                "CASE WHEN food_nutrition_profiles.source_id = '928' "
+                "AND food_nutrition_profiles.source_name = 'FIC_RU_NUT_DB' "
+                f"THEN 'bad-date' ELSE {field} END AS verified_at",
+                1,
+            )
+        return statement, params
+
+    event.listen(engine, "before_cursor_execute", bad_date, retval=True)
+    try:
+        assert lunch.assess(*ids) == damaged_result
+    finally:
+        event.remove(engine, "before_cursor_execute", bad_date)
     assert database_snapshot(cfg.path) == snapshot
     foreign = TrustedNutritionSeed(
         Decimal(100),

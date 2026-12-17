@@ -306,6 +306,24 @@ class SqlAlchemyFoodNutritionProfileRepository:
         )
         return None if row is None else _nutrition_from_row(row)
 
+    def id_by_provenance(
+        self,
+        food_ingredient_id: UUID,
+        source_name: str,
+        source_id: str,
+        source_version: str,
+    ) -> UUID | None:
+        """Check source identity without decoding unrelated profile data."""
+        profiles = food_nutrition_profiles_table
+        return self._connection.execute(
+            select(profiles.c.id).where(
+                profiles.c.food_ingredient_id == food_ingredient_id,
+                profiles.c.source_name == source_name,
+                profiles.c.source_id == source_id,
+                profiles.c.source_version == source_version,
+            )
+        ).scalar_one_or_none()
+
     def get_by_provenance(
         self,
         food_ingredient_id: UUID,

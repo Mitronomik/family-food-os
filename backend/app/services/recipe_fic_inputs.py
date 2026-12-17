@@ -189,21 +189,21 @@ def _pair_present(scope):
         item = scope.food_ingredients.get_by_code(code)
         if item is None:
             return False
-        profile = scope.nutrition_profiles.get_by_provenance(
+        profile_id = scope.nutrition_profiles.id_by_provenance(
             item.id, "FIC_RU_NUT_DB", source_id, pair.SOURCE_VERSION
         )
-        if profile is None or profile.food_ingredient_id != item.id:
+        if profile_id is None:
             return False
         node = scope.compositions.find_version(item.id, 1)
         if (
             node is None
             or node.kind is not CompositionKind.ATOMIC
             or node.food_ingredient_id != item.id
-            or node.profile_id != profile.id
-            or node.provenance.source != profile.source_name
+            or node.profile_id != profile_id
+            or node.provenance.source != "FIC_RU_NUT_DB"
             or node.provenance.source_version != pair.SOURCE_VERSION
             or node.provenance.review_reference != pair.REVIEW
-            or scope.compositions.atomic_ids_for_profile(profile.id) != (node.id,)
+            or scope.compositions.atomic_ids_for_profile(profile_id) != (node.id,)
         ):
             return False
     return True
