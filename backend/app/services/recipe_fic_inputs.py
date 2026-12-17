@@ -22,6 +22,7 @@ from app.domain.recipe_nutrition_v2 import (
     REGISTRY_VERSION,
     CanonicalPreparedRecipeVersionNutrition,
 )
+from app.services import fic_milk_beef as pair
 from app.services.declared_macros import DeclaredPortion, load_portions, project_current
 from app.services.food_composition import ApplicabilityAwareCompositionCalculator
 from app.services.recipe_raw_input_science import registry_definitions
@@ -29,8 +30,10 @@ from app.services.recipe_raw_input_science import registry_definitions
 BUTTER = "BUTTER_PEASANT_72_5_UNSALTED"
 ONION = "ONION_BULB_FRESH"
 
-# Hash the stable content of the two reviewed publications, never local database IDs.
+# Hash the stable content of the reviewed publications, never local database IDs.
 _PUBLICATIONS = {
+    pair.MILK: "6b6526f696f772e287c798d68677fd15a0947a01d9886612092a9042505099d3",
+    pair.BEEF: "d0eeeaf1c2fc01c91d96fdee4ccecd3f6a83e79e039f5a606cb708bdd258cf4b",
     BUTTER: "c9cbcbf547c0c528e7f6338c5303481e46cac3a0c4de71bc0033f694f7be2cc0",
     ONION: "b401bca0856b0e18da7b9e0b8e297e2830cb1338907a348a40b21230522bbad8",
 }
@@ -179,12 +182,55 @@ def _atomic(definitions, scope, food):
     )
 
 
-def _inputs(scope, detail, resolve):
+def _pair_present(scope):
+    # Reject a lone publication. Verify each member separately in _atomic so
+    # a broken vector cannot invalidate its independent sibling.
+    for code, source_id in pair.SOURCE_CODES.items():
+        item = scope.food_ingredients.get_by_code(code)
+        if item is None:
+            return False
+        profile_id = scope.nutrition_profiles.id_by_provenance(
+            item.id, "FIC_RU_NUT_DB", source_id, pair.SOURCE_VERSION
+        )
+        if profile_id is None:
+            return False
+        node = scope.compositions.find_version(item.id, 1)
+        if (
+            node is None
+            or node.kind is not CompositionKind.ATOMIC
+            or node.food_ingredient_id != item.id
+            or node.profile_id != profile_id
+            or node.provenance.source != "FIC_RU_NUT_DB"
+            or node.provenance.source_version != pair.SOURCE_VERSION
+            or node.provenance.review_reference != pair.REVIEW
+            or scope.compositions.atomic_ids_for_profile(profile_id) != (node.id,)
+        ):
+            return False
+    return True
+
+
+def _inputs(scope, detail, resolve, allowed, seed, present):
     for row in detail.ingredients:
         food = scope.food_ingredients.get(row.food_ingredient_id)
         if food is None or food.canonical_code not in _PUBLICATIONS:
             continue
         try:
+            if food.canonical_code in pair.PRODUCTS:
+                target = (
+                    detail.recipe.canonical_code,
+                    detail.version.version_number,
+                    seed,
+                    row.position,
+                    food.canonical_code,
+                    row.quantity,
+                )
+                if (
+                    target not in allowed
+                    or (food.canonical_name, food.category_code)
+                    != pair.PRODUCTS[food.canonical_code]
+                    or not present(scope)
+                ):
+                    continue
             if scope.bindings.get(row.id) is not None:
                 continue
             with localcontext(calculation_context()):
@@ -236,6 +282,11 @@ class PreparedRecipeReader:
             definitions = registry_definitions() if self._pins else ()
         except (ValueError, TypeError, ArithmeticError, LookupError, OSError):
             definitions = ()
+        try:
+            self._allowed = pair.approved_rows() if definitions else frozenset()
+        except (OSError, ValueError):
+            self._allowed = frozenset()
+        self._present = lru_cache(maxsize=1)(_pair_present)
         self._resolve = (
             lru_cache(maxsize=len(_PUBLICATIONS))(partial(_atomic, definitions))
             if definitions
@@ -256,5 +307,18 @@ class PreparedRecipeReader:
             or scope.versions.get_current_verified(detail.recipe.id) != detail
         ):
             return PreparedBreakdown(profile, None, ())
-        inputs = tuple(_inputs(scope, detail, self._resolve)) if self._resolve else ()
+        inputs = (
+            tuple(
+                _inputs(
+                    scope,
+                    detail,
+                    self._resolve,
+                    self._allowed,
+                    self._pins[detail.recipe.canonical_code].seed,
+                    self._present,
+                )
+            )
+            if self._resolve
+            else ()
+        )
         return PreparedBreakdown(profile, portion, inputs)
