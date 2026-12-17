@@ -8,7 +8,7 @@
 | Meal | BLOCKED | 0 подтверждённых составных обедов M1. [#400](../docs/family-food/ready-product-selection-contract.md) проверил выбор одного готового компонента на искусственных основаниях для двух взрослых. Нужны применимый рецепт, роль и раздача. |
 | Daily Planner | BLOCKED | 0 проверенных полных дней M2. Нужны M1, применимые роли и совместный выбор по расписанию. |
 | Weekly Planner | BLOCKED | 0 пригодных недель M3. Контроль #327 с одним обедом в день остаётся техническим. |
-| Nutrition | TECHNICAL_PASS | [#398](../docs/family-food/composed-mealplan-nutrition-contract.md) дал 14 итогов по датам и два недельных. 44 из 51 имеют четыре справочных показателя, 0 полных канонических КБЖУ. [Сырьё](../docs/family-food/fic-ingredient-inputs.md) на копии с парой — 119 из 312 строк против 91 после #405. |
+| Nutrition | TECHNICAL_PASS | [#398](../docs/family-food/composed-mealplan-nutrition-contract.md) дал 14 итогов по датам и два недельных. 44 из 51 имеют четыре справочных показателя, 0 полных канонических КБЖУ. [Сырьё](../docs/family-food/fic-ingredient-inputs.md) на копии с парой — 119 из 312 строк против 91 после #405. [Разобраны 51 версия и 312 строк](../docs/family-food/dc4-source-losses.md). Допуск не изменён. |
 | Serving | BLOCKED | 0 подтверждённых вариантов M1 для обоих взрослых. PORTION_RELEASE_READY не доказан. |
 | Shopping | IN_PROGRESS | Для нового выбора M1 ещё нет разрешения записи и сверки покупок. |
 | Pantry | IN_PROGRESS | Для M1 предстоит проверить совместимые формы, остатки и отсутствие списания при подборе. |
