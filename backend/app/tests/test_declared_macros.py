@@ -329,6 +329,9 @@ def _synthetic_v8(database, tmp_path, monkeypatch):
 
 def _check_inputs(candidates, report):
     rows = []
+    batch_amounts = []
+    batch_rows = []
+    pins = dm.load_portions()
     purposes = Counter()
     for c in candidates:
         audited = report["recipes"][c.canonical_code]
@@ -344,6 +347,38 @@ def _check_inputs(candidates, report):
                 is None
             )
             known = sum(v is not None for v in fields.values())
+            if r.food in ("SUGAR", "RICE_GROATS", "WATER"):
+                assert r.purpose == "INPUT_ONLY" and known == 18
+                assert (
+                    r.source_id
+                    == {"SUGAR": "1150", "RICE_GROATS": "66", "WATER": "3000"}[r.food]
+                )
+                if r.food == "WATER":
+                    assert c.canonical_code.startswith("MR2019_")
+                    assert fields["ENERGY_KCAL"] == 0
+                    assert fields["CALCIUM"] == r.mass_g * D(".045")
+                pin = pins[c.canonical_code]
+                batch_rows.append(
+                    [
+                        c.canonical_code,
+                        pin.version,
+                        pin.seed,
+                        r.position,
+                        r.food,
+                        format(r.mass_g.normalize(), "f"),
+                    ]
+                )
+                batch_amounts.append(
+                    [
+                        c.canonical_code,
+                        r.position,
+                        {
+                            k: None if v is None else format(v.normalize(), "f")
+                            for k, v in fields.items()
+                        },
+                    ]
+                )
+                continue
             if r.food == BUTTER:
                 assert r.source_id == "1417" and known == 17 and fields["WATER"] is None
                 assert fields["FAT_TOTAL"] == r.mass_g * D("0.725")
@@ -367,6 +402,29 @@ def _check_inputs(candidates, report):
                     },
                 ]
             )
+
+    # Independently calculated from the source snapshot and printed ingredient rows.
+    def fingerprint(items):
+        return hashlib.sha256(
+            json.dumps(
+                sorted(items), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode()
+        ).hexdigest()
+
+    assert Counter(row[4] for row in batch_rows) == {
+        "SUGAR": 15,
+        "RICE_GROATS": 5,
+        "WATER": 8,
+    }
+    assert (
+        fingerprint(batch_rows)
+        == "8cd66aa11ce32ae0f66fd77e16197719448348b032e786bc88f2b4bebf171ce3"
+    )
+    assert (
+        fingerprint(batch_amounts)
+        == "2cfed667642097d86e68a881aea2a41dcff6bf97f0fbe98373b215c3d41883b1"
+    )
+    assert len({r[0] for r in rows + batch_rows}) == 47
     assert len({r[0] for r in rows}) == 46
     assert Counter(r[2] for r in rows) == {BUTTER: 37, ONION: 18}
     assert purposes == {
@@ -387,7 +445,7 @@ def _input_failures(engine, nutrition, candidates, monkeypatch):
     soup = next(
         c for c in candidates if c.canonical_code == "MR2019_1_16_POTATO_SPLIT_PEA_SOUP"
     )
-    onion, butter = soup.ingredient_inputs
+    onion, butter, water = soup.ingredient_inputs
     reader = PreparedRecipeReader(nutrition)
 
     def missing_registry():
@@ -408,13 +466,14 @@ def _input_failures(engine, nutrition, candidates, monkeypatch):
             assert unavailable.in_scope(scope, d) == replace(
                 baseline, ingredient_inputs=()
             )
-        assert baseline.ingredient_inputs == (onion, butter)
+        assert baseline.ingredient_inputs == (onion, butter, water)
         assert baseline.prepared.per_base_serving == soup.nutrients_per_serving
-        without_butter = replace(baseline, ingredient_inputs=(onion,))
+        without_butter = replace(baseline, ingredient_inputs=(onion, water))
         profiles = type(scope.nutrition_profiles)
         vectors = type(scope.nutrient_vectors)
         get_vector = vectors.get
         get_obs = profiles.list_observations
+        get_current = profiles.get_current
         butter_id = d.ingredients[butter.position - 1].food_ingredient_id
 
         def corrupt_vector(repo, profile_id):
@@ -427,7 +486,9 @@ def _input_failures(engine, nutrition, candidates, monkeypatch):
             (
                 profiles,
                 "get_current",
-                lambda _, food_id: object() if food_id == butter_id else None,
+                lambda repo, food_id: (
+                    object() if food_id == butter_id else get_current(repo, food_id)
+                ),
             ),
             (
                 profiles,
@@ -448,17 +509,63 @@ def _input_failures(engine, nutrition, candidates, monkeypatch):
                 baseline, declared=None, ingredient_inputs=()
             )
         assert reader.in_scope(scope, d) == baseline
+        # FIC v2 can coexist only with the pinned USDA identity. Never fall
+        # back to the current source, v1 or the other FIC inputs on failure.
+        without_water = replace(baseline, ingredient_inputs=(onion, butter))
+        water_id = d.ingredients[water.position - 1].food_ingredient_id
+        compositions = type(scope.compositions)
+        find = compositions.find_version
+
+        def wrong_current(repo, key):
+            current = get_current(repo, key)
+            return replace(current, source_id="746784") if key == water_id else current
+
+        def wrong_node(repo, key, version):
+            node = find(repo, key, version)
+            return replace(node, version=1) if key == water_id else node
+
+        def wrong_vector(repo, key):
+            vec = get_vector(repo, key)
+            return (
+                replace(vec, observations_json="[]") if key == water.profile_id else vec
+            )
+
+        for cls, attr, fn in [
+            (profiles, "get_current", wrong_current),
+            (
+                profiles,
+                "get_current",
+                lambda repo, key: None if key == water_id else get_current(repo, key),
+            ),
+            (compositions, "find_version", wrong_node),
+            (vectors, "get", wrong_vector),
+        ]:
+            with monkeypatch.context() as patch:
+                patch.setattr(cls, attr, fn)
+                with _LunchReadScope(engine) as altered:
+                    assert reader.in_scope(altered, d) == without_water
+        with monkeypatch.context() as patch:
+            patch.setattr(fic, "_BATCH_SHA", "f" * 64)
+            assert PreparedRecipeReader(nutrition).in_scope(scope, d) == without_water
+        assert reader.in_scope(scope, d) == baseline
 
 
 def test_fic_publication_fingerprints():
     from app.seed.ru_nut_db_r1a import load_ru_nut_db_r1a_bundles
+    from app.seed.ru_nut_db_step4 import load_ru_nut_db_step4_bundles
     from app.seed.ru_nut_db_step8_butter import load_ru_nut_db_step8_butter_bundle
     from app.services.recipe_fic_inputs import _PUBLICATIONS, _signature
 
     onion = next(
         b for b in load_ru_nut_db_r1a_bundles() if b.ingredient.canonical_code == ONION
     )
-    for bundle in (onion, load_ru_nut_db_step8_butter_bundle()):
+    added = [
+        b
+        for b in (*load_ru_nut_db_step4_bundles(), *load_ru_nut_db_r1a_bundles())
+        if b.ingredient.canonical_code in ("RICE_GROATS", "WATER", "SUGAR")
+    ]
+    assert len(added) == 3
+    for bundle in (onion, load_ru_nut_db_step8_butter_bundle(), *added):
         assert (
             _signature(
                 bundle.profile,

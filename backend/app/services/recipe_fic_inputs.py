@@ -32,11 +32,38 @@ ONION = "ONION_BULB_FRESH"
 
 # Hash the stable content of the reviewed publications, never local database IDs.
 _PUBLICATIONS = {
+    "RICE_GROATS": "f366d08f482324e296530891113fb5cf11e6fbf64589ee8b2975bda064ba7f22",
+    "SUGAR": "5c32f7879d753248ae73e16069bd14212c7034dd21adeccda01b4840acd6186c",
+    "WATER": "28c977888d0c0dbed5fa029ab0eda10ff9f886802bc72a86619a2ee3aee5c75a",
     pair.MILK: "6b6526f696f772e287c798d68677fd15a0947a01d9886612092a9042505099d3",
     pair.BEEF: "d0eeeaf1c2fc01c91d96fdee4ccecd3f6a83e79e039f5a606cb708bdd258cf4b",
     BUTTER: "c9cbcbf547c0c528e7f6338c5303481e46cac3a0c4de71bc0033f694f7be2cc0",
     ONION: "b401bca0856b0e18da7b9e0b8e297e2830cb1338907a348a40b21230522bbad8",
 }
+# Only these two non-current FIC v2 inputs coexist with a current USDA
+# profile. It is an identity check, never a source of values for this read.
+_CURRENT_USDA = {
+    "SUGAR": ("746784", "2026-04-30", "Foundation"),
+    "WATER": ("173647", "2018-04", "SR Legacy"),
+}
+_BATCH = {
+    "RICE_GROATS": ("Крупа рисовая", "grains"),
+    "SUGAR": ("Сахар-песок", "staples"),
+    "WATER": ("Вода питьевая", "staples"),
+}
+_BATCH_ROWS = pair.ROOT / "data/curation/declared-macros-v1/fic-inputs.json"
+_BATCH_SHA = "febedef0f7399ac03ba76a00a348097f39a84d23cdff1c1fe25876fcbd1c841a"
+
+
+def _batch_rows():
+    pair.checked_bytes(pair.RECEIPT, pair.RECEIPT_SHA)
+    rows = json.loads(pair.checked_bytes(_BATCH_ROWS, _BATCH_SHA))
+    return frozenset(
+        (code, version, seed, position, food, Decimal(net))
+        for code, version, seed, position, food, net, _source_row in rows
+    )
+
+
 # Recipe identity, steps, ingredient order and weights are pinned by project_current.
 _BUTTER_USE = {
     ("MR2019_1_16_POTATO_SPLIT_PEA_SOUP", 3): "VEGETABLES",
@@ -108,12 +135,26 @@ def _signature(profile, observations, observations_json, seal, provenance):
 
 
 def _atomic(definitions, scope, food):
-    if scope.nutrition_profiles.get_current(food.id) is not None:
+    current = scope.nutrition_profiles.get_current(food.id)
+    expected = _CURRENT_USDA.get(food.canonical_code)
+    if expected is None:
+        if current is not None:
+            return None
+    elif (
+        current is None
+        or current.food_ingredient_id != food.id
+        or not current.is_current
+        or current.basis_grams != 100
+        or current.source_name != "USDA_FDC"
+        or (current.source_id, current.source_version, current.source_data_type)
+        != expected
+    ):
         return None
-    node = scope.compositions.find_version(food.id, 1)
+    version = 2 if expected else 1
+    node = scope.compositions.find_version(food.id, version)
     if (
         node is None
-        or node.version != 1
+        or node.version != version
         or node.kind is not CompositionKind.ATOMIC
         or node.input_state is not MassState.INPUT
         or node.nodes
@@ -215,7 +256,8 @@ def _inputs(scope, detail, resolve, allowed, seed, present):
         if food is None or food.canonical_code not in _PUBLICATIONS:
             continue
         try:
-            if food.canonical_code in pair.PRODUCTS:
+            code = food.canonical_code
+            if code in pair.PRODUCTS or code in _BATCH:
                 target = (
                     detail.recipe.canonical_code,
                     detail.version.version_number,
@@ -227,8 +269,8 @@ def _inputs(scope, detail, resolve, allowed, seed, present):
                 if (
                     target not in allowed
                     or (food.canonical_name, food.category_code)
-                    != pair.PRODUCTS[food.canonical_code]
-                    or not present(scope)
+                    != (pair.PRODUCTS[code] if code in pair.PRODUCTS else _BATCH[code])
+                    or (code in pair.PRODUCTS and not present(scope))
                 ):
                     continue
             if scope.bindings.get(row.id) is not None:
@@ -286,6 +328,12 @@ class PreparedRecipeReader:
             self._allowed = pair.approved_rows() if definitions else frozenset()
         except (OSError, ValueError):
             self._allowed = frozenset()
+        if definitions:
+            try:
+                self._allowed = self._allowed | _batch_rows()
+            except (OSError, ValueError):
+                # The older publications have independent receipts.
+                pass
         self._present = lru_cache(maxsize=1)(_pair_present)
         self._resolve = (
             lru_cache(maxsize=len(_PUBLICATIONS))(partial(_atomic, definitions))
