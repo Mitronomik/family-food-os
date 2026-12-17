@@ -7,17 +7,19 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 
 from app.domain.food_composition import calculation_context
-from app.persistence.sqlalchemy_core.isolated_lunch_preview import _LunchReadScope, _reader
+from app.persistence.sqlalchemy_core.isolated_lunch_preview import (
+    _LunchReadScope,
+    _reader,
+)
 from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
     create_recipe_nutrition_v2_service,
 )
 from app.services.declared_macros import (
     PACKAGE,
     PORTIONS_SHA,
-    load_portions,
     pinned_json,
-    project_current,
 )
+from app.services.recipe_fic_inputs import PreparedRecipeReader
 from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
 
 from scripts.foodos_batch_v8 import ARCHIVE, DATABASE, read_v8
@@ -116,7 +118,9 @@ def _line(scope, row, lookup, v8):
     result["raw_routes"] = [r["id"] for r in v8["routes"] if r["raw"] in ids]
     result["output_routes"] = [r["id"] for r in v8["routes"] if r["output"] in ids]
     result["processing"] = (
-        "NO_CONFIRMED_TRANSFORMATION" if result["raw_routes"] else "NO_ACTIVE_INPUT_ROUTE"
+        "NO_CONFIRMED_TRANSFORMATION"
+        if result["raw_routes"]
+        else "NO_ACTIVE_INPUT_ROUTE"
     )
     if not ids:
         return dict(**result, status="NO_CANDIDATE")
@@ -177,16 +181,19 @@ def _reconcile(portion, lines, v8):
     return {f.field: dict(delta=None, reason=f.hold or reason) for f in portion.fields}
 
 
-def _recipe(scope, service, detail, pins, lookup, v8):
+def _recipe(scope, reader, detail, lookup, v8):
     version = detail.version
     result = dict(version_id=version.id, version=version.version_number)
     try:
-        profile = service.prepared_canonical_nutrition_in_scope(scope, version.id)
+        breakdown = reader.in_scope(scope, detail)
+        profile = breakdown.prepared
     except RecipeNutritionV2UnavailableError:
         return dict(**result, status="NO_PREPARED_PROFILE")
     result["canonical"] = {code: profile.per_serving_amount(code) for code in CANONICAL}
-    result["known_canonical"] = sum(f.amount is not None for f in profile.per_base_serving)
-    portion = project_current(scope, detail, profile, pins)
+    result["known_canonical"] = sum(
+        f.amount is not None for f in profile.per_base_serving
+    )
+    portion = breakdown.declared
     if portion is None:
         return dict(**result, status="VERSION_MISMATCH")
     lines = [_line(scope, row, lookup, v8) for row in detail.ingredients]
@@ -194,6 +201,7 @@ def _recipe(scope, service, detail, pins, lookup, v8):
         **result,
         status="CHECKED",
         declared=asdict(portion),
+        ingredient_inputs=[asdict(item) for item in breakdown.ingredient_inputs],
         inputs=lines,
         input_diagnostics=_coverage(lines, "observations"),
         processed=_coverage(lines, "processed"),
@@ -202,9 +210,6 @@ def _recipe(scope, service, detail, pins, lookup, v8):
 
 
 def audit(database, archive=None):
-    pins = load_portions()
-    if not pins:
-        raise ValueError("Недоступна проверенная выписка порций.")
     lookup = v8 = control = None
     with localcontext(calculation_context()):
         if archive is not None:
@@ -214,17 +219,21 @@ def audit(database, archive=None):
         engine = _reader(database)
         recipes = {}
         try:
-            service = create_recipe_nutrition_v2_service(engine)
+            reader = PreparedRecipeReader(create_recipe_nutrition_v2_service(engine))
+            if not reader.recipe_codes:
+                raise ValueError("Недоступна проверенная выписка порций.")
             with _LunchReadScope(engine) as scope:
-                active = {r.canonical_code: r for r in scope.recipes.list_all() if r.is_active}
-                for code in pins:
+                active = {
+                    r.canonical_code: r for r in scope.recipes.list_all() if r.is_active
+                }
+                for code in reader.recipe_codes:
                     detail = (
                         scope.versions.get_current_verified(active[code].id)
                         if code in active
                         else None
                     )
                     recipes[code] = (
-                        _recipe(scope, service, detail, pins, lookup, v8)
+                        _recipe(scope, reader, detail, lookup, v8)
                         if detail
                         else dict(status="NOT_CURRENT")
                     )

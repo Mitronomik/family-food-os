@@ -21,8 +21,9 @@ from app.domain.recipe_nutrition_v2 import (
     CanonicalNutrientAmount,
     CanonicalRecipeVersionNutrition,
 )
-from app.services.declared_macros import DeclaredPortion, load_portions, project_current
+from app.services.declared_macros import DeclaredPortion
 from app.services.meal_plan_contracts import MealPlanIngredientResolutionError
+from app.services.recipe_fic_inputs import IngredientInput, PreparedRecipeReader
 from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
 
 
@@ -70,6 +71,7 @@ class LunchCandidate:
     nutrients_per_serving: tuple[CanonicalNutrientAmount, ...]
     nutrient_units: tuple[tuple[str, str], ...]
     declared_portion: DeclaredPortion | None = None
+    ingredient_inputs: tuple[IngredientInput, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -205,16 +207,18 @@ def _nutrient_units(registry, version):
     return tuple(units)
 
 
-def _candidate(scope, nutrition, detail, attendees, units_by_registry, pins=None):
+def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
     version = detail.version
     limits = list(_APPLICABILITY_GAPS)
     if version.rights_review_status is not RightsReviewStatus.REVIEWED:
         limits.append("RIGHTS_NOT_REVIEWED")
     if version.source_output_g is None:
         limits.append("SOURCE_OUTPUT_UNKNOWN")
+    breakdown = None
     try:
         if scope.prepared.get_authority(version.id) is not None:
-            profile = nutrition.prepared_canonical_nutrition_in_scope(scope, version.id)
+            breakdown = reader.in_scope(scope, detail)
+            profile = breakdown.prepared
         else:
             profile = nutrition.calculate_in_scope(scope, version.id)
     except RecipeNutritionV2UnavailableError:
@@ -302,9 +306,8 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, pins=None
         ),
         nutrients_per_serving=profile.per_base_serving if profile else (),
         nutrient_units=units,
-        declared_portion=project_current(scope, detail, profile, pins)
-        if pins
-        else None,
+        declared_portion=breakdown.declared if breakdown else None,
+        ingredient_inputs=breakdown.ingredient_inputs if breakdown else (),
     )
 
 
@@ -326,7 +329,7 @@ class CompositeLunchSelectionService:
             for i in (household_id, plan_id, event_id)
         ):
             raise CompositeLunchInputError("INVALID_ID")
-        pins = load_portions()
+        reader = PreparedRecipeReader(self._nutrition)
         with self._read() as scope:
             plan = scope.plans.get_detail(household_id, plan_id)
             if plan is None:
@@ -397,7 +400,7 @@ class CompositeLunchSelectionService:
                         detail,
                         attendees,
                         units_by_registry,
-                        pins,
+                        reader,
                     )
                 )
             if event.recipe_version_id not in {c.recipe_version_id for c in candidates}:
