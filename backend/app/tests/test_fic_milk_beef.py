@@ -162,8 +162,24 @@ def _assert_projection(candidates, report):
                 is None
             )
             amounts.append([code, row.position, fields])
+    assert known == 2105
+    assert {k: counts.pop(k) for k in ("SUGAR", "WATER", "RICE_GROATS")} == {
+        "SUGAR": 15,
+        "WATER": 8,
+        "RICE_GROATS": 5,
+    }
     assert counts == {fic.BUTTER: 37, fic.ONION: 18, source.MILK: 22, source.BEEF: 14}
-    assert known == 1601 and len({r[0] for r in targets}) == 32
+    assert (
+        sum(
+            v is not None
+            for c in candidates
+            for row in c.ingredient_inputs
+            if row.food in counts
+            for _, _, v in row.amounts
+        )
+        == 1601
+    )
+    assert len({r[0] for r in targets}) == 32
     assert (
         digest(sorted(targets))
         == "a7958af3711beb36c46c216ac407deccdfa1a207d7a1334696214744ebbdc992"
