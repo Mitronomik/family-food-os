@@ -1,6 +1,6 @@
 # FamilyFoodOS · готовность к закрытой бете
 
-17 декабря 2026. Принятая база [#405](https://github.com/Mitronomik/family-food-os/pull/405), 0389d026. [Задача владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7809899821) и [порядок проверки](../docs/family-food/master-roadmap-addendum-2026-12-15-daily-balance.md). Статус относится к указанному результату. TECHNICAL_PASS фиксирует только технический контроль. Подключённых по этой программе реальных семей нет.
+17 декабря 2026. Принятая база [#406](https://github.com/Mitronomik/family-food-os/pull/406), 054b784. [Задача владельца](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7809899821) и [порядок проверки](../docs/family-food/master-roadmap-addendum-2026-12-15-daily-balance.md). Статус относится к указанному результату. TECHNICAL_PASS фиксирует только технический контроль. Подключённых по этой программе реальных семей нет.
 
 | Направление | Статус | Подтверждение и остающееся условие |
 |---|---|---|
@@ -8,11 +8,11 @@
 | Meal | BLOCKED | 0 подтверждённых составных обедов M1. [#400](../docs/family-food/ready-product-selection-contract.md) проверил выбор одного готового компонента на искусственных основаниях для двух взрослых. Нужны применимый рецепт, роль и раздача. |
 | Daily Planner | BLOCKED | 0 проверенных полных дней M2. Нужны M1, применимые роли и совместный выбор по расписанию. |
 | Weekly Planner | BLOCKED | 0 пригодных недель M3. Контроль #327 с одним обедом в день остаётся техническим. |
-| Nutrition | TECHNICAL_PASS | [#398](../docs/family-food/composed-mealplan-nutrition-contract.md) дал 14 итогов по датам и два недельных. 44 из 51 имеют четыре справочных показателя, 0 полных канонических КБЖУ. [Сырьё](../docs/family-food/fic-ingredient-inputs.md) на копии с парой в этой ветке — 119 из 312 строк против 91 на базе. |
+| Nutrition | TECHNICAL_PASS | [#398](../docs/family-food/composed-mealplan-nutrition-contract.md) дал 14 итогов по датам и два недельных. 44 из 51 имеют четыре справочных показателя, 0 полных канонических КБЖУ. [Сырьё](../docs/family-food/fic-ingredient-inputs.md) на копии с парой — 119 из 312 строк против 91 после #405. |
 | Serving | BLOCKED | 0 подтверждённых вариантов M1 для обоих взрослых. PORTION_RELEASE_READY не доказан. |
 | Shopping | IN_PROGRESS | Для нового выбора M1 ещё нет разрешения записи и сверки покупок. |
 | Pantry | IN_PROGRESS | Для M1 предстоит проверить совместимые формы, остатки и отсутствие списания при подборе. |
-| Prep | BLOCKED | 0 из 2 независимо допущенных исполняемых действий разных событий D3. |
+| Prep | BLOCKED | 0 из 2 независимо допущенных исполняемых действий разных событий D3. [Проверяются 54-24к и 54-2к](../docs/family-food/school2022-porridge-process-review.md). |
 | Freezer | BLOCKED | SAFE_BATCH_READY не доказан. [Технический Gate 2](../docs/family-food/pr10-option-b-staged-delivery-gates-2026-10-17.md) не подтверждает безопасное хранение. |
 | PWA | BLOCKED | Полный потребительский цикл после Gate 2 не проверен. |
 | Feedback | BLOCKED | Влияние опыта семьи на следующую неделю не подтверждено. |
