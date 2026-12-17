@@ -118,8 +118,8 @@ def test_reject_before_open(tmp_path, monkeypatch, file, old, new):
     monkeypatch.setattr(
         seed, "create_sqlite_engine", lambda *_: pytest.fail("opened database")
     )
-    with pytest.raises(ValueError):
-        seed.publish_on_test_copy(DatabaseConfig(path))
+    with pytest.raises(ValueError), seed.disposable_dc4_copy(DatabaseConfig(path)):
+        pytest.fail("accepted damaged assets")
 
 
 def _assert_projection(candidates, report):
@@ -174,10 +174,35 @@ def _assert_projection(candidates, report):
     )
 
 
-def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatch):
-    cfg, engine, home, week, _ = technical_week
-    lunch = create_composite_lunch_service(engine)
+PUBLISHERS = (
+    publish_mr_prepared_minerals,
+    publish_mr_prepared_portions,
+    publish_school2022_prepared_portions,
+)
+
+
+@pytest.fixture
+def prepared_copy(technical_week):
+    original, engine, home, week, _ = technical_week
     ids = (home, week.plan.id, _on_soup_day(week, MealRole.LUNCH).id)
+    initial = create_composite_lunch_service(engine).assess(*ids)
+    for publisher in PUBLISHERS:
+        publisher(original)
+    before = database_snapshot(original.path)
+    with seed.disposable_dc4_copy(original) as (cfg, publish):
+        assert not cfg.path.samefile(original.path)
+        copied_engine = seed.create_sqlite_engine(cfg)
+        try:
+            yield cfg, copied_engine, publish, ids, initial
+        finally:
+            copied_engine.dispose()
+    assert not cfg.path.exists()
+    assert database_snapshot(original.path) == before
+
+
+def test_replay_history_both_readers_and_local_damage(prepared_copy, monkeypatch):
+    cfg, engine, publish, ids, initial = prepared_copy
+    lunch = create_composite_lunch_service(engine)
 
     def goulash(assessment):
         return next(
@@ -186,32 +211,25 @@ def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatc
             if c.canonical_code == "SCHOOL2022_54_2M_BEEF_GOULASH"
         )
 
-    old = goulash(lunch.assess(*ids)).recipe_version_id
-    publishers = (
-        publish_mr_prepared_minerals,
-        publish_mr_prepared_portions,
-        publish_school2022_prepared_portions,
-    )
-    for publish in publishers:
-        publish(cfg)
+    old = goulash(initial).recipe_version_id
     archives = [None]
     if os.getenv("FOODOS_V8_ARCHIVE"):
         archives.append(Path(os.environ["FOODOS_V8_ARCHIVE"]))
     before = [audit(cfg.path, a) for a in archives]
     previous = lunch.assess(*ids)
-    first = seed.publish_on_test_copy(cfg)
+    first = publish()
     assert (
         first.ingredient_created_count,
         first.bundle_created_count,
         first.nutrient_value_count,
     ) == (0, 2, 36)
     snapshot = database_snapshot(cfg.path)
-    repeat = seed.publish_on_test_copy(cfg)
+    repeat = publish()
     assert repeat.results == tuple(
         replace(r, bundle_created=False) for r in first.results
     )
-    for publish in publishers:
-        assert {x.status for x in publish(cfg)} == {"HELD", "EXACT_REPLAY"}
+    for publisher in PUBLISHERS:
+        assert {x.status for x in publisher(cfg)} == {"HELD", "EXACT_REPLAY"}
     actual = lunch.assess(*ids)
     assert sum(len(c.known_nutrient_codes) for c in actual.candidates) == 491
 
@@ -300,7 +318,7 @@ def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatc
     with monkeypatch.context() as m:
         m.setattr(vectors, "get", damaged)
         with pytest.raises(NutritionPublicationConflictError):
-            seed.publish_on_test_copy(cfg)
+            publish()
         damaged_result = lunch.assess(*ids)
         assert damaged_result == replace(
             actual,
@@ -354,19 +372,19 @@ def test_replay_history_both_readers_and_local_damage(technical_week, monkeypatc
     assert current.is_current
     unchanged = database_snapshot(cfg.path)
     with pytest.raises(NutritionPublicationConflictError):
-        seed.publish_on_test_copy(cfg)
+        publish()
     assert lunch.assess(*ids) == damaged_result
     assert database_snapshot(cfg.path) == unchanged
 
 
-def test_partial_history_and_occupied_version(technical_week):
-    cfg, engine, *_ = technical_week
+def test_partial_history_and_occupied_version(prepared_copy):
+    cfg, engine, publish, *_ = prepared_copy
     milk, beef = seed._load_bundles(seed.registry_definitions())
     single = create_nutrition_publication_service(engine)
     with sqlite3.connect(cfg.path) as db:
         db.execute("UPDATE households SET name = 'Другой дом'")
     with pytest.raises(NutritionPublicationConflictError):
-        seed.publish_on_test_copy(cfg)
+        publish()
     with sqlite3.connect(cfg.path) as db:
         db.execute("UPDATE households SET name = 'Синтетическая семья'")
     single.publish(milk)
@@ -374,7 +392,7 @@ def test_partial_history_and_occupied_version(technical_week):
     def conflict():
         before = database_snapshot(cfg.path)
         with pytest.raises(NutritionPublicationConflictError):
-            seed.publish_on_test_copy(cfg)
+            publish()
         assert database_snapshot(cfg.path) == before
 
     conflict()
@@ -384,8 +402,8 @@ def test_partial_history_and_occupied_version(technical_week):
     conflict()
 
 
-def test_rollback_all_stages_and_commit_uncertainty(technical_week, monkeypatch):
-    cfg, engine, *_ = technical_week
+def test_rollback_all_stages_and_commit_uncertainty(prepared_copy, monkeypatch):
+    cfg, engine, publish, *_ = prepared_copy
     monkeypatch.setattr(seed, "create_sqlite_engine", lambda *_: engine)
     initial = database_snapshot(cfg.path)
 
@@ -413,7 +431,7 @@ def test_rollback_all_stages_and_commit_uncertainty(technical_week, monkeypatch)
         event.listen(engine, key, stop)
         try:
             with pytest.raises(Stop):
-                seed.publish_on_test_copy(cfg)
+                publish()
         finally:
             event.remove(engine, key, stop)
         assert database_snapshot(cfg.path) == initial
@@ -430,22 +448,106 @@ def test_rollback_all_stages_and_commit_uncertainty(technical_week, monkeypatch)
     with monkeypatch.context() as m:
         m.setattr(Unit, "commit", lost_ack)
         with pytest.raises(Stop):
-            seed.publish_on_test_copy(cfg)
-    assert seed.publish_on_test_copy(cfg).bundle_created_count == 0
+            publish()
+    assert publish().bundle_created_count == 0
 
 
-def test_concurrent_publication(technical_week):
-    cfg, *_ = technical_week
+def test_concurrent_publication(prepared_copy):
+    _, _, publish, *_ = prepared_copy
     barrier = Barrier(2)
 
     def writer(_):
         barrier.wait(timeout=10)
         try:
-            return seed.publish_on_test_copy(cfg).bundle_created_count
+            return publish().bundle_created_count
         except OperationalError as error:
             assert error.orig.sqlite_errorcode == sqlite3.SQLITE_BUSY
             return 0
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(writer, range(2))) == [0, 2]
-    assert seed.publish_on_test_copy(cfg).bundle_created_count == 0
+    assert publish().bundle_created_count == 0
+
+
+def test_missing_publications_never_write(technical_week):
+    original, *_ = technical_week
+    # Nothing, MR minerals alone, then both MR publications without School2022.
+    for publisher in PUBLISHERS:
+        before = database_snapshot(original.path)
+        with seed.disposable_dc4_copy(original) as (copy, publish):
+            snapshot = database_snapshot(copy.path)
+            with pytest.raises(
+                NutritionPublicationConflictError, match="три публикации"
+            ):
+                publish()
+            assert database_snapshot(copy.path) == snapshot
+        assert database_snapshot(original.path) == before
+        publisher(original)
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_application_path_and_aliases_rejected(tmp_path, monkeypatch, configured):
+    path = tmp_path / "app.sqlite"
+    path.touch()
+    if configured:
+        monkeypatch.setenv("FAMILY_FOOD_DB_PATH", str(path))
+    else:
+        monkeypatch.setattr(seed, "DEFAULT_DATABASE_PATH", path)
+    symbolic, hard = tmp_path / "symbolic", tmp_path / "hard"
+    symbolic.symlink_to(path)
+    hard.hardlink_to(path)
+    for alias in (path, symbolic, hard):
+        with (
+            pytest.raises(ValueError, match="базе приложения"),
+            seed.disposable_dc4_copy(DatabaseConfig(alias)),
+        ):
+            pytest.fail("opened application database")
+    assert path.read_bytes() == b""
+
+
+def test_copy_cannot_be_redirected_to_original(technical_week, monkeypatch):
+    original, *_ = technical_week
+    before = database_snapshot(original.path)
+    with seed.disposable_dc4_copy(original) as (cfg, publish):
+        cfg.path.unlink()
+        cfg.path.symlink_to(original.path)
+        with pytest.raises(ValueError, match="Подменена"):
+            publish()
+    with pytest.raises(ValueError):
+        publish()
+
+    create_engine = seed.create_sqlite_engine
+
+    def redirect(config):
+        config.path.unlink()
+        config.path.hardlink_to(original.path)
+        return create_engine(config)
+
+    monkeypatch.setattr(seed, "create_sqlite_engine", redirect)
+    with (
+        seed.disposable_dc4_copy(original) as (_, publish),
+        pytest.raises(ValueError, match="Подменена"),
+    ):
+        publish()
+    assert database_snapshot(original.path) == before
+
+
+def test_missing_mineral_parent_with_all_current_heads(prepared_copy, monkeypatch):
+    cfg, engine, publish, *_ = prepared_copy
+    with _LunchReadScope(engine) as scope:
+        cls = type(scope.prepared)
+    get = cls.get_authority
+
+    def missing(repo, key):
+        row = get(repo, key)
+        if row and row.review_reference.startswith(
+            "data/curation/mr-prepared-minerals-"
+        ):
+            return None
+        return row
+
+    monkeypatch.setattr(cls, "get_authority", missing)
+    before = database_snapshot(cfg.path)
+    with pytest.raises(NutritionPublicationConflictError, match="три публикации"):
+        publish()
+    assert database_snapshot(cfg.path) == before

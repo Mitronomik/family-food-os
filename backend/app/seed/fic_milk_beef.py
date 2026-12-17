@@ -2,18 +2,24 @@
 
 import hashlib
 import json
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 
 from app.db.config import DEFAULT_DATABASE_PATH, DatabaseConfig, get_database_config
 from app.domain.food_composition import CompositionProvenance, MassState
 from app.domain.nutrient_method_adapters import REGISTRY_V2
 from app.domain.nutrient_vector_backfill_v1 import value_set_digest
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
-from app.persistence.sqlalchemy_core.fic_milk_beef import checked_scope
+from app.persistence.sqlalchemy_core.fic_milk_beef import (
+    checked_scope,
+    temporary_snapshot,
+)
 from app.seed import ru_nut_db_step4 as step4
 from app.services import fic_milk_beef as source
+from app.services.declared_macros import load_portions
 from app.services.nutrition_publication import (
     NutritionBatchPublicationResult,
     PublicationIngredientAction,
@@ -131,20 +137,49 @@ def _load_bundles(definitions):
     return tuple(_bundle(spec, mappings, registry) for spec in _RECORDS)
 
 
-def publish_on_test_copy(config: DatabaseConfig) -> NutritionBatchPublicationResult:
-    path = config.path.resolve(strict=True)
+def _exclude_application_database(path: Path):
     if not path.is_file() or any(
         p.exists() and path.samefile(p)
         for p in (DEFAULT_DATABASE_PATH, get_database_config().path)
     ):
-        raise ValueError("Нужна отдельная проверочная копия DC4.")
+        raise ValueError("Путь к базе приложения запрещён для проверки DC4.")
+
+
+@contextmanager
+def disposable_dc4_copy(config: DatabaseConfig):
+    """Yield the disposable database and its bound, replayable publication operation."""
+    original = config.path.resolve(strict=True)
+    _exclude_application_database(original)
     definitions = registry_definitions()
     bundles = _load_bundles(definitions)
-    engine = create_sqlite_engine(DatabaseConfig(path))
-    try:
-        service = ReviewedNutritionBatchPublicationService(
-            lambda: checked_scope(engine, bundles, definitions)
-        )
-        return service.publish_batch(bundles)
-    finally:
-        engine.dispose()
+    pins = load_portions()
+    if not pins:
+        raise ValueError("Недоступна проверенная выписка порций DC4.")
+    with temporary_snapshot(original) as path:
+        copy = DatabaseConfig(path)
+        identity = path.stat()
+
+        def verify_target():
+            _exclude_application_database(path)
+            current = path.lstat()
+            if (
+                (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino)
+                or current.st_nlink != 1
+                or path.samefile(original)
+            ):
+                raise ValueError("Подменена проверочная копия DC4.")
+
+        def publish() -> NutritionBatchPublicationResult:
+            verify_target()
+            engine = create_sqlite_engine(copy)
+            try:
+                service = ReviewedNutritionBatchPublicationService(
+                    lambda: checked_scope(
+                        engine, bundles, definitions, pins, verify_target
+                    )
+                )
+                return service.publish_batch(bundles)
+            finally:
+                engine.dispose()
+
+        yield copy, publish

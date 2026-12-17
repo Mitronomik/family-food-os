@@ -1,6 +1,9 @@
 """Narrower admission than the shared publisher, within its one write scope."""
 
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from sqlalchemy import select
@@ -14,12 +17,39 @@ from app.persistence.sqlalchemy_core.household_tables import households_table
 from app.persistence.sqlalchemy_core.nutrition_publication import (
     SqlAlchemyNutritionPublicationUnitOfWork,
 )
+from app.persistence.sqlalchemy_core.recipe_nutrition_v2 import (
+    _Repositories,
+    create_recipe_nutrition_v2_service,
+)
+from app.services.fic_milk_beef import require_prepared_catalogue
 from app.services.nutrition_publication import NutritionPublicationConflictError
 
 
 @contextmanager
-def checked_scope(engine, bundles, definitions):
+def temporary_snapshot(source: Path):
+    """SQLite backup includes committed WAL pages. Never open the source for writes."""
+    with TemporaryDirectory(prefix="dc4-fic-") as directory:
+        target = Path(directory) / "snapshot.sqlite"
+        with (
+            closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(target)) as dst,
+        ):
+            src.backup(dst)
+        yield target
+
+
+class _Catalogue(_Repositories):
+    """Use the publication transaction for all V2 evidence and recipe reads."""
+
+    def __init__(self, connection):
+        self.adapter_connection = connection
+
+
+@contextmanager
+def checked_scope(engine, bundles, definitions, pins, verify_target):
     with SqlAlchemyNutritionPublicationUnitOfWork(engine) as uow:
+        # The engine opens lazily. Recheck once its connection is actually open.
+        verify_target()
         db = uow.adapter_connection
         # Only the PR10-FF synthetic household. Never use this ID to match food or recipes.
         homes = db.execute(
@@ -31,6 +61,9 @@ def checked_scope(engine, bundles, definitions):
             raise NutritionPublicationConflictError(
                 "Требуется синтетическая неделя DC4."
             )
+        require_prepared_catalogue(
+            _Catalogue(db), create_recipe_nutrition_v2_service(engine), pins
+        )
         registry = uow.nutrient_registry
         if any(registry.get(REGISTRY_V2, d.code) != d for d in definitions):
             raise NutritionPublicationConflictError("Реестр DC4 расходится с выпиской.")

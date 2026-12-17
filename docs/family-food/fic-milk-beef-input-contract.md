@@ -74,19 +74,27 @@
 
 [Выписка и порядок восстановления](../../data/curation/fic-milk-beef/README.md) входят в репозиторий. Перед записью [загрузчик](../../backend/app/seed/fic_milk_beef.py) проверяет закреплённые файлы и реестр. [Адаптер](../../backend/app/persistence/sqlalchemy_core/fic_milk_beef.py) проверяет единственный синтетический дом технической недели PR10-FF и историю двух продуктов. Идентификатор дома служит только ограничением места записи. Ключи продуктов и рецептов разрешаются независимо в конкретной базе.
 
-Вызов явный из корня проекта в окружении backend. Переменная DC4_COPY указывает на отдельную копию технической недели с тремя публикациями готовых порций. Не использовать путь рабочей базы или оригинала. Путь базы приложения по умолчанию и настроенный путь исключены.
+Переменная DC4_SOURCE указывает на подготовленную синтетическую техническую неделю. Пути настроенной и стандартной базы приложения исключены, включая символьные и жёсткие ссылки. Источник открывается только для чтения. SQLite backup создаёт временную копию в отдельном каталоге. Указать произвольный путь записи нельзя. Перед каждой публикацией проверяется идентичность файла копии. После выхода из блока копия удаляется.
+
+До записи в той же транзакции проверяется точный активный каталог по закреплённой выписке 51 порции. Проверка действующей порции МР включает подтверждённую предыдущую версию с минералами. Для School2022 проверяется действующая версия с её источником. Удержанные карты сверяются по своим закреплённым версиям. Автоматического заполнения отсутствующих порций нет.
+
+Из корня проекта в окружении backend выполнить
 
 ```bash
 PYTHONPATH=backend:. python - <<'PY'
 import os
 from pathlib import Path
 from app.db.config import DatabaseConfig
-from app.seed.fic_milk_beef import publish_on_test_copy
+from app.seed.fic_milk_beef import disposable_dc4_copy
+from scripts.foodos_batch_declared_macros import audit
 
-result = publish_on_test_copy(DatabaseConfig(Path(os.environ["DC4_COPY"])))
-print(result.bundle_created_count, result.nutrient_value_count)
+with disposable_dc4_copy(DatabaseConfig(Path(os.environ["DC4_SOURCE"]))) as (copy, publish):
+    for _ in range(2):
+        result = publish()
+        print(result.bundle_created_count, result.nutrient_value_count)
+    report = audit(copy.path)
+    print(sum(len(r["ingredient_inputs"]) for r in report["recipes"].values()))
 PY
-PYTHONPATH=backend:. python -m scripts.foodos_batch_declared_macros --database "$DC4_COPY"
 PYTHONPATH=backend:. python -m pytest -q backend/app/tests/test_fic_milk_beef.py
 ```
 
