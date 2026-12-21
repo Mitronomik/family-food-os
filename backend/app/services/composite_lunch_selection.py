@@ -1,5 +1,6 @@
 """Assess a real recipe-backed lunch and its source-pinned nutrient quantities."""
 
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
@@ -22,7 +23,10 @@ from app.domain.recipe_nutrition_v2 import (
     CanonicalRecipeVersionNutrition,
 )
 from app.services.declared_macros import DeclaredPortion
-from app.services.meal_plan_contracts import MealPlanIngredientResolutionError
+from app.services.meal_plan_contracts import (
+    DiagnosticIngredientFacts,
+    MealPlanIngredientResolutionError,
+)
 from app.services.recipe_fic_inputs import IngredientInput, PreparedRecipeReader
 from app.services.recipe_nutrition_v2 import RecipeNutritionV2UnavailableError
 
@@ -73,6 +77,23 @@ class LunchCandidate:
     declared_portion: DeclaredPortion | None = None
     ingredient_inputs: tuple[IngredientInput, ...] = ()
 
+    # From the same snapshot as the decision, including optional and nested facts.
+    # An empty tuple cannot establish disjointness.
+    ingredient_facts: tuple[DiagnosticIngredientFacts, ...] = ()
+
+
+@dataclass(frozen=True)
+class MembershipReviewGroup:
+    """One direct ingredient and exact row pins to investigate, never an approval."""
+
+    food_ingredient_id: UUID
+    canonical_code: str
+    rows: tuple[tuple[UUID, UUID], ...]
+
+    @property
+    def version_count(self) -> int:
+        return len({version for version, _ in self.rows})
+
 
 @dataclass(frozen=True)
 class CompositeLunchAssessment:
@@ -82,6 +103,39 @@ class CompositeLunchAssessment:
     attendees: tuple[LunchAttendee, ...]
     candidates: tuple[LunchCandidate, ...]
     selection: LunchSelection
+
+    def shared_membership_review(self) -> tuple[MembershipReviewGroup, ...]:
+        """Prioritize source checks for a common dish, never select a serving.
+
+        A known intersection for any recipient rules out sharing. Optional choices
+        and missing identities remain separate candidate limitations. Neither
+        counts as a set of mandatory products that can resolve the whole recipe.
+        """
+        groups = defaultdict(list)
+        for candidate in sorted(self.candidates, key=lambda c: c.canonical_code):
+            if candidate.excluded_members or not candidate.unresolved_members:
+                continue
+            if any(row.optional for row in candidate.ingredient_facts):
+                continue
+            for row in candidate.ingredient_facts:
+                if not row.membership_complete:
+                    groups[row.food_ingredient_id, row.canonical_code].append(
+                        (candidate.recipe_version_id, row.recipe_ingredient_id)
+                    )
+        result = (
+            MembershipReviewGroup(food_id, code, tuple(pins))
+            for (food_id, code), pins in groups.items()
+        )
+        return tuple(
+            sorted(
+                result,
+                key=lambda g: (
+                    -g.version_count,
+                    g.canonical_code,
+                    g.food_ingredient_id,
+                ),
+            )
+        )
 
 
 def _attendee(scope, plan, event, member_id, additional_ids):
@@ -249,13 +303,15 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
     unknown_codes = tuple(code for code in NUTRIENT_CODES if code not in known_codes)
     try:
         facts = scope.plans.get_diagnostic_recipe_facts({version.id})[version.id]
-        required = tuple(i for i in facts.ingredients if not i.optional)
+        ingredient_facts = facts.ingredients
+        required = tuple(i for i in ingredient_facts if not i.optional)
         has_optional = len(required) < len(facts.ingredients)
         if has_optional:
             limits.append("OPTIONAL_SELECTION_UNRESOLVED")
         if not required:
             limits.append("NO_REQUIRED_INGREDIENT_ROWS")
     except MealPlanIngredientResolutionError:
+        ingredient_facts = ()
         required = ()
         has_optional = False
         limits.append("INGREDIENT_IDENTITY_UNRESOLVED")
@@ -308,6 +364,7 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
         nutrient_units=units,
         declared_portion=breakdown.declared if breakdown else None,
         ingredient_inputs=breakdown.ingredient_inputs if breakdown else (),
+        ingredient_facts=ingredient_facts,
     )
 
 

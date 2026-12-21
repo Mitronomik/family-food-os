@@ -1,6 +1,7 @@
 """Inactive publication must not change a real two-recipient lunch assessment."""
 
 from collections import Counter
+from dataclasses import replace
 
 from app.db.config import DatabaseConfig
 from app.domain.composite_lunch_selection import LunchSelectionStatus
@@ -12,7 +13,10 @@ from app.persistence.sqlalchemy_core.composite_lunch_read import (
 from app.persistence.sqlalchemy_core.reference_methodology_composition import (
     create_reference_methodology_service,
 )
+from app.seed.mr_prepared_minerals import publish_mr_prepared_minerals
+from app.seed.mr_prepared_portions import publish_mr_prepared_portions
 from app.seed.school2022_corpus_prepared import publish_corpus
+from app.seed.school2022_prepared_portions import publish_school2022_prepared_portions
 from app.services.meal_plans import MealEventDraft
 from app.services.planner import (
     AuthoritativeGenerationRequest,
@@ -152,3 +156,101 @@ def test_inactive_school_publications_do_not_qualify_a_shared_lunch(seed, tmp_pa
             c.recipe_version_id for c in after.candidates
         )
         assert after == before
+
+
+def test_shared_lunch_membership_review_after_portion_publications(seed, tmp_path):
+    path = tmp_path / "membership.sqlite"
+    with initial._fresh_db(path, seed) as engine:
+        for publish in (
+            publish_mr_prepared_minerals,
+            publish_mr_prepared_portions,
+            publish_school2022_prepared_portions,
+        ):
+            publish(DatabaseConfig(path=path))
+        week = _ordinary_week(engine, seed)
+        lunch = next(
+            e
+            for e in week.events
+            if e.local_date == initial.WEEK and e.role is MealRole.LUNCH
+        )
+        service = create_composite_lunch_service(engine)
+        ids = seed.household, week.plan.id, lunch.id
+        before = database_snapshot(path)
+        a = service.assess(*ids)
+        first, second = seed.members
+        assert len(a.candidates) == 51
+        assert sum(len(c.ingredient_facts) for c in a.candidates) == 312
+        assert sum(first in c.excluded_members for c in a.candidates) == 14
+        waiting = {
+            c.recipe_version_id: c
+            for c in a.candidates
+            if c.unresolved_members == (first,) and not c.excluded_members
+        }
+        assert len(waiting) == 36
+        groups = a.shared_membership_review()
+        assert (
+            groups
+            == replace(a, candidates=a.candidates[::-1]).shared_membership_review()
+        )
+        assert len(groups) == 49
+        assert [(g.canonical_code, g.version_count) for g in groups[:3]] == [
+            ("SALT_IODIZED", 33),
+            ("BUTTER_PEASANT_72_5_UNSALTED", 24),
+            ("WATER", 24),
+        ]
+        expected = {
+            (vid, row.recipe_ingredient_id, row.food_ingredient_id, row.canonical_code)
+            for vid, candidate in waiting.items()
+            for row in candidate.ingredient_facts
+        }
+        assert len(expected) == sum(len(g.rows) for g in groups) == 219
+        assert expected == {
+            (vid, rid, g.food_ingredient_id, g.canonical_code)
+            for g in groups
+            for vid, rid in g.rows
+        }
+        assert all(g.food_ingredient_id != seed.beef for g in groups)
+        assert a.selection.proposal is None
+        assert (
+            service.assess(*ids, additional_exclusions_by_member={first: frozenset()})
+            == a
+        )
+        salt = groups[0]
+        extra = service.assess(
+            *ids,
+            additional_exclusions_by_member={
+                second: frozenset({salt.food_ingredient_id})
+            },
+        )
+        assert {
+            c.recipe_version_id
+            for c in extra.candidates
+            if second in c.excluded_members and first in c.unresolved_members
+        } == {v for v, _ in salt.rows}
+        assert {
+            v for group in extra.shared_membership_review() for v, _ in group.rows
+        } == set(waiting) - {v for v, _ in salt.rows}
+        assert extra.selection.proposal is None
+        assert database_snapshot(path) == before
+
+        # A partial root, two uses in one recipe, and a shared nested id must
+        # not be counted as three independently affected versions.
+        candidate = next(c for c in waiting.values() if len(c.ingredient_facts) >= 3)
+        row, other, *rest = candidate.ingredient_facts
+        incomplete = replace(
+            row, nested_food_ingredient_ids=frozenset({other.food_ingredient_id})
+        )
+        repeated = replace(incomplete, recipe_ingredient_id=other.recipe_ingredient_id)
+
+        def review(*rows):
+            return replace(
+                a, candidates=(replace(candidate, ingredient_facts=rows),)
+            ).shared_membership_review()
+
+        (group,) = review(
+            incomplete, repeated, replace(rest[0], membership_complete=True)
+        )
+        assert group.version_count == 1 and len(group.rows) == 2
+        assert group.food_ingredient_id == row.food_ingredient_id
+        assert not review(incomplete, replace(other, optional=True))
+        assert not review()
