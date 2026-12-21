@@ -115,7 +115,9 @@ def _check_sources(assessment, detail, path, monkeypatch):
 def _check_exclusions(engine, service, ids, seed, a, detail, packet):
     first, second = seed.members
     # Exercise every unresolved use of each of the five direct identities.
-    groups = {g.canonical_code: g for g in a.shared_membership_review()}
+    groups = {
+        g.canonical_code: g for g in a.catalogue_baseline().shared_membership_review()
+    }
     versions = set()
     direct_counts = {
         "CHICKEN_BREAST": 1,
@@ -178,6 +180,29 @@ def _check_exclusions(engine, service, ids, seed, a, detail, packet):
     assert next(
         m for m in other.attendees if m.member_id == second
     ).excluded_food_ids == {plain}
+    # All selected canonical iodized forms contain the active plain salt.
+    matches = {
+        c.recipe_version_id for c in other.candidates if second in c.excluded_members
+    }
+    assert len(matches) == 47 and {v for v, _ in iodized.rows} <= matches
+    assert {
+        x.required_form
+        for c in other.candidates
+        for x in c.canonical_inputs
+        if x.nested_food_ingredient_ids == {plain}
+    } == {"SALT_AND_POTASSIUM_IODIDE_ONLY", "SALT_AND_POTASSIUM_IODATE_ONLY"}
+    assert all(
+        x.required_form
+        == (
+            "SALT_AND_POTASSIUM_IODIDE_ONLY"
+            if c.source_recipe_id.startswith("ru-school2022:")
+            else "SALT_AND_POTASSIUM_IODATE_ONLY"
+        )
+        for c in other.candidates
+        for x in c.canonical_inputs
+        if x.canonical_code == "SALT_IODIZED"
+    )
+    other = other.catalogue_baseline()
     assert iodized in other.shared_membership_review()
     held = {version for version, _ in iodized.rows}
     assert len(held) == 33 and detail.version.id in held
@@ -226,6 +251,7 @@ def test_private_product_review_on_published_versions(seed, tmp_path, monkeypatc
         detail = recipes.get_latest_verified(
             recipes.get_by_code(review.reference.CHICKEN).id
         )
+        _verify_form_limits(service, a, detail)
         raw = json.dumps(_batch_sample()).encode()
         assert batch.on_snapshot(a, detail, raw) == _inspect(_batch_sample())
         with pytest.raises(ValueError, match="PROCESS"):
@@ -472,3 +498,101 @@ def test_reject_foreign_scope_invalid_mass_and_duplicate_keys():
     for raw in (b"{}", b"[" * 2000, b"0" * (batch.MAX_BYTES + 1), b"\xff"):
         with pytest.raises(ValueError):
             batch.inspect_batch(raw)
+
+
+def _verify_form_limits(service, assessment, detail):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.canonical_lunch_inputs import requirements, reviewed_salt
+    from app.services.recipe_fic_inputs import PreparedRecipeReader
+
+    c = next(
+        c for c in assessment.candidates if c.recipe_version_id == detail.version.id
+    )
+    assert not c.excluded_members and not c.unresolved_members
+    assert len(c.canonical_inputs) == 5
+    assert all(not x.membership_complete for x in c.ingredient_facts)
+    assert not c.open_membership_rows
+    with service._read() as scope:
+        foods = scope.food_ingredients
+        plain = foods.get_by_code("SALT")
+        active = foods.list_active(limit=228)
+        assert reviewed_salt(foods) == plain.id
+        for items, lookup in (
+            (active, None),
+            (active, replace(plain, is_active=False)),
+            (
+                active
+                + [replace(plain, id=uuid4(), canonical_code="POTASSIUM_IODIDE")],
+                plain,
+            ),
+            ([item for item in active if item != plain], plain),
+        ):
+            altered = SimpleNamespace(
+                list_active=lambda *, limit, items=items: items,
+                get_by_code=lambda code, lookup=lookup: lookup,
+            )
+            assert reviewed_salt(altered) is None
+        portion = c.declared_portion
+        facts = c.ingredient_facts
+
+        def check(proof=portion, rows=facts, salt=plain.id, source=scope):
+            return requirements(source, detail, proof, rows, lambda: salt)
+
+        assert check() == c.canonical_inputs
+        assert {x.canonical_code for x in check(salt=None)} == {
+            "CHICKEN_BREAST",
+            "ONION_BULB_FRESH",
+            "PARSLEY",
+            "WATER",
+        }
+        for pin in (
+            None,
+            replace(portion, package_sha="changed"),
+            replace(portion, edition="changed"),
+            replace(portion, version_number=1),
+            replace(portion, recipe_version_id=uuid4()),
+        ):
+            assert not check(pin)
+        first, *rest = facts
+        for bad in (
+            replace(first, recipe_ingredient_id=uuid4()),
+            replace(first, food_ingredient_id=uuid4()),
+            replace(first, optional=True),
+            replace(first, quantity=Decimal("115.3")),
+            replace(first, unit="ml"),
+            replace(first, is_active=False),
+        ):
+            assert not check(rows=(bad, *rest))
+        assert not check(rows=facts[::-1])
+        assert (
+            len(
+                check(
+                    rows=(
+                        replace(
+                            first, nested_food_ingredient_ids=frozenset({plain.id})
+                        ),
+                        *rest,
+                    )
+                )
+            )
+            == 4
+        )
+        bound = SimpleNamespace(
+            food_ingredients=foods, bindings=SimpleNamespace(get=lambda key: object())
+        )
+        assert not check(source=bound)
+        reader = PreparedRecipeReader(service._nutrition)
+        assert reader.in_scope(scope, detail).declared == portion
+        for changed in (
+            replace(detail, steps=detail.steps[:-1]),
+            replace(
+                detail,
+                ingredients=(
+                    replace(detail.ingredients[0], quantity=Decimal("115.3")),
+                    *detail.ingredients[1:],
+                ),
+            ),
+        ):
+            assert reader.in_scope(scope, changed).declared is None

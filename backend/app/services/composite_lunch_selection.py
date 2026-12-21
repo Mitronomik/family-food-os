@@ -2,8 +2,9 @@
 
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, localcontext
+from functools import cache
 from uuid import UUID
 
 from app.domain.composite_lunch_selection import (
@@ -21,6 +22,11 @@ from app.domain.recipe_nutrition_v2 import (
     NUTRIENT_CODES,
     CanonicalNutrientAmount,
     CanonicalRecipeVersionNutrition,
+)
+from app.services.canonical_lunch_inputs import (
+    CanonicalInput,
+    requirements,
+    reviewed_salt,
 )
 from app.services.declared_macros import DeclaredPortion
 from app.services.meal_plan_contracts import (
@@ -80,6 +86,17 @@ class LunchCandidate:
     # From the same snapshot as the decision, including optional and nested facts.
     # An empty tuple cannot establish disjointness.
     ingredient_facts: tuple[DiagnosticIngredientFacts, ...] = ()
+    # Separate from observed binding/allergen facts and historical SKU reviews.
+    canonical_inputs: tuple[CanonicalInput, ...] = ()
+
+    @property
+    def open_membership_rows(self) -> tuple[DiagnosticIngredientFacts, ...]:
+        covered = {item.recipe_ingredient_id for item in self.canonical_inputs}
+        return tuple(
+            row
+            for row in self.ingredient_facts
+            if not row.membership_complete and row.recipe_ingredient_id not in covered
+        )
 
 
 @dataclass(frozen=True)
@@ -104,6 +121,16 @@ class CompositeLunchAssessment:
     candidates: tuple[LunchCandidate, ...]
     selection: LunchSelection
 
+    def catalogue_baseline(self) -> "CompositeLunchAssessment":
+        """Reproduce the original SKU review queue without planning requirements."""
+        return replace(
+            self,
+            candidates=tuple(
+                _membership(c, self.attendees, ()) if c.canonical_inputs else c
+                for c in self.candidates
+            ),
+        )
+
     def shared_membership_review(self) -> tuple[MembershipReviewGroup, ...]:
         """Prioritize source checks for a common dish, never select a serving.
 
@@ -117,11 +144,10 @@ class CompositeLunchAssessment:
                 continue
             if any(row.optional for row in candidate.ingredient_facts):
                 continue
-            for row in candidate.ingredient_facts:
-                if not row.membership_complete:
-                    groups[row.food_ingredient_id, row.canonical_code].append(
-                        (candidate.recipe_version_id, row.recipe_ingredient_id)
-                    )
+            for row in candidate.open_membership_rows:
+                groups[row.food_ingredient_id, row.canonical_code].append(
+                    (candidate.recipe_version_id, row.recipe_ingredient_id)
+                )
         result = (
             MembershipReviewGroup(food_id, code, tuple(pins))
             for (food_id, code), pins in groups.items()
@@ -261,7 +287,32 @@ def _nutrient_units(registry, version):
     return tuple(units)
 
 
-def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
+def _membership(candidate, attendees, inputs):
+    candidate = replace(candidate, canonical_inputs=inputs)
+    required = tuple(row for row in candidate.ingredient_facts if not row.optional)
+    present = frozenset(
+        food_id
+        for row in required
+        for food_id in (row.food_ingredient_id, *row.nested_food_ingredient_ids)
+    )
+    present = present.union(
+        food_id for item in inputs for food_id in item.nested_food_ingredient_ids
+    )
+    complete = (
+        bool(required)
+        and len(required) == len(candidate.ingredient_facts)
+        and not candidate.open_membership_rows
+    )
+    excluded = tuple(a.member_id for a in attendees if present & a.excluded_food_ids)
+    unresolved = tuple(
+        a.member_id
+        for a in attendees
+        if a.excluded_food_ids and not complete and a.member_id not in excluded
+    )
+    return replace(candidate, excluded_members=excluded, unresolved_members=unresolved)
+
+
+def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader, salt_id):
     version = detail.version
     limits = list(_APPLICABILITY_GAPS)
     if version.rights_review_status is not RightsReviewStatus.REVIEWED:
@@ -305,38 +356,20 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
         facts = scope.plans.get_diagnostic_recipe_facts({version.id})[version.id]
         ingredient_facts = facts.ingredients
         required = tuple(i for i in ingredient_facts if not i.optional)
-        has_optional = len(required) < len(facts.ingredients)
-        if has_optional:
+        if len(required) < len(facts.ingredients):
             limits.append("OPTIONAL_SELECTION_UNRESOLVED")
         if not required:
             limits.append("NO_REQUIRED_INGREDIENT_ROWS")
     except MealPlanIngredientResolutionError:
         ingredient_facts = ()
         required = ()
-        has_optional = False
         limits.append("INGREDIENT_IDENTITY_UNRESOLVED")
-    present = frozenset(
-        food_id
-        for row in required
-        for food_id in (row.food_ingredient_id, *row.nested_food_ingredient_ids)
-    )
-    complete = (
-        bool(required)
-        and not has_optional
-        and all(row.membership_complete for row in required)
-    )
-    excluded = tuple(a.member_id for a in attendees if present & a.excluded_food_ids)
-    unresolved = tuple(
-        a.member_id
-        for a in attendees
-        if a.excluded_food_ids and not complete and a.member_id not in excluded
-    )
     if any(
         not row.is_active or row.quantity <= 0 or row.unit != row.default_unit
         for row in required
     ):
         limits.append("INGREDIENT_FORM_OR_QUANTITY_UNSUPPORTED")
-    return LunchCandidate(
+    candidate = LunchCandidate(
         detail.recipe.canonical_code,
         version.id,
         version.source_document_sha256,
@@ -350,8 +383,8 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
         unknown_codes,
         kcal_per_serving,
         None if profile is None else profile.recipe_calculation_version,
-        excluded,
-        unresolved,
+        (),
+        (),
         tuple(limits),
         nutrition_registry_version=profile.registry_version if profile else None,
         nutrient_set_version=profile.nutrient_set_version if profile else None,
@@ -366,6 +399,10 @@ def _candidate(scope, nutrition, detail, attendees, units_by_registry, reader):
         ingredient_inputs=breakdown.ingredient_inputs if breakdown else (),
         ingredient_facts=ingredient_facts,
     )
+    inputs = requirements(
+        scope, detail, candidate.declared_portion, ingredient_facts, salt_id
+    )
+    return _membership(candidate, attendees, inputs)
 
 
 class CompositeLunchSelectionService:
@@ -441,6 +478,11 @@ class CompositeLunchSelectionService:
             candidates = []
             # Registry definitions are shared inside this single read snapshot.
             units_by_registry = {}
+
+            @cache
+            def salt_id():
+                return reviewed_salt(scope.food_ingredients)
+
             for recipe in sorted(
                 scope.recipes.list_all(), key=lambda r: r.canonical_code
             ):
@@ -458,6 +500,7 @@ class CompositeLunchSelectionService:
                         attendees,
                         units_by_registry,
                         reader,
+                        salt_id,
                     )
                 )
             if event.recipe_version_id not in {c.recipe_version_id for c in candidates}:
