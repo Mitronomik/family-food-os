@@ -1,5 +1,7 @@
 # FamilyFoodOS — DATA-CORPUS-V1 Contract
 
+> [Решение владельца от 21 декабря по базовым продуктам](m1-canonical-food.md) заменяет требование пяти спецификаций #415 для планирования. Товар, порции и партия проверяются отдельно.
+
 **Status:** canonical data-corpus contract
 **Decision date:** 2026-09-19
 **Authority:** later explicit user-approved product/data decision
