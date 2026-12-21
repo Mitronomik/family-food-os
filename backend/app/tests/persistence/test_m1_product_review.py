@@ -1,5 +1,6 @@
 """Private source comparisons use synthetic documents and a disposable DC4 week."""
 
+import json
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
@@ -10,6 +11,7 @@ from app.persistence.sqlalchemy_core.food_ingredient_composition import (
 )
 from app.tests.persistence import test_retained_lunch_readiness as lunch
 
+from scripts import m1_batch_review as batch
 from scripts import m1_product_review as review
 from scripts import m1_supplier_fragments as fragments
 from scripts.foodos_batch_declared_macros import audit
@@ -224,6 +226,10 @@ def test_private_product_review_on_published_versions(seed, tmp_path, monkeypatc
         detail = recipes.get_latest_verified(
             recipes.get_by_code(review.reference.CHICKEN).id
         )
+        raw = json.dumps(_batch_sample()).encode()
+        assert batch.on_snapshot(a, detail, raw) == _inspect(_batch_sample())
+        with pytest.raises(ValueError, match="PROCESS"):
+            batch.on_snapshot(a, replace(detail, steps=detail.steps[:-1]), raw)
         _check_sources(a, detail, path, monkeypatch)
         packet = review.report(a, detail)
         assert not packet["may_assign"] and not packet["may_publish"]
@@ -338,3 +344,131 @@ def test_reused_broth_not_added_twice_and_split_independent_of_meat():
             review.balance_g({"meat_left": bad})
     with pytest.raises(ValueError, match="UNKNOWN_MEASUREMENT"):
         review.balance_g({"meat_left_kg": Decimal(0)})
+
+
+def _batch_sample():
+    # Synthetic arithmetic only. No human data or reference portion assumptions.
+    return {
+        "schema": "M1_BATCH_1",
+        "source": "ru-school2022:recipe:54-21м",
+        "version": 2,
+        "edition": batch.EDITION,
+        "process": batch.PROCESS,
+        "unit": "g",
+        "inputs": {
+            code: {"gross": "9", "net": "8", "removed": "1"} for code in review.LEADS
+        },
+        "stages": {
+            "net_inputs": "40",
+            "portioned_meat": "15",
+            "broth": "24",
+            "first_removed": "1",
+            "broth_reused": "12",
+            "broth_set_aside": "12",
+            "cooked_meat": "14",
+            "final_broth": "13",
+            "second_removed": "0",
+            "meat_1": "5",
+            "meat_2": "7",
+            "meat_left": "1",
+            "meat_removed": "1",
+            "broth_1": "2",
+            "broth_2": "3",
+            "broth_left": "8",
+            "broth_removed": "0",
+        },
+        "targets": {"meat_1": "5", "meat_2": "7"},
+        "extra_inputs": "NO",
+        "may_assign": False,
+    }
+
+
+def _inspect(data):
+    return batch.inspect_batch(json.dumps(data).encode())
+
+
+def test_independent_portions_and_batch_deltas():
+    data = _batch_sample()
+    report = _inspect(data)
+    assert report["preparation_delta"] == dict.fromkeys(review.LEADS, "0")
+    assert report["total_net"] == "40" and report["charge_delta"] == "0"
+    assert report["stage_delta"] == dict.fromkeys(review.STAGES, "0")
+    assert report["meat_given_minus_target"] == {"meat_1": "0", "meat_2": "0"}
+    assert report["meat_after_removals_minus_targets"] == "1"
+    assert report["zero_required"] == []
+    assert not report["may_assign"] and not report["may_publish"]
+    data["targets"].update(meat_1="7", meat_2="5")
+    swapped = _inspect(data)
+    assert swapped["meat_given_minus_target"] == {"meat_1": "-2", "meat_2": "2"}
+    assert swapped["meat_after_removals_minus_targets"] == "1"
+    data["extra_inputs"] = "YES"
+    data["inputs"]["PARSLEY"]["net"] = "8.000001"
+    data["stages"].update(broth_reused=None, meat_removed="3")
+    result = _inspect(data)
+    assert result["preparation_delta"]["PARSLEY"] == "-0.000001"
+    assert result["charge_delta"] == "0.000001"
+    assert result["meat_after_removals_minus_targets"] == "-1"
+    assert result["stage_delta"] == {
+        "first_cook": "0",
+        "broth_transfer": None,
+        "second_cook": None,
+        "meat_split": "-2",
+        "broth_split": "0",
+    }
+    assert result["extra_inputs"] == "YES" and result["composition_review_required"]
+    assert not result["may_assign"] and not result["may_publish"]
+    data["targets"].update(meat_1=None, meat_2="0")
+    data["inputs"]["WATER"]["net"] = None
+    result = _inspect(data)
+    assert result["zero_required"] == ["target_meat_2"]
+    assert result["meat_given_minus_target"] == {"meat_1": None, "meat_2": "7"}
+    assert (
+        result["total_net"]
+        is result["charge_delta"]
+        is result["meat_after_removals_minus_targets"]
+        is None
+    )
+    assert result["stage_delta"]["first_cook"] == "0"
+
+
+def test_reject_foreign_scope_invalid_mass_and_duplicate_keys():
+    data = _batch_sample()
+    for change in (
+        {"source": "other"},
+        {"version": 1},
+        {"version": 2.0},
+        {"unit": "kg"},
+        {"edition": "other"},
+        {"process": "other"},
+        {"extra_inputs": "maybe"},
+        {"may_assign": True},
+        {"may_assign": 0},
+        {"notes": "private"},
+        {"stages": {}},
+        {"targets": {"meat_1": "5"}},
+    ):
+        with pytest.raises(ValueError):
+            _inspect({**data, **change})
+    for value in (
+        True,
+        1,
+        1.5,
+        "-1",
+        "1.0000001",
+        "NaN",
+        "1e10",
+        "1,0",
+        " 1",
+        "1000000000",
+        "",
+    ):
+        with pytest.raises(ValueError, match="GRAMS"):
+            _inspect({**data, "targets": {"meat_1": value, "meat_2": None}})
+    data["inputs"]["SALT"] = data["inputs"].pop("SALT_IODIZED")
+    with pytest.raises(ValueError, match="BATCH_FIELDS"):
+        _inspect(data)
+    with pytest.raises(ValueError, match="DUPLICATE_FIELD"):
+        batch.inspect_batch(b'{"inputs":{"net":"1","net":"2"}}')
+    for raw in (b"{}", b"[" * 2000, b"0" * (batch.MAX_BYTES + 1), b"\xff"):
+        with pytest.raises(ValueError):
+            batch.inspect_batch(raw)
