@@ -1,3 +1,7 @@
+## 21 декабря 2026 · [#320](https://github.com/Mitronomik/family-food-os/issues/320) · M1, исходные обеды
+
+На этапе C после [сверки 48 обедов и 38 карт](../docs/family-food/m1-school-lunch-source-audit.md) собрать решения о полноте состава 54-21м v2, границах источника, порциях и общей партии. В отсутствие независимого заключения и принятого основания сохранять ограничения [подбора](../docs/family-food/menu-first-qualification-contract-2026-12-02.md).
+
 ## 21 декабря 2026 · [#320](https://github.com/Mitronomik/family-food-os/issues/320) · Общий обед M1
 
 На [этапе C](../docs/family-food/master-roadmap-addendum-2026-12-15-daily-balance.md) сопоставить [строки состава #413](../docs/family-food/m1-shared-lunch-membership.md) с [версиями и справочными данными #412](../docs/family-food/dc4-version-reference.md). Начать с пяти строк 54-21м v2 и отдельной проверки банана. Для этапа D сохранить требования к независимому выпуску, порциям и партии.
