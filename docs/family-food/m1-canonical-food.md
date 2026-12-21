@@ -1,5 +1,7 @@
 # Базовые продукты в семейном меню
 
+> [Пакетная проверка после #419](m1-canonical-results.md) показывает отдельно состояние исходного каталога и результат планирования с обязательными формами.
+
 Решение владельца от 21 декабря 2026 года по [#320](https://github.com/Mitronomik/family-food-os/issues/320). База [#418](https://github.com/Mitronomik/family-food-os/commit/a691864a095004a131b678cea1a5ccb0684a6e02). Ограниченная поправка к [этапу C](master-roadmap-addendum-2026-12-15-daily-balance.md) и [квалификации обеда](menu-first-qualification-contract-2026-12-02.md). Реализация после слияния контракта.
 
 ## Предмет решения

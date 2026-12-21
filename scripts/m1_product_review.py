@@ -84,6 +84,7 @@ def _check_version(detail, candidate, card):
 
 def report(assessment, detail):
     """Join the shared queue to the exact card. UUIDs stay on the private copy."""
+    assessment = assessment.catalogue_baseline()
     card = _card()
     (c,) = (x for x in assessment.candidates if x.canonical_code == reference.CHICKEN)
     _check_version(detail, c, card)

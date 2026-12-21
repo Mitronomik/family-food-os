@@ -108,10 +108,16 @@ def test_current_catalogue_and_actual_lunch(technical_week, monkeypatch, tmp_pat
     assert lunch.assess(*ids) == assessment
     monkeypatch.setattr(dm, "PACKAGE", tmp_path)
     assert reader.declared_portion(g.recipe_version_id) is None
-    assert lunch.assess(*ids) == replace(
-        assessment,
+    # Missing card pins invalidate only the dependent planning requirements.
+    baseline = assessment.catalogue_baseline()
+    missing = lunch.assess(*ids)
+    assert any(c.canonical_inputs for c in candidates)
+    assert not any(c.canonical_inputs for c in missing.candidates)
+    assert missing == replace(
+        baseline,
         candidates=tuple(
-            replace(c, declared_portion=None, ingredient_inputs=()) for c in candidates
+            replace(c, declared_portion=None, ingredient_inputs=())
+            for c in baseline.candidates
         ),
     )
     assert database_snapshot(cfg.path) == before

@@ -197,7 +197,13 @@ def _observe_week(config, engine):
                 and attendee.target_kcal > 0
                 and not attendee.limitations
             )
-            candidates = assessment.candidates
+            # Preserve the frozen pre-rule report and check the new planning delta.
+            assert {
+                c.source_recipe_id
+                for c in assessment.candidates
+                if not c.excluded_members and not c.unresolved_members
+            } == {"303_VARIANT_III", "APPENDIX_5_CARD_1.16"}
+            candidates = assessment.catalogue_baseline().candidates
             assert len({c.recipe_version_id for c in candidates}) == len(candidates)
             anchor = next(
                 c for c in candidates if c.recipe_version_id == event.recipe_version_id
