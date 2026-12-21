@@ -1,3 +1,7 @@
+## 21 декабря 2026 · [#320](https://github.com/Mitronomik/family-food-os/issues/320) · Общий обед M1
+
+На [этапе C](../docs/family-food/master-roadmap-addendum-2026-12-15-daily-balance.md) сопоставить [строки состава #413](../docs/family-food/m1-shared-lunch-membership.md) с [версиями и справочными данными #412](../docs/family-food/dc4-version-reference.md). Начать с пяти строк 54-21м v2 и отдельной проверки банана. Для этапа D сохранить требования к независимому выпуску, порциям и партии.
+
 ## 20 декабря 2026 · [#320](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-7894038427) · Версии DC4
 
 Проверить остающиеся условия на [конкретных версиях DC4](../docs/family-food/dc4-version-reference.md). Для M1 в приоритете применимость 54-21м v2 к порциям и партии. Сохранить полномочия на назначение и отдельные условия D3.
