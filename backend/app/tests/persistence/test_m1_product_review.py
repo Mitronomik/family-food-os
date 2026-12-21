@@ -5,6 +5,9 @@ from decimal import Decimal
 from hashlib import sha256
 
 import pytest
+from app.persistence.sqlalchemy_core.food_ingredient_composition import (
+    create_food_catalogue_service,
+)
 from app.tests.persistence import test_retained_lunch_readiness as lunch
 
 from scripts import m1_product_review as review
@@ -107,6 +110,82 @@ def _check_sources(assessment, detail, path, monkeypatch):
                 fragments.diagnose(assessment, detail, live, samples, samples)
 
 
+def _check_exclusions(engine, service, ids, seed, a, detail, packet):
+    first, second = seed.members
+    # Exercise every unresolved use of each of the five direct identities.
+    groups = {g.canonical_code: g for g in a.shared_membership_review()}
+    versions = set()
+    direct_counts = {
+        "CHICKEN_BREAST": 1,
+        "ONION_BULB_FRESH": 18,
+        "PARSLEY": 1,
+        "SALT_IODIZED": 47,
+        "WATER": 33,
+    }
+    for row, product in zip(detail.ingredients, packet["products"], strict=True):
+        group = groups[product["code"]]
+        affected = {version for version, _ in group.rows}
+        assert len(affected) == product["queue_rows"]
+        versions.update(affected)
+        extra = service.assess(
+            *ids,
+            additional_exclusions_by_member={
+                second: frozenset({row.food_ingredient_id})
+            },
+        )
+        assert next(
+            m for m in extra.attendees if m.member_id == first
+        ).excluded_food_ids == {seed.beef}
+        assert extra.selection.proposal is None
+        direct = {
+            c.recipe_version_id
+            for c in a.candidates
+            if any(
+                i.food_ingredient_id == row.food_ingredient_id and not i.optional
+                for i in c.ingredient_facts
+            )
+        }
+        assert len(direct) == direct_counts[product["code"]]
+        assert affected <= direct
+        # The fixture has no additional nested matches for these identities.
+        assert direct == {
+            c.recipe_version_id
+            for c in extra.candidates
+            if second in c.excluded_members
+        }
+        assert direct.isdisjoint(
+            c.recipe_version_id
+            for c in extra.candidates
+            if second in c.unresolved_members
+        )
+        assert affected.isdisjoint(
+            v for g in extra.shared_membership_review() for v, _ in g.rows
+        )
+        with pytest.raises(ValueError, match="OUTSIDE_REVIEW_QUEUE"):
+            review.report(extra, detail)
+
+    assert len(versions) == 34
+    # A plain-salt exclusion cannot resolve an unverified iodized mixture.
+    plain = create_food_catalogue_service(engine).get_by_code("SALT").id
+    iodized = groups["SALT_IODIZED"]
+    assert plain != iodized.food_ingredient_id
+    other = service.assess(
+        *ids, additional_exclusions_by_member={second: frozenset({plain})}
+    )
+    assert other.selection.proposal is None
+    assert next(
+        m for m in other.attendees if m.member_id == second
+    ).excluded_food_ids == {plain}
+    assert iodized in other.shared_membership_review()
+    held = {version for version, _ in iodized.rows}
+    assert len(held) == 33 and detail.version.id in held
+    assert held <= {
+        c.recipe_version_id
+        for c in other.candidates
+        if not c.excluded_members and set(c.unresolved_members) == {first, second}
+    }
+
+
 def test_fragment_folder_is_bounded(tmp_path):
     k = "ROSHAL_ONION"
     n = fragments.PINS[k][0]
@@ -163,19 +242,7 @@ def test_private_product_review_on_published_versions(seed, tmp_path, monkeypatc
             review.report(replace(a, candidates=a.candidates[::-1]), detail) == packet
         )
         assert a.selection.proposal is None
-        first, second = seed.members
-        for row in detail.ingredients:
-            extra = service.assess(
-                *ids,
-                additional_exclusions_by_member={
-                    second: frozenset({row.food_ingredient_id})
-                },
-            )
-            assert next(
-                m for m in extra.attendees if m.member_id == first
-            ).excluded_food_ids == {seed.beef}
-            with pytest.raises(ValueError, match="OUTSIDE_REVIEW_QUEUE"):
-                review.report(extra, detail)
+        _check_exclusions(engine, service, ids, seed, a, detail, packet)
 
         copies = _examples(packet)
 
