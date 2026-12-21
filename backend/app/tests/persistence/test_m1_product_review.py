@@ -8,6 +8,8 @@ import pytest
 from app.tests.persistence import test_retained_lunch_readiness as lunch
 
 from scripts import m1_product_review as review
+from scripts import m1_supplier_fragments as fragments
+from scripts.foodos_batch_declared_macros import audit
 
 seed = lunch.seed
 
@@ -29,7 +31,98 @@ def _examples(packet):
     }
 
 
-def test_private_product_review_on_published_versions(seed, tmp_path):
+def _check_sources(assessment, detail, path, monkeypatch):
+    # Only for the diagnostic join. Real supplier fragments stay outside Git.
+    live = audit(path)
+    samples = {key: key.encode() for key in fragments.PINS}
+    before = fragments.diagnose(assessment, detail, live, samples, samples)
+    assert set(before["fragment_status"].values()) == {"MISMATCH"}
+    assert before["meira_raw_iodine_ug"] is None
+    assert all(r["observation"] is None for r in before["rows"])
+    with monkeypatch.context() as context:
+        context.setattr(
+            fragments,
+            "PINS",
+            {k: (len(b), sha256(b).hexdigest()) for k, b in samples.items()},
+        )
+        joined = fragments.diagnose(assessment, detail, live, samples, dict(samples))
+        assert not joined["may_assign"] and not joined["may_publish"]
+        assert joined["review_status"] == "MANUFACTURER_SPECIFICATIONS_NOT_BOUND"
+        assert joined["meira_raw_iodine_ug"] == "10"
+        assert [x["fdc"] for x in joined["rows"]] == [
+            "2646170",
+            None,
+            "170416",
+            None,
+            "173647",
+        ]
+        assert [x["fic_input_only"] for x in joined["rows"]] == [
+            None,
+            "1186",
+            None,
+            None,
+            None,
+        ]
+        assert [x["observation"] for x in joined["rows"]] == [
+            "FROZEN_SKINLESS_BREAST_DECLARED",
+            "NAME_AND_NUTRIENTS_ONLY",
+            "PARSLEY_GREENS_DECLARED",
+            "SALT_POTASSIUM_IODIDE_E535",
+            "CONDITIONED_ARTESIAN_NOT_TAP",
+        ]
+        for key in ("MEIRA_FAQ", "MEIRA_6414201631033"):
+            partial = fragments.diagnose(
+                assessment,
+                detail,
+                live,
+                samples,
+                {k: v for k, v in samples.items() if k != key},
+            )
+            assert partial["fragment_status"][key] == "MISSING"
+            assert partial["meira_raw_iodine_ug"] is None
+            assert partial["rows"][3]["observation"] == (
+                "SALT_POTASSIUM_IODIDE_E535" if key == "MEIRA_FAQ" else None
+            )
+        wrong = dict(samples, ROSHAL_ONION=samples["ROSHAL_GREENS"])
+        assert fragments.compare(wrong, wrong)["ROSHAL_ONION"] == "MISMATCH"
+        assert fragments.compare(wrong, {})["ROSHAL_ONION"] == "MISMATCH"
+        with pytest.raises(ValueError, match="UNEXPECTED_FRAGMENT"):
+            fragments.compare(samples, {**samples, "unrelated": b"x"})
+        recipe = live["recipes"][review.reference.CHICKEN]
+        with context.context() as sub:
+            sub.setitem(recipe, "version", 1)
+            with pytest.raises(ValueError, match="CATALOGUE_MISMATCH"):
+                fragments.diagnose(assessment, detail, live, samples, samples)
+        with context.context() as sub:
+            sub.setitem(recipe["inputs"][-1]["current"], "source_id", "unverified")
+            with pytest.raises(ValueError, match="PROFILE_MISMATCH"):
+                fragments.diagnose(assessment, detail, live, samples, samples)
+        with context.context() as sub:
+            sub.setitem(recipe["ingredient_inputs"][0], "food", "ONION_YELLOW")
+            with pytest.raises(ValueError, match="CATALOGUE_MISMATCH"):
+                fragments.diagnose(assessment, detail, live, samples, samples)
+        with context.context() as sub:
+            sub.setitem(recipe["inputs"][2], "food", "PARSLEY_ROOT_RAW")
+            with pytest.raises(ValueError, match="INPUT_MISMATCH"):
+                fragments.diagnose(assessment, detail, live, samples, samples)
+
+
+def test_fragment_folder_is_bounded(tmp_path):
+    k = "ROSHAL_ONION"
+    n = fragments.PINS[k][0]
+    f = tmp_path / (k + ".txt")
+    f.write_bytes(b"x" * (n + 4))
+    data = fragments.read_folder(tmp_path)
+    assert len(data[k]) == n + 1
+    assert fragments.compare(data, data)[k] == "MISMATCH"
+    f.unlink()
+    assert fragments.compare(fragments.read_folder(tmp_path), {})[k] == "MISSING"
+    (tmp_path / "unexpected.txt").write_bytes(b"other")
+    with pytest.raises(ValueError, match="UNEXPECTED_FRAGMENT"):
+        fragments.read_folder(tmp_path)
+
+
+def test_private_product_review_on_published_versions(seed, tmp_path, monkeypatch):
     path = tmp_path / "products.sqlite"
     with lunch.initial._fresh_db(path, seed) as engine:
         for publish in (
@@ -52,6 +145,7 @@ def test_private_product_review_on_published_versions(seed, tmp_path):
         detail = recipes.get_latest_verified(
             recipes.get_by_code(review.reference.CHICKEN).id
         )
+        _check_sources(a, detail, path, monkeypatch)
         packet = review.report(a, detail)
         assert not packet["may_assign"] and not packet["may_publish"]
         assert packet["related_versions_including_target"] == 34
