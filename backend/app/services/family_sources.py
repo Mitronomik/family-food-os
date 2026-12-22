@@ -1,5 +1,16 @@
 """Private companion datasets are read locally and never copied into the distribution."""
-from app.services.family_catalogue import read, number, table
+from collections import defaultdict
+from decimal import Decimal as D
+from fractions import Fraction
+from hashlib import sha256
+from io import BytesIO
+from itertools import product
+import json
+import re
+from zipfile import ZipFile, BadZipFile
+from tempfile import TemporaryFile
+
+from app.services.family_catalogue import read, number, table, key
 
 
 def load_local(c, sources):
@@ -29,4 +40,226 @@ def load_local(c, sources):
     info = c.stats["СССР-1982"]
     info["cards"] = len(names)
     info["skipped"] = dict.fromkeys(names, "Только индекс, нужны строки исходного комплекта")
+    historical(c)
     c.stats["School2022"]["expected"] = 265
+    records = (c.cur / "retained-source-catalogue-v1/records.jsonl").read_text().splitlines()
+    for r in map(json.loads, records):
+        ref = r["source_id"]
+        if r["cohort"] == "v03_ru-school2022" and ref not in c.seed_ids:
+            c.stats["School2022"]["skipped"][ref] = "Нужна локальная карта или исходный PDF"
+    for label, fn in (("СССР-1982", ussr), ("School2022", school)):
+        if sources:
+            try:
+                fn(c, sources)
+            except (BadZipFile, KeyError, ValueError, OSError, ImportError) as exc:
+                c.stats[label]["skipped"]["архив"] = "Ошибка чтения комплекта · " + type(exc).__name__
+
+HISTORY = {
+    "Southwest Tofu Scramble": "Тофу с киноа и пряностями",
+    "Spiced Oatmeal": "Пряная овсяная каша",
+    "Strawberry Smoothie Bowl": "Клубничный смузи в тарелке",
+    "Baked Sweet Potatoes and Apples": "Запечённый батат с яблоками",
+    "Corn and Edamame Blend": "Кукуруза с эдамаме",
+    "Local Harvest Bake": "Овощная запеканка",
+    "Orange Glazed Carrots": "Морковь в апельсиновой глазури",
+    "Pizza Green Beans": "Стручковая фасоль в стиле пиццы",
+    "Sautéed Spinach and Tomatoes": "Шпинат с помидорами",
+    "Spanish Rice": "Рис по-испански",
+    "Tabbouleh": "Табуле",
+    "Chicken Fajita": "Фахита с курицей",
+    "Honey Lime Chicken": "Курица с мёдом и лаймом",
+    "Rice Vegetable Casserole": "Рисовая запеканка с овощами",
+    "Vegetable Chili": "Овощной чили",
+    "Vegetable Frittata": "Фриттата с овощами",
+    "Carrot Raisin Salad": "Салат из моркови и изюма",
+    "Macaroni Salad": "Салат из макарон",
+    "Marinated Black Bean Salad": "Салат с маринованной чёрной фасолью",
+    "Quiche with Self-Forming Crust": "Киш",
+    "Ropa Vieja": "Ропа вьеха",
+    "Corn Pudding": "Кукурузный пудинг",
+    "Creamy Coleslaw": "Капустный салат со сливочной заправкой",
+    "Green Beans with Potatoes and Smoked Turkey": "Стручковая фасоль с картофелем и копчёной индейкой",
+    "Tuna Salad Sandwich": "Сэндвич с тунцом",
+    "Tuscan Grill Cheese Sandwich": "Тосканский сэндвич с сыром",
+    "Asian Tuna Burger": "Бургер с тунцом",
+    "Bean Burrito Bowl": "Боул с фасолью",
+    "Vegetable Frittata Bites": "Мини-фриттаты с овощами",
+    "Cauliflower Rice": "Рис из цветной капусты"
+}
+
+
+def historical(c):
+    root = c.cur / "pr4"
+    items = defaultdict(list)
+    measure = {"cup": ("ml", "240"), "tbsp": ("ml", "15"), "tsp": ("ml", "5"),
+               "lb": ("g", "453.59237"), "oz": ("g", "28.349523125")}
+    for row in table(root / "ingredient-coverage.csv"):
+        original = row["source_ingredient_text"]
+        token = original.lower().strip()
+        for frac, plain in zip("¼½¾⅓⅔⅛", ("1/4", "1/2", "3/4", "1/3", "2/3", "1/8")):
+            token = token.replace(frac, " " + plain)
+        match = re.match(r"\s*((?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?)\s+(cups?|tbsps?|tsps?|lbs?|oz)\b", token)
+        qty, unit = None, "pcs"
+        if match:
+            a = sum(Fraction(x) for x in match[1].split())
+            unit, conversion = measure[match[2].rstrip("s")]
+            qty = D(a.numerator)*D(conversion)/D(a.denominator)
+        code = row["existing_food_ingredient_code"] or None
+        name = row["normalized_concept"].replace("_", " ") or original
+        line = c.line(name, qty, unit, code=code, note=original)
+        line["opaque"] = not code
+        items[row["source_recipe_id"]].append(line)
+    for recipe in read(root / "recipe-corpus.json")["recipes"]:
+        ref = recipe["recipe_source_id"]
+        if ref in c.seed_ids:
+            c.stats["PR4"]["found"] += 1
+            c.stats["PR4"]["duplicates"] += 1
+            c.cards[c.seed_ids[ref]]["aliases"].append(["PR4", ref, ""])
+            continue
+        category = recipe["source_collection"].split(" — ")[-1]
+        role = {"Breakfasts": "breakfast", "Side Dishes": "side", "Salads": "salad"}.get(category,"main")
+        title = recipe["recipe_name"]
+        c.add("PR4", ref, HISTORY.get(title,title), role, items[ref], base=recipe["source_servings"],
+              url=recipe["source_url"], original=title)
+
+
+def workbook_rows(archive, suffix, sheet):
+    from openpyxl import load_workbook
+    name = next((p for p in archive.namelist() if p.endswith(suffix) and "/._" not in p), None)
+    if not name:
+        return
+    book = load_workbook(BytesIO(archive.read(name)), read_only=True, data_only=True)
+    try:
+        rows = book[sheet].values
+        headers = next(rows)
+        for row in rows:
+            yield dict(zip(headers, row))
+    finally:
+        book.close()
+
+
+def ussr(c, sources):
+    path = sources / "russian_normative_recipes_v22_13_checkpoint.zip"
+    if not path.exists():
+        return
+    stats = c.stats["СССР-1982"]
+    stats["sha256"] = sha256(path.read_bytes()).hexdigest()
+    mapped = {r["external_ingredient_id"]: r["familyfoodos_food_code"]
+              for p in (c.cur / "v22-13-map-a").glob("ingredient-mapping-part*.csv")
+              for r in table(p) if r["map_state"] == "EXACT_EXISTING"}
+    variants = defaultdict(list)
+    outputs = {}
+    with ZipFile(path) as archive:
+        for i in range(1,5):
+            for r in workbook_rows(archive, f"_row_nutrients_part{i}.xlsx", "v22_RowNutrients"):
+                if r.get("SourceRecipeID"):
+                    variants[r["SourceRecipeID"], r["Variant"]].append(r)
+        for r in workbook_rows(archive, "_mass_nutrients.xlsx", "v22_ScenarioNutrients"):
+            outputs[r["SourceRecipeID"], r["Assembly"]] = r["Output_g"]
+    stats["with_rows"] = len({ref for ref, variant in variants})
+    for (ref, variant), rows in variants.items():
+        fixed, choices = [], defaultdict(list)
+        for r in rows:
+            if r["ChoiceGroup"] and str(r["ChoiceGroup"]).upper() not in ("NO", "NONE", "-"):
+                choices[r["ChoiceGroup"]].append(r)
+            else:
+                fixed.append(r)
+        for selected in product(*choices.values()):
+            branch = fixed + list(selected)
+            lines = []
+            for r in branch:
+                name = r["CanonicalIngredient"] or r["OriginalIngredient"]
+                if not name:
+                    break
+                net = "net" in str(r["AmountStatus"]).lower()
+                note = r["OriginalIngredient"] or ""
+                if str(r["Optional"]).upper() == "YES":
+                    note += " (по желанию)"
+                code = mapped.get(r["ResolvedIngredientID"])
+                x = c.line(name, number(r["Amount_g"]), net=net, code=code, note=note)
+                x["opaque"] = not code
+                lines.append(x)
+            if len(lines) != len(branch):
+                stats["skipped"][ref] = "Есть строка без названия продукта"
+                continue
+            macros = []
+            for field in ("Kcal","Protein_g","Fat_g","Carbs_g"):
+                values = [number(r[field]) for r in branch]
+                macros.append(None if None in values else sum(values))
+            title = rows[0]["RecipeName"]
+            variant_text = " · ".join(str(s) for s in [variant] +
+                                      [r["OriginalIngredient"] for r in selected] if s)
+            c.add("СССР-1982", ref, title, rows[0]["Category"], lines,
+                  macros=macros, variant=variant_text, output=outputs.get((ref,variant)),
+                  url=rows[0].get("RelationshipSourceURL") or "", batch=True)
+            stats["skipped"].pop(ref, None)
+
+
+EDITION = "c9264cf521ae699fb30a964d5668caec8f31ff1efc1f13a3dd055df40ebafb5d"
+
+
+def school_pdf(root):
+    name = "FamilyFoodOS-corpus-0.3.0-2026-09-20.zip"
+    for pdf in ("school2022.pdf","Sbornik_receptur_blud_i_tipovyh_menyu_dlya_organizacii_pitaniya_obuchayushchihsya.pdf"):
+        if (root / pdf).is_file():
+            data = (root / pdf).read_bytes()
+            if sha256(data).hexdigest() == EDITION:
+                return data
+    member = "corpus-work/packages/school2022/raw/source.pdf"
+    if (root / name).exists():
+        with ZipFile(root / name) as archive:
+            return archive.read(member)
+    parts = [(root / f"{name}.part{i:02}") for i in (6,8)]
+    if all(p.is_file() for p in parts):
+        with TemporaryFile() as temp:
+            for index, part in zip((5,7), parts):
+                temp.seek(index*27262976)
+                temp.write(part.read_bytes())
+            with ZipFile(temp) as archive:
+                return archive.read(member)
+
+
+def school(c, root):
+    data = school_pdf(root)
+    if not data:
+        return
+    if sha256(data).hexdigest() != EDITION:
+        raise ValueError("Другая редакция School2022")
+    from pypdf import PdfReader
+    stats = c.stats["School2022"]
+    stats["sha256"] = EDITION
+    row_pattern = re.compile(r"^(.+?)\s+" + r"\s+".join([r"([\d.,]+|[-–—])"]*6) + r"\s*$")
+    for page in PdfReader(BytesIO(data)).pages:
+        text = page.extract_text(extraction_mode="layout") or ""
+        marker = re.search(r"Номер\s+рецептуры\s*:\s*([\d]+-[\d]+[а-яА-ЯёЁ]+)", text)
+        if not marker:
+            continue
+        ref = "ru-school2022:recipe:" + marker[1].lower()
+        if ref in c.seed_ids:
+            continue
+        names = [x.strip() for x in text[:marker.start()].splitlines() if x.strip()]
+        title = names[-1] if names else ""
+        body = re.split(r"Выход\s*:", text[marker.end():], maxsplit=1)
+        if len(body) != 2 or not title:
+            continue
+        lines = []
+        for line in body[0].splitlines():
+            match = row_pattern.fullmatch(line.strip())
+            if not match:
+                continue
+            name, gross, net = match.groups()[:3]
+            if key(name).startswith(("масса ", "выход", "итого", "или ")):
+                continue
+            lines.append(c.line(" ".join(name.split()), number(net), gross=number(gross), net=True))
+        if not lines:
+            continue
+        raw = body[1].strip().splitlines()[0].split()
+        macros = [raw[i] for i in (4,1,2,3)] if len(raw)==5 else ()
+        method = re.split(r"Технология\s+приготовления\s*:", body[1], maxsplit=1)
+        steps = " ".join(method[1].split("Характеристика блюда")[0].split()) if len(method)>1 else ""
+        group = re.sub(r".*\d", "", marker[1])
+        category = {"г":"side", "к":"breakfast", "о":"breakfast", "с":"soup",
+                    "з":"salad", "гн":"drink", "хн":"drink"}.get(group, "main")
+        c.add("School2022", ref, title, category, lines, steps=steps, output=raw[0] if raw else None,
+              macros=macros, variant=marker[1])
+        stats["skipped"].pop(ref,None)

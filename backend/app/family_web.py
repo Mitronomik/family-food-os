@@ -41,7 +41,7 @@ class Command(Input):
 def build(path: Path, sources: Path | None = None):
     config = DatabaseConfig(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    apply_migrations(config)
+    apply_migrations(config, family_week=True)
     engine = create_sqlite_engine(config)
     catalogue = Catalogue(REPOSITORY_ROOT / "data")
     catalogue.mr()

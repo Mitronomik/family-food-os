@@ -63,3 +63,63 @@ def test_week(tmp_path):
     assert api.get("/family-api/state", headers={"origin": "http://example.org"}).status_code == 403
     plan["people"][0]["allergies"] = "арахис"
     assert api.post("/family-api/preview", json={"family": dict(family, people=plan["people"])}).status_code == 409
+
+
+
+def test_legacy_to_family_and_scaling(tmp_path):
+    from app.db.config import DatabaseConfig, REPOSITORY_ROOT
+    from app.db.migrations import apply_migrations, current_migrations
+    from app.services.family_catalogue import Catalogue
+    from app.services.family_week import Plan, calculate
+
+    cfg = DatabaseConfig(tmp_path / "upgrade.db")
+    assert apply_migrations(cfg)[-1] == "0047_meal_plan_initial_admission_receipts"
+    assert apply_migrations(cfg, family_week=True) == ["0048_family_week"]
+    assert apply_migrations(cfg, family_week=True) == []
+    assert "0048_family_week" in current_migrations(cfg)
+    c = Catalogue(REPOSITORY_ROOT / "data")
+    c.seeds()
+    code = "POTATO"
+    c.foods[code] = dict(c.foods[code], edible_fraction="0.8")
+    assert c.line("Картофель", D(80), net=True, code=code)["buy"] == 100
+    assert c.line("Картофель", D(80), net=True, gross=D(110), code=code)["buy"] == 110
+    card = next(x for x in c.cards.values() if x["base"] == 6)
+    person = dict(name="А",servings=1,goals=[None]*4)
+    plan = Plan(start=date.today(), people=[person], meals=[[dict(id=card["id"], sizes=["2.4"])]
+                                                         for _ in range(21)])
+    out, _ = calculate(c.cards, plan, [], date.today())
+    assert out["dishes"][0]["quantities"][0] == card["lines"][0]["qty"] * D(4)/10
+
+
+def test_restrictions_and_rollback(tmp_path, monkeypatch):
+    from app.persistence.sqlalchemy_core.family_week import Session
+    import pytest
+    api = client(tmp_path / "limits.db")
+    s = api.get("/family-api/state").json()
+    url = "/family-api/commit"
+    profile = dict(start=s["today"], people=[dict(name="А", servings=1, goals=[None]*4, avoid="лук")])
+    data = api.post("/family-api/preview", json=dict(family=profile)).json()
+    assert not any(s["cards"][cid]["ref"]=="FNS430:p14" for cid in data["allowed"])
+    plan = data["plan"]
+    save = dict(action="save",key=str(uuid4()),revision=s["revision"],plan=plan)
+    assert api.post(url,json=save).is_success
+    rev = s["revision"]+1
+    buy = dict(action="buy",key=str(uuid4()),revision=rev)
+    original = Session.movement
+
+    def fail(self,*args):
+        original(self,*args)
+        raise RuntimeError("after movement")
+
+    with monkeypatch.context() as m:
+        m.setattr(Session,"movement",fail)
+        with pytest.raises(RuntimeError, match="after movement"):
+            api.post(url,json=buy)
+    assert api.get("/family-api/state").json()["inventory"] == []
+    profile["people"][0]["allergies"]="рыба"
+    update = dict(action="profile",family=profile,key=str(uuid4()),revision=rev)
+    assert api.post(url,json=update).is_success
+    assert api.post(url,json=buy).status_code==409
+    assert api.post(url,json=dict(buy,revision=rev+1)).status_code==409
+    assert api.post(url,json=dict(save,revision=rev+1,key=str(uuid4()))).status_code==409
+    assert "plan" not in api.get("/family-api/state").json()
