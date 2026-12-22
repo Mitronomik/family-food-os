@@ -170,9 +170,12 @@ class Catalogue:
             specs = read(self.cur / directory / "publication-specs.json")
             recipes.extend(r["trusted_recipe_seed"] for r in specs["recipes"].values())
         recipes.append(read(self.cur / "ru-school2022-step9-recipe-runtime/publication.json")["recipe"])
+        recipes.append(read(self.cur / "r2e-cottage-casserole/publication-specs.json")["recipe"])
         for r in recipes:
             v = r["version"]
             ref = v["source_recipe_id"]
+            if ref in self.seed_ids:
+                continue
             school = ref.startswith("ru-school2022:")
             panel = self.panels.get(r["canonical_code"], {})
             lines = []
@@ -212,7 +215,7 @@ class Catalogue:
                 continue
             page, amount, item, note, flags = row.split("|")
             n, unit = amount.split()
-            qty = None if n == "?" else D(Fraction(n).numerator) / D(Fraction(n).denominator)
+            qty = None if "Q" in flags or n == "?" else D(Fraction(n).numerator) / D(Fraction(n).denominator)
             if unit in ("cup", "tbsp", "tsp", "lb"):
                 qty *= D({"cup": "240", "tbsp": "15", "tsp": "5", "lb": "453.59237"}[unit])
                 unit = "g" if unit == "lb" else "ml"

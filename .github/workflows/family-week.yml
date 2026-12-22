@@ -1,7 +1,5 @@
 name: Family week
 on:
-  push:
-    branches: [codex/family-week]
   pull_request:
     paths:
       - 'backend/**'
@@ -25,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -e './backend[test]' openpyxl playwright
-      - run: python -m pytest -q backend/app/tests/test_family_week.py -x
+      - run: python -m pip install -e './backend[test]' openpyxl playwright pypdf
+      - run: python -m pytest -qs backend/app/tests/test_family_week.py -x
       - run: python -m playwright install --with-deps chromium
       - run: python scripts/family_week_browser.py
