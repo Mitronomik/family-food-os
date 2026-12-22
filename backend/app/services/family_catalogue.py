@@ -62,6 +62,7 @@ class Catalogue:
         self.seen = {}
         self.stats = defaultdict(lambda: dict(found=0, imported=0, duplicates=0, skipped={}))
         foods = data / "seed/food_ingredients"
+        self.technology = []
         self.foods = {x["canonical_code"]: x for x in table(foods / "ingredients.csv")}
         self.by_name = {key(f["canonical_name"]): code for code, f in self.foods.items()}
         self.fdc = {x["canonical_code"]: x for x in table(foods / "nutrition.csv")}
@@ -130,6 +131,8 @@ class Catalogue:
 
     def mr(self):
         src = read(self.data / "seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json")
+        batch = read(self.cur / "r3d-final-dc3-batch-gate/frozen-batch.json")
+        exact = {(r["source_section_code"], r["source_card_code"]): r for r in batch["selected"]}
         for card in src["cards"]:
             raw = card["raw_card_text"]
             ref = card["source_section_code"] + "/" + str(card["source_card_code"])
@@ -158,15 +161,28 @@ class Catalogue:
                 values = ()
                 if len(panels) == 1:
                     values = [panels[0][j] for j in (4, 1, 2, 3)]
+                reviewed = exact.get((card["source_section_code"], card["source_card_code"]))
+                steps = card["technology_text_ru"] or ""
+                if i == 2 and reviewed and reviewed["source_variant"] == "12_PLUS":
+                    lines = [self.line(x["source_label"], number(x["quantity_g"]),
+                                       code=x.get("food_code"), net=True)
+                             for x in reviewed["ingredients"]]
+                    values = self.panels[reviewed["canonical_code"]]["lexemes"]
+                    output = reviewed["source_output_g"]
+                    steps = "\n".join(reviewed["consumer_steps_ru"])
                 self.add("МР-2019", ref, card["name_ru"], card["category_ru"], lines,
-                         variant="Колонка " + size, steps=card["technology_text_ru"] or "",
+                         variant="Колонка " + size, steps=steps,
                          output=output, macros=values, url=card["source_page_url"])
         self.stats["МР-2019"]["cards"] = len(src["cards"])
 
     def seeds(self):
         self.seed_ids = {}
         recipes = read(self.data / "seed/recipes/recipes.json")["recipes"]
-        for directory in ("r3a-school2022-main-batch", "r3b-school2022-breakfast-batch", "r2f-sandwich-resilience"):
+        legacy = self.cur / "r1g-catalogue-capacity-expansion/prepared-publication-specs.json"
+        recipes.extend(r["trusted_recipe_seed"] for r in read(legacy)["recipes"].values())
+        for directory in ("r3a-school2022-main-batch", "r3b-school2022-breakfast-batch",
+                          "r2f-sandwich-resilience", "r2-breakfast-capacity",
+                          "r2b-fish-main-diversity", "r2c-breakfast-grain-diversity"):
             specs = read(self.cur / directory / "publication-specs.json")
             recipes.extend(r["trusted_recipe_seed"] for r in specs["recipes"].values())
         recipes.append(read(self.cur / "ru-school2022-step9-recipe-runtime/publication.json")["recipe"])

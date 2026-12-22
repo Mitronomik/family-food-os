@@ -84,11 +84,12 @@ def build(path: Path, sources: Path | None = None):
 
     @app.get("/family-api/state")
     def state():
-        return jsonable_encoder(store.read(), custom_encoder={Decimal: str})
+        return jsonable_encoder(dict(store.read(), technology=catalogue.technology), custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
     def preview(body: Preview):
-        if body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start):
+        if body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start
+                          or body.family.batch_grams != body.plan.batch_grams):
             raise Problem("Профиль изменился. Сформируйте меню заново.")
         return jsonable_encoder(store.read(body), custom_encoder={Decimal: str})
 

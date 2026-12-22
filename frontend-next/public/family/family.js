@@ -60,7 +60,7 @@ function family() {
             avoid:v[6],like:v[7],allergies:v[8]};
   });
   if (!people.length) throw Error("Добавьте участника.");
-  return {people,start:$("start").value};
+  return {people,start:$("start").value,batch_grams:+$("batch").value||null};
 }
 function dirty() {
   settingsDirty = true;
@@ -136,7 +136,7 @@ function renderMenu() {
     summary.append(box);
   });
   root.replaceChildren(summary);
-  const allowed=state.allowed.map(id=>cards[id]).sort((a,b)=>a.title.localeCompare(b.title,"ru"));
+  const allowed=state.allowed.map(id=>cards[id]).filter(c=>!c.historical).sort((a,b)=>a.title.localeCompare(b.title,"ru"));
   ["Завтрак","Обед","Ужин"].forEach((title,j)=>{
     const index=tab*3+j, box=element("article");
     box.append(element("h2",title));
@@ -165,7 +165,14 @@ function renderMenu() {
         populate();filter.oninput=populate;
         panel.append(select,button("Применить",()=>edit(next=>{
           if (!select.value) throw Error("Выберите блюдо.");
-          next.meals[index][k].id=select.value;
+          const chosen=cards[select.value], entry=next.meals[index][k];
+          if (chosen.batch) {
+            const scale=chosen.output && p.batch_grams?p.batch_grams/chosen.output:null;
+            const requested=scale || Number(prompt("Введите долю исходной партии на одну базовую порцию. Выход, г — "+fmt(chosen.output)));
+            if (!requested) throw Error("Без указанной доли партии прежнее блюдо сохранено.");
+            entry.sizes=p.people.map(a=>(+a.servings*requested).toFixed(3));
+          } else if (c.batch) entry.sizes=p.people.map(a=>a.servings);
+          entry.id=select.value;
         })),button("Отмена",render,"light"));
         replace.replaceWith(panel); filter.focus();
       },"light");
@@ -223,6 +230,16 @@ function catalog(){
 $("search").oninput=catalog;
 async function load(){
   state=await request("state");cards=state.cards;saved=true;settingsDirty=false;
+  $("batch").value=state.family?.batch_grams??"";
+  $("tech").hidden=!state.technology.length;
+  $("route").replaceChildren(...state.technology.map((r,i)=>option(
+    [r.product_ru,r.method,r.input_basis+" → "+r.output_basis,r.technology_id].join(" · "),i)));
+  function showYield(){
+    const t=state.technology[$("route").value];
+    $("yield").textContent=t&&$("raw").value?("≈ "+fmt(+$("raw").value*t.yield_factor)+" г · "+t.source_id+" · "+t.output_basis):"";
+  }
+  $("raw").oninput=$("route").onchange=showYield;
+  showYield();
   $("start").value=state.family?.start||state.today;
   $("start").disabled=!!state.plan||state.closed;
   $("people").replaceChildren();

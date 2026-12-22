@@ -7,7 +7,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.family_catalogue import key
+from app.services.family_catalogue import key, number
 
 
 class Request(BaseModel):
@@ -26,6 +26,7 @@ class Person(Request):
 class Family(Request):
     people: list[Person] = Field(min_length=1, max_length=30)
     start: date
+    batch_grams: int | None = Field(default=None, gt=0, le=10000)
 
 
 class Choice(Request):
@@ -101,7 +102,14 @@ def solve(cards, family):
     pools = defaultdict(list)
     for cid in scores:
         c = cards[cid]
-        if not c["batch"] and all(x["buy"] is not None for x in c["lines"]):
+        if c.get("historical"):
+            continue
+        if c["batch"] and not (family.batch_grams and number(c["output"])):
+            continue
+        if c["batch"] and any(not 0 < (p.servings*family.batch_grams/D(c["output"])).quantize(
+                D(".001")) <= 100 for p in family.people):
+            continue
+        if all(x["buy"] is not None for x in c["lines"]):
             pools[c["role"]].append(cid)
     used = Counter()
     meals = []
@@ -137,7 +145,7 @@ def solve(cards, family):
                         if value is None:
                             gaps += 1
                             continue
-                        amount = D(value)
+                        amount = D(value) * (D(family.batch_grams)/D(c["output"]) if c["batch"] else 1)
                         gaps += (abs(target - today[k] - amount) +
                                  abs(target * (day+1) - accumulated[k] - amount) / (day+1)) / target
                     rotation = sha256(f"{family.start}/{day}/{slot}/{cid}".encode()).hexdigest()
@@ -148,11 +156,13 @@ def solve(cards, family):
                 c = cards[cid]
                 selected.add(key(c["title"]))
                 used[key(c["title"])] += 1
+                multiplier = D(family.batch_grams)/D(c["output"]) if c["batch"] else D(1)
                 for k, value in enumerate(c["macros"]):
                     if value is not None:
-                        today[k] += D(value)
-                        accumulated[k] += D(value)
-                meal.append(Choice(id=cid, sizes=sizes))
+                        today[k] += D(value)*multiplier
+                        accumulated[k] += D(value)*multiplier
+                servings = [(v*multiplier).quantize(D(".001")) for v in sizes]
+                meal.append(Choice(id=cid, sizes=servings))
             meals.append(meal)
     return Plan(**family.model_dump(), meals=meals)
 

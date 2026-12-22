@@ -47,12 +47,15 @@ def load_local(c, sources):
         ref = r["source_id"]
         if r["cohort"] == "v03_ru-school2022" and ref not in c.seed_ids:
             c.stats["School2022"]["skipped"][ref] = "Нужна локальная карта или исходный PDF"
-    for label, fn in (("СССР-1982", ussr), ("School2022", school)):
+    for label, fn in (("СССР-1982", ussr), ("School2022", school), ("FoodOS v8", technologies)):
         if sources:
             try:
                 fn(c, sources)
             except (BadZipFile, KeyError, ValueError, OSError, ImportError) as exc:
                 c.stats[label]["skipped"]["архив"] = "Ошибка чтения комплекта · " + type(exc).__name__
+    bounded(c, names)
+    if not c.technology:
+        c.stats["FoodOS v8"]["skipped"]["каталог"] = "Нет локального CSV с технологическими профилями"
 
 HISTORY = {
     "Southwest Tofu Scramble": "Тофу с киноа и пряностями",
@@ -231,11 +234,11 @@ def school(c, root):
     row_pattern = re.compile(r"^(.+?)\s+" + r"\s+".join([r"([\d.,]+|[-–—])"]*6) + r"\s*$")
     for page in PdfReader(BytesIO(data)).pages:
         text = page.extract_text(extraction_mode="layout") or ""
-        marker = re.search(r"Номер\s+рецептуры\s*:\s*([\d]+-[\d]+[а-яА-ЯёЁ]+)", text)
+        marker = re.search(r"Номер\s+рецептуры\s*:\s*(\d+-\d+(?:\.\d+)?[а-яА-ЯёЁ]+)", text)
         if not marker:
             continue
         ref = "ru-school2022:recipe:" + marker[1].lower()
-        if ref in c.seed_ids:
+        if ref in c.seed_ids or ref not in stats["skipped"]:
             continue
         names = [x.strip() for x in text[:marker.start()].splitlines() if x.strip()]
         title = names[-1] if names else ""
@@ -263,3 +266,72 @@ def school(c, root):
         c.add("School2022", ref, title, category, lines, steps=steps, output=raw[0] if raw else None,
               macros=macros, variant=marker[1])
         stats["skipped"].pop(ref,None)
+
+
+
+def bounded(c, names):
+    """Actual quantified branches present even without the large workbook."""
+    stats = c.stats["СССР-1982"]
+    recipes = read(c.cur / "v22-13-candidate-a/quantity-process-review.json")["recipes"]
+    for ref, r in recipes.items():
+        if ref not in names or ref not in stats["skipped"]:
+            continue
+        def add(category, variant, fields, out, steps):
+            lines = [c.line(name, number(q), net=True) for name, q in fields]
+            c.add("СССР-1982",ref,names[ref],category,lines,variant=variant,output=out,
+                  steps=steps,batch=True)
+            stats["skipped"].pop(ref,None)
+        if ref == "USSR82-323":
+            a = r["variant_III_butter"]
+            add("side","III", [("Картофель",a["potato_net_input_g"]),("Масло сливочное",a["butter_g"])],
+                a["dish_output_g"], "Картофель отварить и подать со сливочным маслом.")
+        if ref == "USSR82-459":
+            for variant in ("variant_I_II","variant_III"):
+                a = r[variant]
+                for fat in ("Масло сливочное","Маргарин столовый"):
+                    add("breakfast",variant+" · "+fat,[("Яйцо куриное",a["egg_net_g"]),(fat,a["fat_net_g"])],
+                        a["output_g"],"В исходнике жарка 3–5 минут. Для полной готовности прогрейте и желток.")
+        if ref == "USSR82-267":
+            a = r["variant_II"]
+            for vegetable, field in (("Морковь","carrot"),("Репа","turnip")):
+                for rice in (False,True):
+                    ingredients = [(vegetable,a[field+"_net_g"]),("Петрушка корневая",a["parsley_root_net_g"]),
+                                   ("Лук репчатый",a["onion_net_g"]),("Мука пшеничная",a["wheat_flour_net_g"]),
+                                   ("Масло сливочное",a["butter_net_g"]),("Молоко",a["milk_net_g"]),
+                                   ("Яйцо куриное",a["egg_net_g"]),("Вода",a["broth_or_water_net_g"])]
+                    if rice:
+                        ingredients.append(("Крупа рисовая",a["rice_groats_net_g"]))
+                    add("soup","II · "+vegetable+(" с рисом" if rice else " без риса"), ingredients,
+                        a["dish_output_g"] if rice else None,
+                        "В доступном фрагменте описана подача с рассыпчатым рисом или без него. Репу предварительно бланшируют.")
+
+
+def technologies(c, root):
+    import csv
+    path = root / "FoodOS_v8_technology_catalog.csv"
+    if path.exists():
+        rows = table(path)
+    else:
+        bundle = root / "FoodOS_v8_integration.zip"
+        if not bundle.exists():
+            return
+        with ZipFile(bundle) as archive:
+            name = next((p for p in archive.namelist() if p.endswith("technology_catalog.csv")),None)
+            if not name:
+                return
+            rows = list(csv.DictReader(archive.read(name).decode("utf-8-sig").splitlines()))
+    stats = c.stats["FoodOS v8"]
+    seen = set()
+    for r in rows:
+        stats["found"] += 1
+        ref = r["technology_id"]
+        if ref in seen:
+            stats["duplicates"] += 1
+            continue
+        if r["status"] != "active" or not number(r["yield_factor"]):
+            stats["skipped"][ref] = "Нет активного выхода по данным FoodOS"
+            continue
+        seen.add(ref)
+        c.technology.append({k:r.get(k) for k in ("technology_id","method","product_ru","yield_factor",
+                            "input_basis","output_basis","source_id","raw_fdc_id","output_fdc_id","retention_code")})
+        stats["imported"] += 1

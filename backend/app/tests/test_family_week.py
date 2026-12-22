@@ -124,3 +124,43 @@ def test_restrictions_and_rollback(tmp_path, monkeypatch):
     assert api.post(url,json=dict(buy,revision=rev+1)).status_code==409
     assert api.post(url,json=dict(save,revision=rev+1,key=str(uuid4()))).status_code==409
     assert "plan" not in api.get("/family-api/state").json()
+
+
+
+def test_catalogue_expiry_and_held_versions(tmp_path):
+    from app.persistence.sqlalchemy_core.family_week import query
+    from app.persistence.sqlalchemy_core.uow import SqlAlchemyUnitOfWork
+    api = client(tmp_path / "age.db")
+    s = api.get("/family-api/state").json()
+    assert s["report"]["СССР-1982"]["cards"] == 350
+    assert len(s["report"]["СССР-1982"]["skipped"]) == 347
+    assert s["report"]["School2022"]["imported"] >= 40
+    url = "/family-api/commit"
+    profile = dict(start=str(date.today()+timedelta(days=2)),
+                   people=[dict(name="А",servings="1",goals=[None]*4)])
+    data = api.post("/family-api/preview",json={"family":profile}).json()
+    plan = data["plan"]
+    def write(action, **args):
+        body = dict(action=action,revision=s["revision"],key=str(uuid4()),**args)
+        result = api.post(url,json=body)
+        assert result.is_success, result.text
+        s["revision"] = result.json()["revision"]
+    write("save", plan=plan)
+    row = data["result"]["shopping"][0]
+    write("stock",stock=row["stock"],amount=10,expires=s["today"])
+    expired = api.get("/family-api/state").json()
+    assert D(expired["result"]["shopping"][0]["covered"]) == 0
+    write("stock",stock=row["stock"],amount=row["buy"])
+    write("stock",stock=row["stock"],amount=row["buy"],
+          expires=str(date.today()+timedelta(days=10)))
+    cid = plan["meals"][0][0]["id"]
+    with SqlAlchemyUnitOfWork(api.app.state.store.engine) as u:
+        query(u.adapter_connection, "UPDATE family_recipe SET active=0 WHERE id=:key",
+              key=next(k for k,b in query(u.adapter_connection,"SELECT id,body FROM family_recipe") if cid in b))
+        u.commit()
+    assert api.get("/family-api/state").json()["cards"][cid]["historical"]
+    write("buy")
+    write("close")
+    stock = api.get("/family-api/state").json()["inventory"]
+    assert any(x["stock"]==row["stock"] and not x["expires"] and D(x["quantity"])==D(row["buy"])
+               for x in stock)
