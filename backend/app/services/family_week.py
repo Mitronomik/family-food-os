@@ -48,7 +48,7 @@ GROUPS = (
     "мяс говяд свин ветчин куриц курин курят птиц индей фарш beef chicken pork",
     "куриц курин курят chicken",
     "орех арахис миндал кешью фисташ фундук nut peanut",
-    "пшенич пшениц манн макарон хлеб лапш вермишел wheat",
+    "глютен пшенич пшениц манн макарон хлеб лапш вермишел wheat ржан ячмен перлов овсян gluten",
     "лук луков onion", "морков carrot", "свекл beet", "чеснок garlic",
     "сахар sugar", "соя соев soy", "помидор томат tomato",
 )
@@ -60,6 +60,10 @@ def tokens(s):
 
 def terms(term):
     result = {term}
+    if term.startswith(("молоч", "лактоз")):
+        result.update(GROUPS[1].split())
+    if term.startswith(("курин", "курят")):
+        result.update(GROUPS[4].split())
     for group in GROUPS:
         roots = group.split()
         if term.startswith(roots[0]) or term == roots[0].removesuffix("о"):
@@ -84,14 +88,10 @@ def eligible(cards, family):
         text = searchable(c)
         if banned and (any(w in text for w in banned) or any(
                 re.search("смесь|соус|майонез|колбас|бульон|полуфабрикат|фарш готов|спред|приправ|заправк", key(x["name"]))
-                or x.get("opaque") for x in c["lines"])):
+                or x.get("opaque") or x["qty"] is None for x in c["lines"])):
             continue
         allowed[cid] = sum(w in text for w in likes)
     return allowed
-
-
-def size(x):
-    return D(x)
 
 
 def solve(cards, family):

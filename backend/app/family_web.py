@@ -30,7 +30,8 @@ class Preview(Input):
 class Command(Input):
     key: UUID
     revision: int
-    action: Literal["save", "stock", "buy", "close"]
+    action: Literal["save", "stock", "buy", "close", "profile"]
+    family: Family | None = None
     stock: str | None = None
     expires: date | None = None
     amount: Decimal | None = Field(default=None, gt=0, le=999999999, decimal_places=3)

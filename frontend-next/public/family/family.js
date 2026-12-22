@@ -5,7 +5,7 @@ const roles = {main:"Основное", breakfast:"Завтрак", salad:"Са�
                side:"Гарнир", drink:"Напиток", dessert:"Десерт"};
 const fmt = x => x == null ? "—" : Number(x).toLocaleString("ru", {maximumFractionDigits:3});
 const macros = xs => xs.map((x,i) => fmt(x) + [" ккал"," Б"," Ж"," У"][i]).join(" · ");
-const display = c => [c.title, c.variant, c.source, c.ref].filter(Boolean).join(" · ");
+const display = c => [c.title, c.variant, c.source, c.ref, c.historical?"из сохранённой недели":""].filter(Boolean).join(" · ");
 const element = (tag, text, cls) => {
   const x = document.createElement(tag);
   if (text != null) x.textContent = text;
@@ -71,7 +71,16 @@ $("setup").oninput = dirty;
 $("person").onclick = ()=>{person();dirty();};
 $("setup").onsubmit = e=>{
   e.preventDefault();
-  run(async()=>{tab=0; await preview(); $("settings").open=false;});
+  run(async()=>{
+    tab=0;
+    if (settingsDirty || !state.family) {
+      const updated=await request("commit",{action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
+      state.revision=updated.revision;
+      state.family=family();
+      state.plan=null;
+      saved=true;
+    }
+    await preview(); $("settings").open=false;});
 };
 async function preview(plan) {
   const r = await request("preview",{family:family(),plan});
@@ -215,7 +224,7 @@ $("search").oninput=catalog;
 async function load(){
   state=await request("state");cards=state.cards;saved=true;settingsDirty=false;
   $("start").value=state.family?.start||state.today;
-  $("start").disabled=!!state.family;
+  $("start").disabled=!!state.plan||state.closed;
   $("people").replaceChildren();
   if(state.family) state.family.people.forEach(person);else person();
   $("settings").open=!state.plan;

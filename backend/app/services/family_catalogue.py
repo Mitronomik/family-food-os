@@ -145,7 +145,9 @@ class Catalogue:
             for i, size in enumerate(("3–6", "7–11", "12+")):
                 lines = []
                 for name, masses in rows:
-                    if name.startswith(("Масса ", "Привар", "Выход", "или", "Соус:")):
+                    if key(name).startswith(("масса ", "привар", "выход", "или", "соус:",
+                                              "варка крупным куском", "филе без кожи",
+                                              "мясо бескостное")):
                         continue
                     qty = masses[i] if len(masses) >= 3 else None
                     if qty != 0:
@@ -164,9 +166,10 @@ class Catalogue:
     def seeds(self):
         self.seed_ids = {}
         recipes = read(self.data / "seed/recipes/recipes.json")["recipes"]
-        for directory in ("r3a-school2022-main-batch", "r3b-school2022-breakfast-batch"):
+        for directory in ("r3a-school2022-main-batch", "r3b-school2022-breakfast-batch", "r2f-sandwich-resilience"):
             specs = read(self.cur / directory / "publication-specs.json")
             recipes.extend(r["trusted_recipe_seed"] for r in specs["recipes"].values())
+        recipes.append(read(self.cur / "ru-school2022-step9-recipe-runtime/publication.json")["recipe"])
         for r in recipes:
             v = r["version"]
             ref = v["source_recipe_id"]
@@ -222,6 +225,7 @@ class Catalogue:
             line = self.line(label, qty, unit, note=" ".join([amount, item, note]) + suffix)
             if "D" in flags or "B" in flags or "X" in flags:
                 line["stock"] = digest([line["stock"], note])[:32]
+            line["opaque"] = "X" in flags or "N" in flags
             lines["FNS430:p" + page].append(line)
         for r in src["rows"]:
             ref = r["source_id"]

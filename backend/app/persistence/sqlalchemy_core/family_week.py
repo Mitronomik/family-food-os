@@ -37,7 +37,7 @@ def install(engine, catalogue):
         if not old:
             household = Household(uuid4(), "Моя семья", "Europe/Moscow", None, None, None, now, now)
             SqlAlchemyHouseholdRepository(db).add_household(household)
-            query(db, "INSERT INTO family_space VALUES(1,:h,0,'{}','')", h=household.id.hex)
+            query(db, "INSERT INTO family_space VALUES(1,:h,0,'{}','',NULL)", h=household.id.hex)
         query(db, "UPDATE family_recipe SET active=0")
         foods = SqlAlchemyFoodIngredientRepository(db)
         known = set(query(db, "SELECT stock FROM family_stock").scalars())
@@ -73,6 +73,7 @@ class Session:
         for body in query(db, "SELECT body FROM family_recipe WHERE active=1 ORDER BY id").scalars():
             card = json.loads(body)
             self.cards[card["id"]] = card
+        self.available = set(self.cards)
         self.stocks = {s: (UUID(f), json.loads(b)) for s, f, b in
                        query(db, "SELECT stock,food_id,body FROM family_stock")}
         self.items = SqlAlchemyPantryItemRepository(db)
@@ -80,6 +81,17 @@ class Session:
         last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
         self.plan = Plan.model_validate_json(last.plan) if last else None
         self.closed = bool(last and last.closed)
+        profile = query(db, "SELECT profile FROM family_space").scalar()
+        self.profile = Family.model_validate_json(profile) if profile else None
+        if self.profile:
+            self.plan = None
+        if self.plan and not self.closed:
+            missing = {x.id for meal in self.plan.meals for x in meal} - self.available
+            if missing:
+                for body in query(db, "SELECT body FROM family_recipe WHERE active=0").scalars():
+                    card = json.loads(body)
+                    if card["id"] in missing:
+                        self.cards[card["id"]] = dict(card, historical=True)
 
     def inventory(self):
         names = {food: s for s, (food, _) in self.stocks.items()}
@@ -91,6 +103,8 @@ class Session:
         state = dict(revision=self.revision, today=self.today, report=self.report, closed=self.closed,
                      inventory=[dict(stock=s, name=self.stocks[s][1]["name"], unit=x.unit,
                                      quantity=x.quantity, expires=x.expires_on) for s, x in lots])
+        if self.profile:
+            state["family"] = self.profile.model_dump(mode="json")
         if self.plan:
             state["family"] = dict(people=self.plan.people, start=self.plan.start + timedelta(
                 days=7 if self.closed else 0))
@@ -114,14 +128,24 @@ class Session:
                                       item.unit, self.now, self.now))
 
     def apply(self, cmd):
+        if cmd.action == "profile":
+            if not cmd.family:
+                raise Problem("Заполните профиль.")
+            query(self.db, "UPDATE family_space SET profile=:p", p=cmd.family.model_dump_json())
+            return
         if cmd.action == "save":
             if not cmd.plan:
                 raise Problem("Нет плана.")
+            if self.profile and (cmd.plan.people != self.profile.people or cmd.plan.start != self.profile.start):
+                raise Problem("Сначала обновите семейные настройки.")
+            if self.plan and cmd.plan.people != self.plan.people:
+                raise Problem("Сначала обновите семейные настройки.")
             if self.plan:
                 start = self.plan.start + timedelta(days=7 if self.closed else 0)
                 if cmd.plan.start != start:
                     raise Problem("Сначала завершите текущую неделю. Следующая начнётся " + str(start))
             calculate(self.cards, cmd.plan, self.inventory(), self.today)
+            query(self.db, "UPDATE family_space SET profile=NULL")
             self.plan = cmd.plan
             self.closed = False
         elif cmd.action == "stock":

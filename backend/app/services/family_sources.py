@@ -15,6 +15,14 @@ def load_local(c, sources):
                   base=r["base_servings"], output=r["source_output_g"], steps="\n".join(r["steps"]),
                   macros=c.panels.get(r["canonical_code"], {}).get("lexemes", ()))
             c.seed_ids[ref] = next(reversed(c.cards))
+    evidence = read(c.cur / "r1f-cooked-nutrition-authority-gate/evidence.json")
+    r = evidence["targets"][1]["production_recipe"]
+    v = evidence["source_receipts"]["boiled_chicken_75g"]["authority_values"]
+    c.add("DC4", r["source_recipe_id"], r["canonical_name"], "main",
+          [c.line("Курица II категории", number(v["chicken_net_g"]), net=True,
+                  gross=number(v["chicken_gross_g"]), code=r["required_food_ingredient_code"])],
+          output=v["output_g"], macros=c.panels[r["canonical_code"]]["lexemes"],
+          steps="Курицу отваривают целиком. В карте приведена масса основного продукта без гарнира.")
     names = {r["source_recipe_id"]: r["recipe_name"]
              for path in (c.cur / "v22-13-map-a").glob("recipe-candidates-part*.csv")
              for r in table(path)}

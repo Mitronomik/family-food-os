@@ -21,6 +21,9 @@ def test_week(tmp_path):
     assert state["report"]["FNS430"]["found"] == 41
     assert state["report"]["FNS430"]["duplicates"] == 2
     assert len(state["cards"]) > 300
+    assert not any(line["name"].lower() in {"привар", "варка крупным куском",
+                                            "филе без кожи, костей", "мясо бескостное"}
+                   for c in state["cards"].values() for line in c["lines"])
     person = dict(name="А", servings="1", goals=[2100, None, None, None], avoid="рыба")
     family = dict(start=str(date.today()), people=[person, dict(person, name="Б", servings=".5")])
     preview = api.post("/family-api/preview", json=dict(family=family)).json()
