@@ -1,0 +1,236 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const units = {g:"г", ml:"мл", pcs:"шт"};
+const roles = {main:"Основное", breakfast:"Завтрак", salad:"Салат", soup:"Суп",
+               side:"Гарнир", drink:"Напиток", dessert:"Десерт"};
+const fmt = x => x == null ? "—" : Number(x).toLocaleString("ru", {maximumFractionDigits:3});
+const macros = xs => xs.map((x,i) => fmt(x) + [" ккал"," Б"," Ж"," У"][i]).join(" · ");
+const display = c => [c.title, c.variant, c.source, c.ref].filter(Boolean).join(" · ");
+const element = (tag, text, cls) => {
+  const x = document.createElement(tag);
+  if (text != null) x.textContent = text;
+  if (cls) x.className = cls;
+  return x;
+};
+function button(text, fn, cls) {
+  const b = element("button", text, cls);
+  b.type = "button";
+  b.onclick = () => run(fn);
+  return b;
+}
+function option(label, value) { return new Option(label, value); }
+let cards, state, saved, tab = 0, busy = false, settingsDirty = false;
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  $("status").textContent = "";
+  try { await fn(); }
+  catch(e) { $("status").textContent = e.message; }
+  finally { busy = false; }
+}
+async function request(path, data) {
+  const r = await fetch("/family-api/"+path, {method:data?"POST":"GET",
+    headers:{"X-Family-Week":"1","Content-Type":"application/json"},
+    body:data ? JSON.stringify(data) : undefined});
+  if (!r.ok) throw Error((await r.json().catch(()=>({}))).error || "Не удалось выполнить операцию. Обновите страницу.");
+  return r.json();
+}
+function input(parent, title, type, value, required=false) {
+  const label = element("label",title), x = element("input");
+  x.type = type; x.value = value ?? ""; x.required = required;
+  if (type === "number") { x.min = "0"; x.step = ".001"; }
+  label.append(x); parent.append(label);
+  return x;
+}
+function person(p={name:"",servings:1,goals:[]}) {
+  const row = element("div",null,"person");
+  input(row,"Имя","text",p.name,true);
+  input(row,"Порция","number",p.servings,true).min = ".001";
+  ["Ккал","Белки, г","Жиры, г","Углеводы, г"].forEach((t,i)=>input(row,t,"number",p.goals[i]));
+  input(row,"Исключить","text",p.avoid);
+  input(row,"Предпочитаю","text",p.like);
+  input(row,"Аллергия","text",p.allergies);
+  row.append(button("Убрать",()=>{row.remove(); dirty();},"light"));
+  $("people").append(row);
+}
+function family() {
+  const people = Array.from($("people").children, row=>{
+    const v = Array.from(row.querySelectorAll("input"), x=>x.value.trim());
+    return {name:v[0], servings:v[1], goals:v.slice(2,6).map(x=>x||null),
+            avoid:v[6],like:v[7],allergies:v[8]};
+  });
+  if (!people.length) throw Error("Добавьте участника.");
+  return {people,start:$("start").value};
+}
+function dirty() {
+  settingsDirty = true;
+  $("workspace").hidden = true;
+  $("status").textContent = "Для новых настроек составьте неделю заново.";
+}
+$("setup").oninput = dirty;
+$("person").onclick = ()=>{person();dirty();};
+$("setup").onsubmit = e=>{
+  e.preventDefault();
+  run(async()=>{tab=0; await preview(); $("settings").open=false;});
+};
+async function preview(plan) {
+  const r = await request("preview",{family:family(),plan});
+  if (r.revision !== state.revision) throw Error("Данные изменились. Обновите страницу.");
+  state = r; settingsDirty=false; saved=false; render();
+}
+async function edit(fn) {
+  const p = structuredClone(state.plan);
+  fn(p);
+  try { await preview(p); }
+  catch(e) { render(); throw e; }
+}
+async function commit(action, data={}) {
+  if (settingsDirty) throw Error("Сначала составьте неделю.");
+  if (!saved && action!=="save") throw Error("Сначала сохраните неделю.");
+  await request("commit",{action,revision:state.revision,key:crypto.randomUUID(),...data});
+  await load();
+  $("status").textContent = {save:"Неделя сохранена",buy:"Покупки добавлены в остатки",
+    stock:"Остаток добавлен",close:"Расход учтён. Составьте следующую неделю."}[action];
+}
+$("save").onclick = ()=>run(()=>commit("save",{plan:state.plan}));
+$("buy").onclick = ()=>run(()=>confirm("Добавить все оставшиеся позиции в домашние запасы?") && commit("buy"));
+$("close").onclick = ()=>run(()=>confirm("Подтверждаете расход всех продуктов по меню за неделю?") && commit("close"));
+$("addstock").onsubmit = e=>{
+  e.preventDefault();
+  run(()=>commit("stock",{stock:$("stock").value,amount:$("amount").value,expires:$("expires").value||null}));
+};
+function detail(c,d) {
+  const root = $("detail");
+  root.replaceChildren(element("h2",c.title),element("small",display(c)),
+    element("p",(c.batch?"На закладку":"На порцию")+" · "+fmt(c.output)+" г\n≈ "+macros(c.macros)),
+    element("h3",d?"На всю семью":"Исходная закладка · "+fmt(c.base)+(c.batch?" партий":" порц.")));
+  c.lines.forEach((x,i)=>{
+    const amount = d ? d.quantities[i] : x.qty;
+    root.append(element("div",x.name+" · "+fmt(amount)+" "+units[x.unit],"row"));
+    if(x.note) root.append(element("small",x.note));
+  });
+  if (d) d.nutrients.forEach((v,i)=>root.append(element("p",state.plan.people[i].name+" · "+macros(v))));
+  root.append(element("h3","Приготовление"),element("div",c.steps||"В доступной записи нет технологии. Перед приготовлением откройте исходную карту."));
+  if (/^https?:\/\//.test(c.url)) {
+    const link=element("a","Исходная карта ↗");
+    link.target="_blank";link.rel="noopener noreferrer";link.href=c.url;root.append(link);
+  }
+  $("recipe").showModal(); $("recipe").scrollTop=0;
+}
+function renderMenu() {
+  const root=$("menu"), p=state.plan, r=state.result;
+  const summary=element("div",null,"macro");
+  p.people.forEach((a,i)=>{
+    const box=element("div");
+    box.append(element("b",a.name),element("div","≈ "+macros(r.days[tab][i])),
+      element("small","За неделю ≈ "+macros(r.week[i])));
+    summary.append(box);
+  });
+  root.replaceChildren(summary);
+  const allowed=state.allowed.map(id=>cards[id]).sort((a,b)=>a.title.localeCompare(b.title,"ru"));
+  ["Завтрак","Обед","Ужин"].forEach((title,j)=>{
+    const index=tab*3+j, box=element("article");
+    box.append(element("h2",title));
+    r.dishes.filter(d=>d.index===index).forEach((d,k)=>{
+      const c=cards[d.id], row=element("div",null,"row");
+      const label=element("span");
+      label.append(element("small",roles[c.role]+" · "+c.source+" "+c.variant),
+        element("br"),button(c.title,()=>detail(c,d),"link"),element("br"),
+        element("small","≈ "+macros(c.macros)+(c.batch?" на закладку":" на порцию")));
+      row.append(label);
+      const controls=element("div",null,"portions");
+      p.people.forEach((a,i)=>{
+        const x=input(controls,a.name+(c.batch?" · партий":""),"number",d.sizes[i],true);
+        x.onchange=()=>run(()=>edit(next=>{next.meals[index][k].sizes[i]=x.value;}));
+      });
+      const replace=button("Заменить",()=>{
+        const panel=element("div"), filter=input(panel,"Найти блюдо","search","");
+        const select=element("select");
+        select.setAttribute("aria-label","Блюдо");
+        function populate(){
+          const q=filter.value.toLowerCase();
+          select.replaceChildren(...allowed.filter(a=>a.id!==d.id && display(a).toLowerCase().includes(q))
+            .sort((a,b)=>Number(b.role===c.role)-Number(a.role===c.role))
+            .map(a=>option(roles[a.role]+" · "+display(a)+(a.batch?" · вся закладка":""),a.id)));
+        }
+        populate();filter.oninput=populate;
+        panel.append(select,button("Применить",()=>edit(next=>{
+          if (!select.value) throw Error("Выберите блюдо.");
+          next.meals[index][k].id=select.value;
+        })),button("Отмена",render,"light"));
+        replace.replaceWith(panel); filter.focus();
+      },"light");
+      row.append(replace);
+      if (p.meals[index].length>1) row.append(button("Убрать",()=>edit(next=>next.meals[index].splice(k,1)),"light"));
+      box.append(row,controls);
+    });
+    root.append(box);
+  });
+}
+function renderShopping(){
+  const root=$("list"), r=state.result;
+  root.replaceChildren();
+  r.unknown.forEach(([dish,food])=>root.append(element("p","Уточните количество или замените блюдо · "+dish+" · "+food)));
+  let pending=0;
+  r.shopping.forEach(x=>{
+    const row=element("div",null,"row"), name=element("span");
+    name.append(element("b",x.name),element("br"),
+      element("small",x.basis+" · нужно "+fmt(x.need)+" · дома "+fmt(x.covered)+" "+units[x.unit]));
+    row.append(name,element("b",fmt(x.buy)+" "+units[x.unit]));
+    if (+x.buy) {
+      pending++;
+      const b=button("Куплено",()=>commit("buy",{stock:x.stock}),"light");
+      b.disabled=!saved;
+      row.append(b);
+    } else row.append(element("small","Есть дома"));
+    root.append(row);
+  });
+  $("buy").disabled=!saved||!pending;
+  $("close").disabled=!saved||!!pending||!!r.unknown.length;
+}
+function render(){
+  $("workspace").hidden=!state.plan||settingsDirty;
+  $("lots").replaceChildren(...state.inventory.map(x=>element("div",
+    x.name+" · "+fmt(x.quantity)+" "+units[x.unit]+(x.expires?" · до "+x.expires:""),"row")));
+  if(!state.plan) return;
+  $("period").textContent="Неделя с "+state.plan.start.split("-").reverse().join(".");
+  $("save").disabled=saved; $("save").textContent=saved?"Сохранено":"Сохранить неделю";
+  const first=new Date(state.plan.start+"T12:00:00");
+  $("tabs").replaceChildren(...Array.from({length:8},(_,i)=>{
+    const date=new Date(first);date.setDate(first.getDate()+i);
+    return button(i===7?"Покупки":date.toLocaleDateString("ru",{weekday:"short",day:"numeric"}),
+      ()=>{tab=i;render();},i===tab?"active":"");
+  }));
+  $("menu").hidden=tab===7;$("purchases").hidden=tab!==7;
+  if(tab===7)renderShopping();else renderMenu();
+}
+function catalog(){
+  const q=$("search").value.toLowerCase();
+  $("catalog").replaceChildren(...Object.values(cards).filter(c=>
+    [display(c),c.original,...c.lines.map(x=>x.name)].join(" ").toLowerCase().includes(q))
+    .sort((a,b)=>a.title.localeCompare(b.title,"ru"))
+    .map(c=>button(display(c),()=>detail(c),"link row")));
+}
+$("search").oninput=catalog;
+async function load(){
+  state=await request("state");cards=state.cards;saved=true;settingsDirty=false;
+  $("start").value=state.family?.start||state.today;
+  $("start").disabled=!!state.family;
+  $("people").replaceChildren();
+  if(state.family) state.family.people.forEach(person);else person();
+  $("settings").open=!state.plan;
+  $("catalogueTitle").textContent="Каталог · "+Object.keys(cards).length+" вариантов";
+  const stocks=new Map();
+  Object.values(cards).forEach(c=>c.lines.forEach(x=>stocks.set(x.stock,
+    x.name+" · "+units[x.unit]+(x.basis==="нетто"?" · нетто":""))));
+  $("stock").replaceChildren(...Array.from(stocks).sort((a,b)=>a[1].localeCompare(b[1],"ru")).map(([id,t])=>option(t,id)));
+  $("report").replaceChildren(...Object.entries(state.report).map(([name,s])=>{
+    const info=element("details");
+    info.append(element("summary",name+" · "+s.imported+" вариантов"),
+      element("p","Карт или идентификаторов "+(s.cards??s.expected??s.found)+" · разобрано "+s.found+" · дублей "+s.duplicates));
+    Object.entries(s.skipped).forEach(([ref,msg])=>info.append(element("div",ref+" · "+msg)));
+    return info;
+  }));
+  catalog();render();
+}
+run(load);

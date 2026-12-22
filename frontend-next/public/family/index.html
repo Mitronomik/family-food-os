@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Семейная неделя · FamilyFoodOS</title>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./family.css">
+<script defer src="./family.js"></script>
+</head><body>
+<header><b>FamilyFoodOS</b><span>Семейная неделя</span></header>
+<main>
+<p role="status" id="status">Загружаю каталог…</p>
+<details id="settings" open><summary>Семья и питание</summary>
+<form id="setup">
+<label>Начало недели<input id="start" type="date" required></label>
+<div id="people"></div>
+<p>Порция — множитель исходной порции. Дневные ориентиры можно оставить пустыми. Предпочтения и исключения перечисляйте через запятую. Исключения по названию учитываются для всей семьи. Укажите аллергию отдельно, чтобы заблокировать подбор при непроверенном составе.</p>
+<div class="bar"><button type="button" class="light" id="person">+ Участник</button>
+<button id="generate">Составить неделю</button></div>
+</form></details>
+<section id="workspace" hidden>
+<div class="bar"><h1 id="period"></h1><button id="save">Сохранить неделю</button></div>
+<nav id="tabs"></nav>
+<section id="menu"></section>
+<section id="purchases" hidden>
+<h2>Купить на неделю</h2>
+<p>Количество рассчитано после вычета пригодных запасов. Для нетто без данных об отходах указана съедобная масса. При покупке учтите очистку. Проверьте уже имеющиеся дома воду и приправы.</p>
+<div id="list"></div>
+<div class="bar"><button id="buy">Все оставшиеся куплены</button>
+<button id="close" class="light">Подтвердить расход и завершить неделю</button></div>
+</section>
+</section>
+<details id="pantry"><summary>Дома · остатки</summary>
+<form class="bar" id="addstock">
+<label>Продукт<select id="stock"></select></label>
+<label>Количество<input type="number" step=".001" min=".001" required id="amount"></label>
+<label>Годен до<input id="expires" type="date"></label><button>Добавить</button>
+</form><div id="lots"></div></details>
+<details id="catalogue"><summary id="catalogueTitle">Каталог</summary>
+<label>Поиск по блюду или ингредиенту<input type="search" id="search"></label>
+<div id="catalog"></div></details>
+<details><summary>Источники и пропуски</summary><div id="report"></div></details>
+<p>Бытовые оценки КБЖУ. Прочерк означает, что показатель неизвестен. Сверяйте состав с этикеткой, соблюдайте условия хранения и технологию приготовления. Данные хранятся на этом компьютере.</p>
+</main>
+<dialog id="recipe"><form method="dialog"><button class="light">Закрыть</button></form>
+<div id="detail"></div></dialog>
+</body></html>
