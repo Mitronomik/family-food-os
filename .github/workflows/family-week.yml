@@ -11,6 +11,9 @@ permissions:
   contents: read
 jobs:
   week:
+    concurrency:
+      group: family-week-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:

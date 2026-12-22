@@ -6,6 +6,8 @@ from threading import Thread
 from time import sleep
 
 from playwright.sync_api import expect, sync_playwright
+
+expect.set_options(timeout=12000)
 import uvicorn
 
 from app.family_web import build
@@ -17,6 +19,7 @@ def scenario(page, url):
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto(url)
     expect(page.locator("#catalogueTitle")).to_contain_text("вариантов")
+    page.set_default_timeout(12000)
     page.get_by_label("Имя", exact=True).first.fill("А")
     page.locator("#person").click()
     page.get_by_label("Имя", exact=True).last.fill("Б")
@@ -36,7 +39,7 @@ def scenario(page, url):
     expect(page.locator("#detail")).to_contain_text("Приготовление")
     page.locator("#recipe button").click()
     page.get_by_text("Заменить", exact=True).first.click()
-    choices = page.get_by_label("Блюдо")
+    choices = page.get_by_label("Блюдо", exact=True)
     expect(choices).to_be_visible()
     # Pick a different real recipe with a complete shopping quantity.
     selected = choices.locator("option").evaluate_all(

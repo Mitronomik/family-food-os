@@ -49,7 +49,8 @@ def test_week(tmp_path):
     stock = command(rev+1, "stock", amount="0.5", stock=row["stock"])
     assert api.post(url, json=dict(stock, expires=str(date.today()-timedelta(days=1)))).status_code == 409
     assert api.post(url, json=stock).is_success
-    assert D(api.get("/family-api/state").json()["result"]["shopping"][0]["covered"]) > 0
+    updated = api.get("/family-api/state").json()["result"]["shopping"]
+    assert any(x["stock"] == row["stock"] and D(x["covered"]) > 0 for x in updated)
     buy = command(rev+2, "buy")
     assert api.post(url, json=buy).is_success
     assert api.post(url, json=buy).is_success

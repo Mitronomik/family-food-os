@@ -215,9 +215,10 @@ class Catalogue:
                 continue
             page, amount, item, note, flags = row.split("|")
             n, unit = amount.split()
-            qty = None if "Q" in flags or n == "?" else D(Fraction(n).numerator) / D(Fraction(n).denominator)
+            qty = None if "-" in n or n == "?" else D(Fraction(n).numerator) / D(Fraction(n).denominator)
             if unit in ("cup", "tbsp", "tsp", "lb"):
-                qty *= D({"cup": "240", "tbsp": "15", "tsp": "5", "lb": "453.59237"}[unit])
+                if qty is not None:
+                    qty *= D({"cup": "240", "tbsp": "15", "tsp": "5", "lb": "453.59237"}[unit])
                 unit = "g" if unit == "lb" else "ml"
             suffix = " (по желанию)" if "O" in flags else ""
             label = FOODS[item]
