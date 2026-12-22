@@ -29,7 +29,7 @@ def package(target):
         "full-retained-recipe-catalogue-v1/fns430-ingredient-facts.txt",
         "v22-13-candidate-a/quantity-process-review.json",
     ))
-    for pattern in ("r2*/publication-specs.json", "r3*/publication-specs.json",
+    for pattern in ("data-corpus-v1-dc1/source-relationships-part*.csv", "r2*/publication-specs.json", "r3*/publication-specs.json",
                     "school2022-corpus-prepared-v2/revision-*.json",
                     "v22-13-map-a/recipe-candidates-part*.csv", "v22-13-map-a/ingredient-mapping-part*.csv"):
         paths.extend(str(p.relative_to(root)) for p in (root/"data/curation").glob(pattern))

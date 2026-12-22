@@ -48,7 +48,8 @@ def role(title, category):
     return {"Холодные блюда": "salad", "Блюда из яиц": "breakfast",
             "Блюда из творога, молока и молочных продуктов": "breakfast",
             "Блюда из круп и макаронных изделий": "side", "Гарниры": "side",
-            "Супы": "soup", "Напитки": "drink", "bread": "side",
+            "Супы": "soup", "Напитки": "drink", "Макаронные изделия":"side",
+            "Картофель, овощи и грибы":"side","Крупы и каши":"breakfast", "Блюда из творога":"breakfast", "bread": "side",
             "snack": "dessert", "beverage": "drink"}.get(
         category, category if category in {
             "side", "soup", "salad", "breakfast", "dessert", "drink"} else "main")

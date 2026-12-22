@@ -89,7 +89,8 @@ def build(path: Path, sources: Path | None = None):
     @app.post("/family-api/preview")
     def preview(body: Preview):
         if body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start
-                          or body.family.batch_grams != body.plan.batch_grams):
+                          or body.family.batch_grams != body.plan.batch_grams
+                          or body.family.batch_share != body.plan.batch_share):
             raise Problem("Профиль изменился. Сформируйте меню заново.")
         return jsonable_encoder(store.read(body), custom_encoder={Decimal: str})
 

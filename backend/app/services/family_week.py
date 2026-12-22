@@ -27,11 +27,13 @@ class Family(Request):
     people: list[Person] = Field(min_length=1, max_length=30)
     start: date
     batch_grams: int | None = Field(default=None, gt=0, le=10000)
+    batch_share: D | None = Field(default=None, gt=0, le=1, decimal_places=3)
 
 
 class Choice(Request):
     id: str
     sizes: list[D] = Field(min_length=1, max_length=30)
+    supplied: dict[int, D] = Field(default_factory=dict)
 
 
 class Plan(Family):
@@ -88,7 +90,7 @@ def eligible(cards, family):
     for cid, c in cards.items():
         text = searchable(c)
         if banned and (any(w in text for w in banned) or any(
-                re.search("смесь|соус|майонез|колбас|бульон|полуфабрикат|фарш готов|спред|приправ|заправк", key(x["name"]))
+                re.search("смесь|соус|майонез|колбас|бульон|полуфабрикат|фарш готов|спред|приправ|заправк|маргарин|масло салатное|сосиск|ветчин|колбас|сырок|консерв", key(x["name"]))
                 or x.get("opaque") or x["qty"] is None for x in c["lines"])):
             continue
         allowed[cid] = sum(w in text for w in likes)
@@ -99,14 +101,21 @@ def solve(cards, family):
     if family.start > date(9999, 12, 17):
         raise Problem("Выберите более раннюю дату.")
     scores = eligible(cards, family)
+    def multiplier(c):
+        if not c["batch"]:
+            return D(1)
+        if family.batch_grams and number(c["output"]):
+            return D(family.batch_grams)/D(c["output"])
+        return family.batch_share
+
     pools = defaultdict(list)
     for cid in scores:
         c = cards[cid]
         if c.get("historical"):
             continue
-        if c["batch"] and not (family.batch_grams and number(c["output"])):
+        if multiplier(c) is None:
             continue
-        if c["batch"] and any(not 0 < (p.servings*family.batch_grams/D(c["output"])).quantize(
+        if c["batch"] and any(not 0 < (p.servings*multiplier(c)).quantize(
                 D(".001")) <= 100 for p in family.people):
             continue
         if all(x["buy"] is not None for x in c["lines"]):
@@ -145,7 +154,7 @@ def solve(cards, family):
                         if value is None:
                             gaps += 1
                             continue
-                        amount = D(value) * (D(family.batch_grams)/D(c["output"]) if c["batch"] else 1)
+                        amount = D(value) * multiplier(c)
                         gaps += (abs(target - today[k] - amount) +
                                  abs(target * (day+1) - accumulated[k] - amount) / (day+1)) / target
                     rotation = sha256(f"{family.start}/{day}/{slot}/{cid}".encode()).hexdigest()
@@ -156,12 +165,12 @@ def solve(cards, family):
                 c = cards[cid]
                 selected.add(key(c["title"]))
                 used[key(c["title"])] += 1
-                multiplier = D(family.batch_grams)/D(c["output"]) if c["batch"] else D(1)
+                scale = multiplier(c)
                 for k, value in enumerate(c["macros"]):
                     if value is not None:
-                        today[k] += D(value)*multiplier
-                        accumulated[k] += D(value)*multiplier
-                servings = [(v*multiplier).quantize(D(".001")) for v in sizes]
+                        today[k] += D(value)*scale
+                        accumulated[k] += D(value)*scale
+                servings = [(v*scale).quantize(D(".001")) for v in sizes]
                 meal.append(Choice(id=cid, sizes=servings))
             meals.append(meal)
     return Plan(**family.model_dump(), meals=meals)
@@ -178,7 +187,7 @@ def calculate(cards, plan, inventory, today):
     for index, meal in enumerate(plan.meals):
         if not 1 <= len(meal) <= 8:
             raise Problem("В приёме должно быть от одного до восьми блюд.")
-        for choice in meal:
+        for position, choice in enumerate(meal):
             if choice.id not in allowed:
                 raise Problem("Блюдо недоступно с текущими исключениями.")
             if len(choice.sizes) != len(plan.people) or any(
@@ -188,14 +197,20 @@ def calculate(cards, plan, inventory, today):
             c = cards[choice.id]
             factor = sum(choice.sizes) / D(c["base"])
             quantities = []
-            for line in c["lines"]:
+            for i, qty in choice.supplied.items():
+                if (i<0 or i>=len(c["lines"]) or c["lines"][i]["buy"] is not None
+                        or not 0 < qty <= 1000000 or qty != qty.quantize(D(".001"))):
+                    raise Problem("Можно уточнить только отсутствующее количество в исходной закладке.")
+            for i,line in enumerate(c["lines"]):
                 stock = line["stock"]
                 labels[stock] = line
-                if line["buy"] is None:
-                    unknown.append([c["title"], line["name"]])
+                raw = line["buy"] if line["buy"] is not None else choice.supplied.get(i)
+                if raw is None:
+                    unknown.append([c["title"], line["name"],index,position,i])
                 else:
-                    demand[stock][index//3] += D(line["buy"]) * factor
-                quantities.append(None if line["qty"] is None else D(line["qty"]) * factor)
+                    demand[stock][index//3] += D(raw) * factor
+                qty = line["qty"] if line["qty"] is not None else choice.supplied.get(i)
+                quantities.append(None if qty is None else D(qty) * factor)
             nutrients = [[None if v is None and amount else D(v or 0) * amount
                           for v in c["macros"]] for amount in choice.sizes]
             dishes.append(dict(index=index, id=choice.id, quantities=quantities,

@@ -63,6 +63,7 @@ def load_local(c, sources):
                 # A corrupt optional workbook or PDF must not publish half a delivery.
                 c.stats[label]["skipped"]["архив"] = "Ошибка чтения комплекта · " + type(exc).__name__
     bounded(c, names)
+    dc1(c)
     assembly(c,index)
     audit(c,index)
     if not c.technology:
@@ -403,8 +404,11 @@ def assembly(c,index):
                     unit = "g" if u in ("oz","lb") else "ml"
                 else:
                     qty,unit = None,"pcs"
-            lines.append(c.line(x["name_ru"],qty,unit,code=x["food_code"],
-                                note=x["name_ru"]+(" (необязательно)" if not x["required"] else "")))
+            line = c.line(x["name_ru"],qty,unit,code=x["food_code"],
+                          note=x["name_ru"]+(" (необязательно)" if not x["required"] else ""))
+            line["opaque"] = (not x["food_code"] or bool(x["issue_ru"])
+                              or bool(re.search("маргарин|масло салатное|майонез",key(x["name_ru"]))))
+            lines.append(line)
         c.add("R1",ref,titles[ref],"side" if ref in ("R1-13","R1-15","R1-22") else "main",
               lines,base=batch["source_servings"],url=r["source_url"])
     r4 = read(c.cur / "recipe-assembly-a-r4-n50200/quantity-authority.json")
@@ -425,10 +429,10 @@ def assembly(c,index):
                 c.stats["R3"]["duplicates"]+=1
             else:
                 c.stats["R3"]["skipped"][ref]="Неполная рецептура · " + item["availability"]
-        if cohort in ("USSR82_PR70_historical","RECIPE_ASSEMBLY_RECOVERY_review"):
-            tag = "PR70" if cohort=="USSR82_PR70_historical" else "Recovery"
+        if cohort=="RECIPE_ASSEMBLY_RECOVERY_review":
+            tag = "Recovery"
             c.stats[tag]["found"]+=1
-            if tag=="PR70" or ref=="R1-05":
+            if ref=="R1-05":
                 c.stats[tag]["duplicates"]+=1
             else:
                 c.stats[tag]["skipped"][ref]="Ссылка без полной карты"
@@ -448,7 +452,10 @@ def audit(c, index):
         if cohort=="DC4_other":
             ref = ("303_VARIANT_III" if ref=="BOILED_CHICKEN_MAIN_PRODUCT"
                    else next((card["ref"] for card in c.cards.values() if card["title"]=="Бутерброд с сыром"),ref))
-        if (cohort=="USSR82_PR70_historical" or
+        if cohort=="USSR82_v22_13_index" and ref in c.stats["СССР-1982"]["skipped"]:
+            row["missing"].append(ref)
+            continue
+        if (cohort=="USSR82_PR70_historical" and ref in c.pr70_same or
                 cohort=="RECIPE_ASSEMBLY_RECOVERY_review" and ref=="R1-05" or
                 cohort=="RECIPE_ASSEMBLY_R3_review" and ref=="R3-02" or
                 cohort=="RECIPE_ASSEMBLY_R1_review" and any(
@@ -462,3 +469,55 @@ def audit(c, index):
         else:
             row["missing"].append(ref)
     c.retained = dict(retained)
+
+
+
+def dc1(c):
+    """Expand only declared alternatives. The v22.5 and v22.13 IDs alone do not prove equality."""
+    from app.services.family_catalogue import digest
+
+    def signature(ref, lines):
+        return ref, tuple(sorted((key(x["name"]), x["unit"], number(x["qty"]), x["basis"])
+                                 for x in lines))
+
+    known = {signature(x["ref"], x["lines"]):x for x in c.cards.values()
+             if x["source"]=="СССР-1982" and all(number(t["qty"]) is not None for t in x["lines"])}
+    grouped = defaultdict(list)
+    for path in sorted((c.cur / "data-corpus-v1-dc1").glob("source-relationships-part*.csv")):
+        for x in table(path):
+            grouped[x["source_recipe_id"],x["variant"]].append(x)
+    stats = c.stats["PR70"]
+    stats["cards"] = len({ref for ref,variant in grouped})
+    stats["lines"] = sum(len(rows) for rows in grouped.values())
+    c.pr70_same = {ref for ref,variant in grouped}
+    for (ref,variant),rows in grouped.items():
+        fixed,choices = [],defaultdict(list)
+        for x in rows:
+            if x["choice_group"]:
+                choices[x["choice_group"]].append(x)
+            elif x["optional"]=="YES":
+                choices[x["resolved_ingredient_id"]].extend([None,x])
+            else:
+                fixed.append(x)
+        for selection in product(*choices.values()):
+            branch = fixed+[x for x in selection if x]
+            lines = []
+            for x in branch:
+                name = x["v22_5_canonical_ingredient"]
+                line = c.line(name,number(x["amount_g"]),net=True,note=x["original_ingredient"])
+                line["opaque"] = not line["code"] or "или" in key(x["original_ingredient"]).split()
+                if x["resolved_ingredient_id"] in {"ING-0014","ING-0069"}:
+                    line["stock"] = digest([line["stock"],x["resolved_ingredient_id"]])
+                lines.append(line)
+            options = [x["v22_5_canonical_ingredient"] if x else "без добавки" for x in selection]
+            description = " · ".join([variant]+options)
+            first = rows[0]
+            match = known.get(signature(ref,lines))
+            if match:
+                stats["found"] += 1
+                stats["duplicates"] += 1
+                match["aliases"].append(["PR70",ref,description])
+                continue
+            c.pr70_same.discard(ref)
+            c.add("PR70",ref,first["recipe_name"],first["category"],lines,
+                  variant=description, url=first["relationship_source_url"],batch=True)

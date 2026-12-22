@@ -65,6 +65,7 @@ def scenario(page, url):
     expect(page.locator("#status")).to_contain_text("Расход учтён")
     page.locator("#people button").last.click()
     page.locator("#batch").fill("150")
+    page.locator("#share").fill("0.1")
     page.locator("#generate").click()
     expect(page.locator("#menu .macro b")).to_have_count(1)
     expect(page.locator("#period")).not_to_have_text(first)

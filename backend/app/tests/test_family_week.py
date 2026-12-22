@@ -23,7 +23,12 @@ def test_week(tmp_path):
     assert state["report"]["МР-2019"]["cards"] == 214
     assert state["report"]["FNS430"]["found"] == 41
     assert state["report"]["FNS430"]["duplicates"] == 2
-    assert len(state["cards"]) > 300
+    assert state["report"]["PR70"]["cards"]==68
+    assert state["report"]["PR70"]["lines"]==991
+    assert state["retained"]["USSR82_PR70_historical"]["matched"]>=66
+    salad = next(x for x in state["cards"].values() if x["ref"]=="USSR82-55")
+    assert [D(x["qty"]) for x in salad["lines"]]==[810,200]
+    assert len(state["cards"]) > 500
     assert not any(line["name"].lower() in {"привар", "варка крупным куском",
                                             "филе без кожи, костей", "мясо бескостное"}
                    for c in state["cards"].values() for line in c["lines"])
@@ -34,6 +39,10 @@ def test_week(tmp_path):
     assert len(plan["meals"]) == 21
     assert len(preview["result"]["days"]) == 7
     assert not preview["result"]["unknown"]
+    import copy
+    override = copy.deepcopy(plan)
+    override["meals"][0][0]["supplied"] = {"0":"100"}
+    assert api.post("/family-api/preview", json=dict(family=family,plan=override)).status_code==409
     assert all("рыб" not in state["cards"][d["id"]]["title"].lower()
                for d in preview["result"]["dishes"])
     url = "/family-api/commit"
@@ -104,7 +113,8 @@ def test_restrictions_and_rollback(tmp_path, monkeypatch):
     url = "/family-api/commit"
     profile = dict(start=s["today"], people=[dict(name="А", servings=1, goals=[None]*4, avoid="лук")])
     data = api.post("/family-api/preview", json=dict(family=profile)).json()
-    assert not any(s["cards"][cid]["ref"]=="FNS430:p14" for cid in data["allowed"])
+    assert not any(s["cards"][cid]["ref"] in {"FNS430:p14","R1-22","R1-15"}
+                   for cid in data["allowed"])
     plan = data["plan"]
     save = dict(action="save",key=str(uuid4()),revision=s["revision"],plan=plan)
     assert api.post(url,json=save).is_success

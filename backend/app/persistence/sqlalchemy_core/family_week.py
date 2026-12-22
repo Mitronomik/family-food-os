@@ -108,7 +108,7 @@ class Session:
         if self.profile:
             state["family"] = self.profile.model_dump(mode="json")
         if self.plan:
-            state["family"] = dict(people=self.plan.people, batch_grams=self.plan.batch_grams,
+            state["family"] = dict(people=self.plan.people, batch_grams=self.plan.batch_grams, batch_share=self.plan.batch_share,
                                    start=self.plan.start + timedelta(
                 days=7 if self.closed else 0))
         plan = plan or (None if self.closed else self.plan)
@@ -142,7 +142,8 @@ class Session:
             if not cmd.plan:
                 raise Problem("Нет плана.")
             if self.profile and (cmd.plan.people != self.profile.people or cmd.plan.start != self.profile.start
-                                 or cmd.plan.batch_grams != self.profile.batch_grams):
+                                 or cmd.plan.batch_grams != self.profile.batch_grams
+                                 or cmd.plan.batch_share != self.profile.batch_share):
                 raise Problem("Сначала обновите семейные настройки.")
             if self.plan and cmd.plan.people != self.plan.people:
                 raise Problem("Сначала обновите семейные настройки.")

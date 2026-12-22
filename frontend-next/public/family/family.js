@@ -60,7 +60,7 @@ function family() {
             avoid:v[6],like:v[7],allergies:v[8]};
   });
   if (!people.length) throw Error("Добавьте участника.");
-  return {people,start:$("start").value,batch_grams:+$("batch").value||null};
+  return {people,start:$("start").value,batch_grams:+$("batch").value||null,batch_share:$("share").value||null};
 }
 function dirty() {
   settingsDirty = true;
@@ -117,6 +117,7 @@ function detail(c,d) {
     const amount = d ? d.quantities[i] : x.qty;
     root.append(element("div",x.name+" · "+fmt(amount)+" "+units[x.unit],"row"));
     if(x.note) root.append(element("small",x.note));
+    if(d && x.buy==null && amount!=null) root.append(element("small"," · количество указано семьёй"));
   });
   if (d) d.nutrients.forEach((v,i)=>root.append(element("p",state.plan.people[i].name+" · "+macros(v))));
   root.append(element("h3","Приготовление"),element("div",c.steps||"В доступной записи нет технологии. Перед приготовлением откройте исходную карту."));
@@ -168,11 +169,12 @@ function renderMenu() {
           const chosen=cards[select.value], entry=next.meals[index][k];
           if (chosen.batch) {
             const scale=chosen.output && p.batch_grams?p.batch_grams/chosen.output:null;
-            const requested=scale || Number(prompt("Введите долю исходной партии на одну базовую порцию. Выход, г — "+fmt(chosen.output)));
+            const requested=scale || +p.batch_share || Number(prompt("Введите долю исходной партии на одну базовую порцию. Выход, г — "+fmt(chosen.output)));
             if (!requested) throw Error("Без указанной доли партии прежнее блюдо сохранено.");
             entry.sizes=p.people.map(a=>(+a.servings*requested).toFixed(3));
           } else if (c.batch) entry.sizes=p.people.map(a=>a.servings);
           entry.id=select.value;
+          entry.supplied={};
         })),button("Отмена",render,"light"));
         replace.replaceWith(panel); filter.focus();
       },"light");
@@ -186,7 +188,14 @@ function renderMenu() {
 function renderShopping(){
   const root=$("list"), r=state.result;
   root.replaceChildren();
-  r.unknown.forEach(([dish,food])=>root.append(element("p","Уточните количество или замените блюдо · "+dish+" · "+food)));
+  r.unknown.forEach(([dish,food,slot,k,i])=>{
+    const row=element("div",null,"row"), c=cards[state.plan.meals[slot][k].id];
+    row.append(element("span","День "+(1+Math.floor(slot/3))+" · "+dish+" · "+food));
+    const x=input(row,"На исходную закладку, "+units[c.lines[i].unit],"number","");
+    x.min=".001";
+    row.append(button("Уточнить",()=>edit(p=>{p.meals[slot][k].supplied[i]=x.value;}),"light"));
+    root.append(row);
+  });
   let pending=0;
   r.shopping.forEach(x=>{
     const row=element("div",null,"row"), name=element("span");
@@ -231,6 +240,7 @@ $("search").oninput=catalog;
 async function load(){
   state=await request("state");cards=state.cards;saved=true;settingsDirty=false;
   $("batch").value=state.family?.batch_grams??"";
+  $("share").value=state.family?.batch_share??"";
   $("tech").hidden=!state.technology.length;
   $("route").replaceChildren(...state.technology.map((r,i)=>option(
     [r.product_ru,r.method,r.input_basis+" → "+r.output_basis,r.technology_id].join(" · "),i)));
