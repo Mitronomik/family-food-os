@@ -1,0 +1,192 @@
+"""One local database per family. No caller-supplied tenant or inventory identifiers."""
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal as D, ROUND_CEILING
+import json
+from typing import Literal
+from uuid import UUID, uuid4
+
+from sqlalchemy import text
+
+from app.domain.food_ingredients import FoodIngredient, normalize_unicode_search_key
+from app.domain.households import Household
+from app.domain.pantry import PantryItem, PantryLocation, PantryMovement, PantryMovementType
+from app.domain.units import UnitCode
+from app.persistence.sqlalchemy_core.food_ingredient_repositories import SqlAlchemyFoodIngredientRepository
+from app.persistence.sqlalchemy_core.household_repositories import SqlAlchemyHouseholdRepository
+from app.persistence.sqlalchemy_core.pantry_repositories import (
+    SqlAlchemyPantryItemRepository, SqlAlchemyPantryMovementRepository,
+)
+from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope, SqlAlchemyUnitOfWork
+from app.services.family_catalogue import digest, dump
+from app.services.family_week import Family, Plan, Problem, calculate, eligible, solve
+
+
+def query(db, sql, **params):
+    return db.execute(text(sql), params)
+
+
+def install(engine, catalogue):
+    now = datetime.now(timezone.utc)
+    signature = digest([catalogue.cards, catalogue.stats])
+    with SqlAlchemyUnitOfWork(engine) as u:
+        db = u.adapter_connection
+        query(db, "UPDATE family_space SET revision=revision")
+        old = query(db, "SELECT signature FROM family_space").scalar()
+        if old == signature:
+            return
+        if not old:
+            household = Household(uuid4(), "Моя семья", "Europe/Moscow", None, None, None, now, now)
+            SqlAlchemyHouseholdRepository(db).add_household(household)
+            query(db, "INSERT INTO family_space VALUES(1,:h,0,'{}','')", h=household.id.hex)
+        query(db, "UPDATE family_recipe SET active=0")
+        foods = SqlAlchemyFoodIngredientRepository(db)
+        known = set(query(db, "SELECT stock FROM family_stock").scalars())
+        for card in catalogue.cards.values():
+            query(db, """INSERT INTO family_recipe VALUES(:id,:body,1)
+                  ON CONFLICT(id) DO UPDATE SET active=1""", id=digest(card), body=dump(card))
+            for line in card["lines"]:
+                stock = line["stock"]
+                if stock in known:
+                    continue
+                name = line["name"][:110] + " · " + stock[:12]
+                food = FoodIngredient(
+                    uuid4(), "FAMILY_" + stock.upper(), name, normalize_unicode_search_key(name),
+                    "staples", UnitCode(line["unit"]), None, None, False, (), None, True, now, now)
+                foods.add(food)
+                query(db, "INSERT INTO family_stock VALUES(:stock,:food,:body)",
+                      stock=stock, food=food.id.hex, body=dump(line))
+                known.add(stock)
+        query(db, """UPDATE family_space SET report=:r, signature=:s, revision=revision+1""",
+              r=dump(catalogue.stats), s=signature)
+        u.commit()
+
+
+class Session:
+    def __init__(self, db):
+        self.db = db
+        self.now = datetime.now(timezone.utc)
+        self.today = self.now.astimezone().date()
+        h, self.revision, report = query(db, "SELECT household,revision,report FROM family_space").one()
+        self.h = UUID(h)
+        self.report = json.loads(report)
+        self.cards = {}
+        for body in query(db, "SELECT body FROM family_recipe WHERE active=1 ORDER BY id").scalars():
+            card = json.loads(body)
+            self.cards[card["id"]] = card
+        self.stocks = {s: (UUID(f), json.loads(b)) for s, f, b in
+                       query(db, "SELECT stock,food_id,body FROM family_stock")}
+        self.items = SqlAlchemyPantryItemRepository(db)
+        self.moves = SqlAlchemyPantryMovementRepository(db)
+        last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
+        self.plan = Plan.model_validate_json(last.plan) if last else None
+        self.closed = bool(last and last.closed)
+
+    def inventory(self):
+        names = {food: s for s, (food, _) in self.stocks.items()}
+        return [(names[x.food_ingredient_id], x) for x in self.items.list_items(self.h)
+                if x.food_ingredient_id in names]
+
+    def view(self, plan=None):
+        lots = self.inventory()
+        state = dict(revision=self.revision, today=self.today, report=self.report, closed=self.closed,
+                     inventory=[dict(stock=s, name=self.stocks[s][1]["name"], unit=x.unit,
+                                     quantity=x.quantity, expires=x.expires_on) for s, x in lots])
+        if self.plan:
+            state["family"] = dict(people=self.plan.people, start=self.plan.start + timedelta(
+                days=7 if self.closed else 0))
+        plan = plan or (None if self.closed else self.plan)
+        if plan:
+            state.update(plan=plan.model_dump(mode="json"), allowed=list(eligible(self.cards, plan)),
+                         result=calculate(self.cards, plan, lots, self.today)[0])
+        return state
+
+    def add(self, stock, amount, expires):
+        food, line = self.stocks[stock]
+        if expires and expires < self.today:
+            raise Problem("Срок годности истёк.")
+        item = PantryItem(uuid4(), self.h, food, amount, UnitCode(line["unit"]),
+                          PantryLocation.PANTRY, False, self.today, None, expires, self.now, self.now)
+        self.items.add(item)
+        self.movement(item, PantryMovementType.ADD, amount)
+
+    def movement(self, item, kind, amount):
+        self.moves.add(PantryMovement(uuid4(), self.h, item.id, kind, amount,
+                                      item.unit, self.now, self.now))
+
+    def apply(self, cmd):
+        if cmd.action == "save":
+            if not cmd.plan:
+                raise Problem("Нет плана.")
+            if self.plan:
+                start = self.plan.start + timedelta(days=7 if self.closed else 0)
+                if cmd.plan.start != start:
+                    raise Problem("Сначала завершите текущую неделю. Следующая начнётся " + str(start))
+            calculate(self.cards, cmd.plan, self.inventory(), self.today)
+            self.plan = cmd.plan
+            self.closed = False
+        elif cmd.action == "stock":
+            if not cmd.amount or cmd.stock not in self.stocks:
+                raise Problem("Выберите продукт и количество.")
+            self.add(cmd.stock, cmd.amount, cmd.expires)
+            return
+        else:
+            if not self.plan or self.closed:
+                raise Problem("Сохраните открытую неделю.")
+            inventory = self.inventory()
+            result, consume = calculate(self.cards, self.plan, inventory, self.today)
+            pending = [row for row in result["shopping"] if row["buy"] > 0]
+            if cmd.action == "buy":
+                rows = [row for row in pending if not cmd.stock or row["stock"] == cmd.stock]
+                if not rows:
+                    raise Problem("Покупка уже учтена или отсутствует.")
+                for row in rows:
+                    self.add(row["stock"], row["buy"], cmd.expires)
+                return
+            if pending or result["unknown"]:
+                raise Problem("Остались покупки или неуказанные количества. Уточните блюда.")
+            for _, item in inventory:
+                if item.id in consume:
+                    qty = consume[item.id].quantize(D(".001"), rounding=ROUND_CEILING)
+                    if not self.items.decrease_quantity_if_sufficient(
+                            self.h, item.id, qty, expected_quantity=item.quantity, updated_at=self.now):
+                        raise Problem("Остатки изменились.")
+                    self.movement(item, PantryMovementType.CONSUMPTION, qty)
+            self.closed = True
+        query(self.db, "INSERT INTO family_history VALUES(:r,:plan,:closed,:ts)",
+              r=self.revision+1, plan=self.plan.model_dump_json(), closed=int(self.closed),
+              ts=self.now.isoformat())
+
+
+class Store:
+    def __init__(self, engine):
+        self.engine = engine
+
+    def read(self, request=None):
+        with SqlAlchemyReadOnlyScope(self.engine) as scope:
+            s = Session(scope.adapter_connection)
+            if request is None:
+                return dict(s.view(), cards=s.cards)
+            plan = request.plan or solve(s.cards, request.family)
+            return s.view(plan)
+
+    def write(self, cmd):
+        with SqlAlchemyUnitOfWork(self.engine) as u:
+            db = u.adapter_connection
+            query(db, "UPDATE family_space SET revision=revision")
+            fingerprint = digest(cmd.model_dump(mode="json"))
+            receipt = query(db, "SELECT * FROM family_receipt WHERE request_key=:k",
+                            k=cmd.key.hex).first()
+            if receipt:
+                if receipt.fingerprint != fingerprint:
+                    raise Problem("Этот запрос уже использован для другой операции.")
+                return json.loads(receipt.result)
+            s = Session(db)
+            if cmd.revision != s.revision:
+                raise Problem("Данные изменились. Обновите страницу.")
+            s.apply(cmd)
+            query(db, "UPDATE family_space SET revision=revision+1")
+            result = dict(revision=s.revision+1, action=cmd.action)
+            query(db, "INSERT INTO family_receipt VALUES(:k,:f,:r)", k=cmd.key.hex,
+                  f=fingerprint, r=dump(result))
+            u.commit()
+            return result

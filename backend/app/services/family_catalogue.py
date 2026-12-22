@@ -1,0 +1,412 @@
+"""Offline adapters. No network calls, edits to the source files or strict publications."""
+import csv
+import hashlib
+import json
+import re
+from collections import defaultdict
+from decimal import Decimal as D
+from fractions import Fraction
+from pathlib import Path
+
+
+def dump(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def digest(value):
+    return hashlib.sha256(dump(value).encode()).hexdigest()
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def table(path):
+    with path.open(encoding="utf-8-sig") as src:
+        return list(csv.DictReader(src))
+
+
+def number(value):
+    s = str(value).strip().replace(",", ".")
+    return D(s) if re.fullmatch(r"\d+(?:\.\d+)?", s) else None
+
+
+def key(name):
+    return " ".join(name.casefold().replace("ё", "е").strip(" .*").split())
+
+
+def role(title, category):
+    t = key(title)
+    for pattern, kind in (
+        ("^суп|борщ|^щи |рассольник|^уха ", "soup"),
+        ("салат|винегрет", "salad"),
+        ("^каша|^омлет|^яйц|^сырник|^блин|^олад|^яичниц", "breakfast"),
+        ("^компот|^чай|^какао|^кисель|^сок", "drink"),
+    ):
+        if re.search(pattern, t):
+            return kind
+    return {"Холодные блюда": "salad", "Блюда из яиц": "breakfast",
+            "Блюда из творога, молока и молочных продуктов": "breakfast",
+            "Блюда из круп и макаронных изделий": "side", "Гарниры": "side",
+            "Супы": "soup", "Напитки": "drink", "bread": "side",
+            "snack": "dessert", "beverage": "drink"}.get(
+        category, category if category in {
+            "side", "soup", "salad", "breakfast", "dessert", "drink"} else "main")
+
+
+class Catalogue:
+    def __init__(self, data: Path):
+        self.data = data
+        self.cur = data / "curation"
+        self.cards = {}
+        self.seen = {}
+        self.stats = defaultdict(lambda: dict(found=0, imported=0, duplicates=0, skipped={}))
+        foods = data / "seed/food_ingredients"
+        self.foods = {x["canonical_code"]: x for x in table(foods / "ingredients.csv")}
+        self.by_name = {key(f["canonical_name"]): code for code, f in self.foods.items()}
+        self.fdc = {x["canonical_code"]: x for x in table(foods / "nutrition.csv")}
+        self.panels = read(self.cur / "declared-macros-v1/portions.json")
+
+    def line(self, name, qty, unit="g", *, gross=None, net=False, code=None, note=""):
+        code = code or self.by_name.get(key(name))
+        food = self.foods.get(code, {})
+        edible = number(food.get("edible_fraction"))
+        buy = gross if gross is not None else qty
+        basis = "брутто" if gross is not None else "по карте"
+        if gross is None and net and qty is not None:
+            if edible and edible <= 1:
+                buy, basis = qty / edible, "из нетто"
+            else:
+                basis = "нетто"
+        name = food.get("canonical_name", name)
+        stock = key(name), unit, "нетто" if basis == "нетто" else "как указано"
+        return dict(name=name, qty=qty, unit=unit, buy=buy, basis=basis, note=note,
+                    code=code, stock=digest(stock)[:32])
+
+    def estimates(self, lines, base):
+        values = []
+        for field in ("kcal", "protein_g", "fat_g", "carbohydrates_g"):
+            total = D(0)
+            for x in lines:
+                profile = self.fdc.get(x["code"], {})
+                value = number(profile.get(field))
+                grams = x["qty"] if x["unit"] == "g" else None
+                if x["unit"] == "ml" and x["qty"] is not None:
+                    density = number(self.foods.get(x["code"], {}).get("density_g_per_ml"))
+                    if density:
+                        grams = x["qty"] * density
+                if value is None or grams is None or not number(profile.get("basis_grams")):
+                    total = None
+                    break
+                total += value * grams / D(profile["basis_grams"])
+            values.append(total / base if total is not None else None)
+        return values
+
+    def add(self, source, ref, title, category, lines, *, base=1, output=None,
+            macros=(), steps="", url="", variant="", original="", batch=False):
+        stat = self.stats[source]
+        stat["found"] += 1
+        if not title or not lines or not number(base):
+            stat["skipped"][ref] = "Нет состава или базы расчёта"
+            return
+        base = number(base)
+        parts = sorted((x["stock"], str(x["qty"]), str(x["buy"]), x["note"]) for x in lines)
+        identity = digest([key(title), parts, base, key(steps), output])
+        if identity in self.seen:
+            stat["duplicates"] += 1
+            self.cards[self.seen[identity]]["aliases"].append([source, ref, variant])
+            return
+        estimates = self.estimates(lines, base)
+        values = [number(v) for v in macros] or [None] * 4
+        card = dict(source=source, ref=ref, title=title.strip(), role=role(title, category),
+                    lines=lines, base=base, output=number(output), variant=variant,
+                    macros=[v if v is not None else e for v, e in zip(values, estimates)],
+                    from_ingredients=[v is None and e is not None for v, e in zip(values, estimates)],
+                    steps=steps, url=url, aliases=[], original=original, batch=batch)
+        cid = digest(card)
+        self.seen[identity] = cid
+        self.cards[cid] = dict(card, id=cid)
+        stat["imported"] += 1
+
+    def mr(self):
+        src = read(self.data / "seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json")
+        for card in src["cards"]:
+            raw = card["raw_card_text"]
+            ref = card["source_section_code"] + "/" + str(card["source_card_code"])
+            block, rest = raw.split("лет и старше\n", 1)[1].split("Выход готовой", 1)
+            rows = []
+            for token in block.strip().splitlines():
+                if number(token) is not None:
+                    rows[-1][1].append(number(token))
+                elif token.strip():
+                    rows.append((token.strip(), []))
+            out = rest.strip().splitlines()[1:4]
+            nutrients = raw.split("\nFe\n")[-1].strip().splitlines()
+            for i, size in enumerate(("3–6", "7–11", "12+")):
+                lines = []
+                for name, masses in rows:
+                    if name.startswith(("Масса ", "Привар", "Выход", "или", "Соус:")):
+                        continue
+                    qty = masses[i] if len(masses) >= 3 else None
+                    if qty != 0:
+                        lines.append(self.line(name, qty, net=True))
+                output = number(out[i]) if i < len(out) else None
+                panels = [nutrients[k:k+13] for k in range(0, len(nutrients)-12, 13)
+                          if output and number(nutrients[k]) == output]
+                values = ()
+                if len(panels) == 1:
+                    values = [panels[0][j] for j in (4, 1, 2, 3)]
+                self.add("МР-2019", ref, card["name_ru"], card["category_ru"], lines,
+                         variant="Колонка " + size, steps=card["technology_text_ru"] or "",
+                         output=output, macros=values, url=card["source_page_url"])
+        self.stats["МР-2019"]["cards"] = len(src["cards"])
+
+    def seeds(self):
+        self.seed_ids = {}
+        recipes = read(self.data / "seed/recipes/recipes.json")["recipes"]
+        for directory in ("r3a-school2022-main-batch", "r3b-school2022-breakfast-batch"):
+            specs = read(self.cur / directory / "publication-specs.json")
+            recipes.extend(r["trusted_recipe_seed"] for r in specs["recipes"].values())
+        for r in recipes:
+            v = r["version"]
+            ref = v["source_recipe_id"]
+            school = ref.startswith("ru-school2022:")
+            panel = self.panels.get(r["canonical_code"], {})
+            lines = []
+            for x in v["ingredients"]:
+                code = x["food_ingredient_code"]
+                note = x["source_amount_text"] or ""
+                gross = re.search(r"брутто ([\d.,]+)", note)
+                lines.append(self.line(note.split(":")[0] or code, number(x["quantity"]),
+                                       x["unit"], code=code, net=school, note=note,
+                                       gross=number(gross[1]) if gross else None))
+            title = r["canonical_name"]
+            self.add("School2022" if school else "Seed", ref, TITLES.get(title, title),
+                     v["meal_type_code"], lines, base=v["base_servings"], url=v["source_url"],
+                     macros=panel.get("lexemes", ()), output=panel.get("output_g"),
+                     steps="\n".join(v["steps"]), original=title)
+            self.seed_ids[ref] = next(reversed(self.cards))
+        batch = read(self.cur / "r3c-post-r3b-catalogue-gate/frozen-batch.json")
+        for r in batch["selected"]:
+            ref = r["source_recipe_id"]
+            if ref in self.seed_ids:
+                continue
+            lines = [self.line(x["source_label"], number(x["net_g"]), net=True,
+                               gross=number(x["gross_g"]), code=x["food_code"])
+                     for x in r["ingredients"]]
+            panel = self.panels.get(r["canonical_code"], {})
+            self.add("School2022", ref, r["canonical_name"], r["meal_type_code"], lines,
+                     output=r["source_output_g"], steps="\n".join(r["consumer_steps_ru"]),
+                     macros=panel.get("lexemes", [r["energy_kcal"], None, None, None]))
+            self.seed_ids[ref] = next(reversed(self.cards))
+
+    def fns(self):
+        path = self.cur / "full-retained-recipe-catalogue-v1"
+        src = read(path / "fns430-source-native.json")
+        lines = defaultdict(list)
+        for row in (path / "fns430-ingredient-facts.txt").read_text().splitlines():
+            if not row or row.startswith("#"):
+                continue
+            page, amount, item, note, flags = row.split("|")
+            n, unit = amount.split()
+            qty = None if n == "?" else D(Fraction(n).numerator) / D(Fraction(n).denominator)
+            if unit in ("cup", "tbsp", "tsp", "lb"):
+                qty *= D({"cup": "240", "tbsp": "15", "tsp": "5", "lb": "453.59237"}[unit])
+                unit = "g" if unit == "lb" else "ml"
+            suffix = " (по желанию)" if "O" in flags else ""
+            label = FOODS[item]
+            if unit not in ("ml", "g"):
+                if unit != "piece":
+                    label += " · " + UNITS[unit]
+                unit = "pcs"
+            line = self.line(label, qty, unit, note=" ".join([amount, item, note]) + suffix)
+            if "D" in flags or "B" in flags or "X" in flags:
+                line["stock"] = digest([line["stock"], note])[:32]
+            lines["FNS430:p" + page].append(line)
+        for r in src["rows"]:
+            ref = r["source_id"]
+            panel = r["source_native_panel_lexemes"]
+            macros = [panel[k] for k in ("energy_kcal", "protein_g", "fat_g", "carbohydrate_g")]
+            other = self.seed_ids.get(r["existing_pr4_data2_source_id"])
+            if other:
+                self.cards[other]["aliases"].append(["FNS430", ref, ""])
+                self.cards[other]["macros"] = list(map(number, macros))
+                self.stats["FNS430"]["found"] += 1
+                self.stats["FNS430"]["duplicates"] += 1
+                continue
+            title = r["title_source"]
+            self.add("FNS430", ref, TITLES[title], r["source_section"], lines[ref],
+                     base=r["declared_servings"], output=r["declared_portion_g"],
+                     url=src["source_url"] + "#page=" + str(r["printed_card_pages"][0]),
+                     macros=macros, original=title)
+
+
+UNITS = {"unspecified": "уточнить", "can": "банка", "handful": "горсть",
+         "package": "упаковка", "stalk": "стебель", "ear": "початок", "slice": "ломтик",
+         "leaf": "лист", "head": "головка", "clove": "зубчик"}
+TITLES = {
+    "Corn and Edamame Blend": "Кукуруза с эдамаме",
+    "Heavenly Deviled Eggs": "Фаршированные яйца",
+    "Tabbouleh": "Табуле",
+    "Beyond Basic Grilled Cheese": "Горячий бутерброд с сыром",
+    "Creamy Coleslaw": "Капустный салат со сливочной заправкой",
+    "Scrambled Eggs with Spinach": "Яичница со шпинатом",
+    "Applesauce": "Яблочное пюре",
+    "Spanish Frittata": "Испанская фриттата",
+    "Baked Lentils Casserole": "Чечевичная запеканка",
+    "Fresh Tomato Salsa": "Сальса из свежих томатов",
+    "Garden Pasta Salad": "Салат из пасты и овощей",
+    "Spinach Salad with Apples and Raisins": "Шпинат с яблоками и изюмом",
+    "Peach Crisp": "Персики с хрустящей корочкой",
+    "Seared Greens": "Обжаренная зелень",
+    "Somali Summer Salad": "Сомалийский летний салат",
+    "Orange Pork Chops": "Свиные отбивные с апельсином",
+    "Butternut Squash Soup": "Суп из мускатной тыквы",
+    "Overnight Oats - Cinnamon Apple": "Ночная овсянка с яблоком и корицей",
+    "Simple Green Smoothie": "Зелёный смузи",
+    "Grilled Fruit": "Фрукты на гриле",
+    "Spinach and Cauliflower Smoothie": "Смузи со шпинатом и цветной капустой",
+    "Pear in Orange Sauce": "Груша в апельсиновом соусе",
+    "Spring Vegetable Saute": "Соте из весенних овощей",
+    "Oven Fried Fish": "Рыба в духовке",
+    "Apple Carrot Soup": "Яблочно-морковный суп",
+    "Waldorf Salad": "Вальдорфский салат",
+    "Brown Rice Pilaf": "Плов из бурого риса",
+    "Kale with Nuts and Raisins": "Кейл с орехами и изюмом",
+    "Braised Chicken Thighs with Spinach": "Куриные бёдра со шпинатом",
+    "Dilled Fish Fillets": "Рыбное филе с укропом",
+    "Corn Casserole": "Кукурузная запеканка",
+    "Huevos Motuleños": "Яйца по-мотульски",
+    "Green Onion Omelet": "Омлет с зелёным луком",
+    "Pumpkin Parfait": "Парфе с тыквой",
+    "Rice Pudding": "Рисовый пудинг",
+    "Banaha Bread": "Хлеб банаха",
+    "Banana Berry Muffins": "Банановые маффины с ягодами",
+    "Fabulous Homemade Bread": "Домашний хлеб",
+    "Garden Pan Bread": "Хлеб с овощами",
+    "Raisin Muffins": "Маффины с изюмом",
+    "Beef and Vegetable Soup": "Суп с говядиной и овощами",
+    "Chicken Noodle Soup": "Куриная лапша",
+    "Corn Soup": "Кукурузный суп",
+    "Great Northern Bean Soup": "Суп из белой фасоли",
+    "Hearty Beef Soup": "Густой суп с говядиной",
+    "Potato Soup": "Картофельный суп",
+    "Pumpkin Soup": "Тыквенный суп",
+    "Vegetable Soup (with Chicken)": "Овощной суп с курицей",
+    "Chicken Posole": "Посоле с курицей",
+    "Dirty Rice": "Рис по-луизиански",
+    "Green Bean and Rice Casserole": "Запеканка из риса и фасоли",
+    "Mash’d Taters": "Картофельное пюре",
+    "Roasted Potatoes": "Запечённый картофель",
+    "Sweet Potato Casserole": "Запеканка из батата",
+    "Baked Fish": "Запечённая рыба",
+    "Beef and Vegetables": "Говядина с овощами",
+    "Chicken Casserole": "Куриная запеканка",
+    "Chicken Salad": "Куриный салат",
+    "Chicken Stir-Fry": "Курица стир-фрай",
+    "Citrus Tuna Melt": "Горячий бутерброд с тунцом и цитрусами",
+    "Easy Beef Supper": "Быстрый ужин с говядиной",
+    "Meatloaf": "Мясной рулет",
+    "Pot Roasted Beef": "Тушёная говядина",
+    "Soft Chicken Taco": "Мягкие тако с курицей",
+    "Spicy Quesadillas": "Острые кесадильи",
+    "Three Sisters Stew": "Рагу «Три сестры»",
+    "Two Bean Chili": "Чили с двумя видами фасоли",
+    "Veggie Burgers": "Овощные бургеры",
+    "Winter Stew": "Зимнее рагу"
+}
+FOODS = {
+    "onion": "Лук репчатый",
+    "vegetable oil": "Масло растительное",
+    "cream style corn": "Кукуруза в сливочном соусе",
+    "cornmeal": "Кукурузная крупа",
+    "milk": "Молоко",
+    "egg mix": "Яичная смесь",
+    "all purpose flour": "Мука универсальная",
+    "baking powder": "Разрыхлитель",
+    "cooking spray": "Кулинарный спрей",
+    "pinto beans": "Фасоль пинто",
+    "water": "Вода",
+    "corn tortilla": "Кукурузная тортилья",
+    "green peas": "Зелёный горошек",
+    "ham": "Ветчина",
+    "egg white": "Белок яйца",
+    "fresh tomato salsa": "Сальса из свежих томатов",
+    "potatoes": "Картофель",
+    "egg": "Яйцо",
+    "salt": "Соль",
+    "tomatoes": "Помидоры",
+    "green onion": "Лук зелёный",
+    "pumpkin": "Тыква",
+    "vanilla yogurt": "Ванильный йогурт",
+    "cinnamon": "Корица",
+    "nutmeg": "Мускатный орех",
+    "raisins": "Изюм",
+    "oats": "Овсяные хлопья",
+    "rice crisps": "Воздушный рис",
+    "sugar": "Сахар",
+    "rice": "Рис",
+    "vanilla extract": "Ванильный экстракт",
+    "corn shucks": "Листья кукурузного початка",
+    "baking soda": "Сода",
+    "applesauce": "Яблочное пюре",
+    "banana": "Банан",
+    "whole wheat flour": "Мука цельнозерновая",
+    "blueberries": "Черника",
+    "yeast": "Дрожжи",
+    "walnuts": "Грецкие орехи",
+    "maple syrup": "Кленовый сироп",
+    "ground beef": "Говяжий фарш",
+    "corn": "Кукуруза",
+    "carrots": "Морковь",
+    "macaroni": "Макароны",
+    "garlic powder": "Сухой чеснок",
+    "onion powder": "Луковый порошок",
+    "chicken breast": "Куриная грудка",
+    "black pepper": "Чёрный перец",
+    "garlic": "Чеснок",
+    "chili powder": "Порошок чили",
+    "great northern beans": "Белая фасоль",
+    "chicken": "Курица",
+    "white vinegar": "Белый уксус",
+    "beef round roast": "Говядина для жаркого",
+    "winter squash": "Зимняя тыква",
+    "celery": "Сельдерей",
+    "oregano": "Орегано",
+    "parsley": "Петрушка",
+    "green pepper": "Зелёный перец",
+    "chili pepper": "Перец чили",
+    "hominy": "Кукуруза хомини",
+    "kidney beans": "Красная фасоль",
+    "apple": "Яблоко",
+    "lime juice": "Сок лайма",
+    "cucumber": "Огурец",
+    "vinegar": "Уксус",
+    "green beans": "Стручковая фасоль",
+    "buttery spread": "Сливочный спред",
+    "dehydrated potatoes": "Картофель сушёный",
+    "paprika": "Паприка",
+    "brown sugar": "Коричневый сахар",
+    "sweet potatoes": "Батат",
+    "fish fillet": "Рыбное филе",
+    "lemon pepper seasoning": "Лимонный перец",
+    "tomato sauce": "Томатный соус",
+    "american cheese": "Американский сыр",
+    "mustard": "Горчица",
+    "honey": "Мёд",
+    "ginger": "Имбирь",
+    "soy sauce": "Соевый соус",
+    "tuna": "Тунец",
+    "whole grain bread": "Цельнозерновой хлеб",
+    "lettuce": "Листовой салат",
+    "tomato juice": "Томатный сок",
+    "turnips": "Репа",
+    "taco seasoning": "Смесь специй для тако",
+    "tortilla unspecified": "Тортилья",
+    "flour tortilla": "Пшеничная тортилья",
+    "yellow squash": "Жёлтый кабачок",
+    "zucchini": "Цукини",
+    "vegetarian beans": "Фасоль без мяса",
+    "beef": "Говядина",
+    "apricots": "Абрикосы"
+}

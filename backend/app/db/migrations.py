@@ -58,6 +58,7 @@ MIGRATION_MODULES = [
     "app.migrations.versions.0045_household_member_food_exclusions",
     "app.migrations.versions.0046_evidence_registry_v1",
     admission_receipts_migration.__name__,
+    "app.migrations.versions.0048_family_week",
 ]
 MIGRATION_TABLE = "schema_migrations"
 
