@@ -59,7 +59,7 @@ def build(path: Path, sources: Path | None = None):
         origin = request.headers.get("origin")
         if (request.url.hostname != "127.0.0.1" or host != request.url.netloc
                 or (origin and origin != "http://" + host)
-                or request.headers.get("sec-fetch-site") == "cross-site"
+                or (request.url.path.startswith("/family-api/") and request.headers.get("sec-fetch-site") == "cross-site")
                 or (request.url.path.startswith("/family-api/")
                     and request.headers.get("x-family-week") != "1")):
             return JSONResponse({"error": "Доступ только из локального приложения."}, 403)
@@ -84,7 +84,7 @@ def build(path: Path, sources: Path | None = None):
 
     @app.get("/family-api/state")
     def state():
-        return jsonable_encoder(dict(store.read(), technology=catalogue.technology), custom_encoder={Decimal: str})
+        return jsonable_encoder(dict(store.read(), technology=catalogue.technology, retained=catalogue.retained), custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
     def preview(body: Preview):

@@ -82,6 +82,8 @@ class Session:
         self.plan = Plan.model_validate_json(last.plan) if last else None
         self.closed = bool(last and last.closed)
         profile = query(db, "SELECT profile FROM family_space").scalar()
+        self.required_start = (self.plan.start + timedelta(days=7 if self.closed else 0)
+                               if self.plan else None)
         self.profile = Family.model_validate_json(profile) if profile else None
         if self.profile:
             self.plan = None
@@ -132,6 +134,8 @@ class Session:
         if cmd.action == "profile":
             if not cmd.family:
                 raise Problem("Заполните профиль.")
+            if self.required_start and cmd.family.start != self.required_start:
+                raise Problem("Начало ближайшей недели " + str(self.required_start))
             query(self.db, "UPDATE family_space SET profile=:p", p=cmd.family.model_dump_json())
             return
         if cmd.action == "save":

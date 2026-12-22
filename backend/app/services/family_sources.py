@@ -1,5 +1,6 @@
 """Private companion datasets are read locally and never copied into the distribution."""
 from collections import defaultdict
+from copy import deepcopy
 from decimal import Decimal as D
 from fractions import Fraction
 from hashlib import sha256
@@ -7,7 +8,7 @@ from io import BytesIO
 from itertools import product
 import json
 import re
-from zipfile import ZipFile, BadZipFile
+from zipfile import ZipFile
 from tempfile import TemporaryFile
 
 from app.services.family_catalogue import read, number, table, key
@@ -43,17 +44,27 @@ def load_local(c, sources):
     historical(c)
     c.stats["School2022"]["expected"] = 265
     records = (c.cur / "retained-source-catalogue-v1/records.jsonl").read_text().splitlines()
-    for r in map(json.loads, records):
+    index = list(map(json.loads,records))
+    c.archive_digest = next(x["archive_sha256"] for x in index if x["cohort"]=="USSR82_v22_13_index")
+    c.school_variants = {}
+    for r in index:
         ref = r["source_id"]
+        if r["cohort"] == "v03_ru-school2022":
+            c.school_variants[ref] = r.get("variant") or []
         if r["cohort"] == "v03_ru-school2022" and ref not in c.seed_ids:
             c.stats["School2022"]["skipped"][ref] = "Нужна локальная карта или исходный PDF"
     for label, fn in (("СССР-1982", ussr), ("School2022", school), ("FoodOS v8", technologies)):
         if sources:
             try:
-                fn(c, sources)
-            except (BadZipFile, KeyError, ValueError, OSError, ImportError) as exc:
+                staged = deepcopy(c)
+                fn(staged, sources)
+                c.__dict__.update(staged.__dict__)
+            except Exception as exc:
+                # A corrupt optional workbook or PDF must not publish half a delivery.
                 c.stats[label]["skipped"]["архив"] = "Ошибка чтения комплекта · " + type(exc).__name__
     bounded(c, names)
+    assembly(c,index)
+    audit(c,index)
     if not c.technology:
         c.stats["FoodOS v8"]["skipped"]["каталог"] = "Нет локального CSV с технологическими профилями"
 
@@ -130,7 +141,7 @@ def workbook_rows(archive, suffix, sheet):
     from openpyxl import load_workbook
     name = next((p for p in archive.namelist() if p.endswith(suffix) and "/._" not in p), None)
     if not name:
-        return
+        raise ValueError("Отсутствует " + suffix)
     book = load_workbook(BytesIO(archive.read(name)), read_only=True, data_only=True)
     try:
         rows = book[sheet].values
@@ -146,13 +157,16 @@ def ussr(c, sources):
     if not path.exists():
         return
     stats = c.stats["СССР-1982"]
-    stats["sha256"] = sha256(path.read_bytes()).hexdigest()
+    payload = path.read_bytes()
+    stats["sha256"] = sha256(payload).hexdigest()
+    if stats["sha256"] != c.archive_digest:
+        raise ValueError("Не совпадает редакция контрольного комплекта")
     mapped = {r["external_ingredient_id"]: r["familyfoodos_food_code"]
               for p in (c.cur / "v22-13-map-a").glob("ingredient-mapping-part*.csv")
               for r in table(p) if r["map_state"] == "EXACT_EXISTING"}
     variants = defaultdict(list)
     outputs = {}
-    with ZipFile(path) as archive:
+    with ZipFile(BytesIO(payload)) as archive:
         for i in range(1,5):
             for r in workbook_rows(archive, f"_row_nutrients_part{i}.xlsx", "v22_RowNutrients"):
                 if r.get("SourceRecipeID"):
@@ -160,6 +174,8 @@ def ussr(c, sources):
         for r in workbook_rows(archive, "_mass_nutrients.xlsx", "v22_ScenarioNutrients"):
             outputs[r["SourceRecipeID"], r["Assembly"]] = r["Output_g"]
     stats["with_rows"] = len({ref for ref, variant in variants})
+    if stats["with_rows"] != 345:
+        raise ValueError("Неполный комплект строк")
     for (ref, variant), rows in variants.items():
         fixed, choices = [], defaultdict(list)
         for r in rows:
@@ -238,7 +254,10 @@ def school(c, root):
         if not marker:
             continue
         ref = "ru-school2022:recipe:" + marker[1].lower()
-        if ref in c.seed_ids or ref not in stats["skipped"]:
+        if ref not in c.school_variants:
+            continue
+        expected = c.school_variants[ref]
+        if ref in c.seed_ids and len(expected) <= 1:
             continue
         names = [x.strip() for x in text[:marker.start()].splitlines() if x.strip()]
         title = names[-1] if names else ""
@@ -246,15 +265,25 @@ def school(c, root):
         if len(body) != 2 or not title:
             continue
         lines = []
+        unresolved = []
         for line in body[0].splitlines():
             match = row_pattern.fullmatch(line.strip())
             if not match:
+                if lines and line.strip() or re.search(r"\d[.,]?\d*\s+\d",line):
+                    unresolved.append(line.strip())
                 continue
             name, gross, net = match.groups()[:3]
-            if key(name).startswith(("масса ", "выход", "итого", "или ")):
+            if key(name).startswith("или "):
+                unresolved.append(name)
                 continue
-            lines.append(c.line(" ".join(name.split()), number(net), gross=number(gross), net=True))
-        if not lines:
+            if key(name).startswith(("масса ", "выход", "итого")):
+                continue
+            x = c.line(" ".join(name.split()), number(net), gross=number(gross), net=True)
+            x["opaque"] = True
+            lines.append(x)
+        if not lines or not body[1].strip() or unresolved or len(expected)>1:
+            stats["skipped"][ref] = ("Несколько вариантов в источнике · " + str(len(expected))
+                                     if len(expected)>1 else "Строки PDF прочитаны не полностью")
             continue
         raw = body[1].strip().splitlines()[0].split()
         macros = [raw[i] for i in (4,1,2,3)] if len(raw)==5 else ()
@@ -335,3 +364,101 @@ def technologies(c, root):
         c.technology.append({k:r.get(k) for k in ("technology_id","method","product_ru","yield_factor",
                             "input_basis","output_basis","source_id","raw_fdc_id","output_fdc_id","retention_code")})
         stats["imported"] += 1
+
+
+
+def assembly(c,index):
+    """Join the retained observations to whole recipes. A lone weighed item is not a dish."""
+    directory = c.cur / "recipe-assembly-a-r1"
+    batches = read(directory / "quantity-authority.json")["candidate_batches"]
+    titles = {r["source_id"]:r["name_ru"] for r in read(directory / "candidate-funnel.json")["candidates"]}
+    records = {r["source_id"]:r for r in index if r["cohort"]=="RECIPE_ASSEMBLY_R1_review"}
+    for ref, r in records.items():
+        match = next((card for card in c.cards.values() if
+                      card["url"] and card["url"] == r["source_url"] or
+                      any(x["source_id"] == card["ref"] for x in r["cross_links"])),None)
+        if match:
+            match["aliases"].append(["R1",ref,""])
+            c.stats["R1"]["found"] += 1
+            c.stats["R1"]["duplicates"] += 1
+            continue
+        if ref not in batches:
+            c.stats["R1"]["skipped"][ref] = "Нет таблицы ингредиентов · " + titles[ref]
+            continue
+        batch = batches[ref]
+        lines = []
+        for x in batch["rows"]:
+            qty = number(x["recipe_input_mass_g"])
+            unit = "g"
+            if ref == "R1-23" and x["food_code"] == "WATER":
+                continue
+            if ref == "R1-23" and x["food_code"] == "EGG":
+                qty,unit = D(200),"pcs"
+            if qty is None:
+                qty = number(x["source_quantity"])
+                u = x["source_unit"]
+                if u in ("oz","lb","cup","tbsp","tsp","fl_oz") and qty is not None:
+                    qty *= D({"oz":"28.349523125","lb":"453.59237","cup":"240","tbsp":"15",
+                              "tsp":"5","fl_oz":"30"}[u])
+                    unit = "g" if u in ("oz","lb") else "ml"
+                else:
+                    qty,unit = None,"pcs"
+            lines.append(c.line(x["name_ru"],qty,unit,code=x["food_code"],
+                                note=x["name_ru"]+(" (необязательно)" if not x["required"] else "")))
+        c.add("R1",ref,titles[ref],"side" if ref in ("R1-13","R1-15","R1-22") else "main",
+              lines,base=batch["source_servings"],url=r["source_url"])
+    r4 = read(c.cur / "recipe-assembly-a-r4-n50200/quantity-authority.json")
+    foods = ["Фарш индейки 90% постного мяса","Лук репчатый","Петрушка свежая",
+             "Сухари панировочные","Соль","Чеснок сушёный","Перец белый молотый",
+             "Вустерский соус","Горчица сухая","Моцарелла частично обезжиренная",
+             "Булочки для сэндвичей","Помидоры свежие","Перец зелёный сладкий"]
+    rows = [c.line(n,number(x["grams"]),net=True,note=x["source_form"]) for n,x in
+            zip(foods, r4["rows"], strict=True)]
+    source = next(x for x in index if x["cohort"]=="RECIPE_ASSEMBLY_R4_review")
+    c.add("R4",source["source_id"],"Запечённый сэндвич с индейкой","main",rows,
+          base=r4["batch_portions"],url=source["source_url"],variant="С овощами")
+    for item in index:
+        cohort,ref = item["cohort"],item["source_id"]
+        if cohort=="RECIPE_ASSEMBLY_R3_review":
+            if ref=="R3-02":
+                c.stats["R3"]["found"]+=1
+                c.stats["R3"]["duplicates"]+=1
+            else:
+                c.stats["R3"]["skipped"][ref]="Неполная рецептура · " + item["availability"]
+        if cohort in ("USSR82_PR70_historical","RECIPE_ASSEMBLY_RECOVERY_review"):
+            tag = "PR70" if cohort=="USSR82_PR70_historical" else "Recovery"
+            c.stats[tag]["found"]+=1
+            if tag=="PR70" or ref=="R1-05":
+                c.stats[tag]["duplicates"]+=1
+            else:
+                c.stats[tag]["skipped"][ref]="Ссылка без полной карты"
+
+
+
+def audit(c, index):
+    refs = {card["ref"] for card in c.cards.values()}
+    refs.update(x[1] for card in c.cards.values() for x in card["aliases"])
+    retained = defaultdict(lambda:dict(found=0, matched=0, duplicates=0, missing=[]))
+    for r in index:
+        cohort,ref = r["cohort"],r["source_id"]
+        row = retained[cohort]
+        row["found"]+=1
+        if cohort=="v03_RU-MR-2019":
+            ref=ref.removeprefix("mr2019:").replace(":","/")
+        if cohort=="DC4_other":
+            ref = ("303_VARIANT_III" if ref=="BOILED_CHICKEN_MAIN_PRODUCT"
+                   else next((card["ref"] for card in c.cards.values() if card["title"]=="Бутерброд с сыром"),ref))
+        if (cohort=="USSR82_PR70_historical" or
+                cohort=="RECIPE_ASSEMBLY_RECOVERY_review" and ref=="R1-05" or
+                cohort=="RECIPE_ASSEMBLY_R3_review" and ref=="R3-02" or
+                cohort=="RECIPE_ASSEMBLY_R1_review" and any(
+                    alias[1]==ref for card in c.cards.values() for alias in card["aliases"]) or
+                cohort in ("PR4_historical","FNS430") and any(
+                    alias[1]==ref and alias[0] in ("PR4","FNS430")
+                    for card in c.cards.values() for alias in card["aliases"])):
+            row["duplicates"]+=1
+        elif ref in refs and cohort!="RECIPE_ASSEMBLY_RECOVERY_review":
+            row["matched"]+=1
+        else:
+            row["missing"].append(ref)
+    c.retained = dict(retained)

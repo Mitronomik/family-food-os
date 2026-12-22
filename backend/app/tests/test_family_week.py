@@ -17,6 +17,9 @@ def test_week(tmp_path):
     state = api.get("/family-api/state").json()
     print({k: (v["found"], v["imported"], v["duplicates"], len(v["skipped"]))
            for k, v in state["report"].items()})
+    assert sum(r["found"] for r in state["retained"].values()) == 1039
+    print({k: (v["found"], v["matched"], v["duplicates"], len(v["missing"]))
+           for k, v in state["retained"].items()})
     assert state["report"]["МР-2019"]["cards"] == 214
     assert state["report"]["FNS430"]["found"] == 41
     assert state["report"]["FNS430"]["duplicates"] == 2
@@ -62,6 +65,7 @@ def test_week(tmp_path):
     assert api.post(url, json=command(rev+4, "close")).status_code == 409
     assert not client(tmp_path / "other.db").get("/family-api/state").json()["inventory"]
     assert api.get("/family-api/state", headers={"origin": "http://example.org"}).status_code == 403
+    assert api.post(url, json=command(rev+4, "profile", family=family)).status_code == 409
     plan["people"][0]["allergies"] = "арахис"
     assert api.post("/family-api/preview", json={"family": dict(family, people=plan["people"])}).status_code == 409
 
@@ -164,3 +168,17 @@ def test_catalogue_expiry_and_held_versions(tmp_path):
     stock = api.get("/family-api/state").json()["inventory"]
     assert any(x["stock"]==row["stock"] and not x["expires"] and D(x["quantity"])==D(row["buy"])
                for x in stock)
+
+
+
+def test_invalid_private_files_do_not_publish_partial_data(tmp_path):
+    (tmp_path / "russian_normative_recipes_v22_13_checkpoint.zip").write_bytes(b"")
+    (tmp_path / "FamilyFoodOS-corpus-0.3.0-2026-09-20.zip").write_bytes(b"")
+    api = TestClient(build(tmp_path/"new.db",tmp_path), base_url="http://127.0.0.1",
+                     headers={"x-family-week":"1"})
+    state = api.get("/family-api/state").json()
+    assert "архив" in state["report"]["СССР-1982"]["skipped"]
+    assert "архив" in state["report"]["School2022"]["skipped"]
+    assert state["report"]["СССР-1982"]["imported"] == 9
+    assert state["report"]["R4"]["imported"] == 1
+    assert state["report"]["R1"]["imported"] >= 6

@@ -14,6 +14,9 @@ def package(target):
         "data/seed/recipes/recipes.json", "docs/family-food/family-week.md",
     ]
     paths.extend("data/curation/" + name for name in (
+        "pr6-nutrient-vector-a","nutrient-registry-v2",
+        "recipe-assembly-a-r1/quantity-authority.json","recipe-assembly-a-r1/candidate-funnel.json",
+        "recipe-assembly-a-r4-n50200/quantity-authority.json",
         "r1g-catalogue-capacity-expansion/prepared-publication-specs.json",
         "r1f-cooked-nutrition-authority-gate/evidence.json",
         "r2e-cottage-casserole/publication-specs.json",

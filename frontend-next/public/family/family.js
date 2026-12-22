@@ -241,7 +241,7 @@ async function load(){
   $("raw").oninput=$("route").onchange=showYield;
   showYield();
   $("start").value=state.family?.start||state.today;
-  $("start").disabled=!!state.plan||state.closed;
+  $("start").disabled=!!state.plan||state.closed||!!state.family;
   $("people").replaceChildren();
   if(state.family) state.family.people.forEach(person);else person();
   $("settings").open=!state.plan;
@@ -257,6 +257,12 @@ async function load(){
     Object.entries(s.skipped).forEach(([ref,msg])=>info.append(element("div",ref+" · "+msg)));
     return info;
   }));
+  const records=Object.entries(state.retained);
+  const total=records.reduce((n,[,r])=>n+r.found,0);
+  $("report").prepend(element("h3","Сверка исходного реестра · "+total+" записей"),
+    ...records.map(([cohort,r])=>element("p",cohort+" · записей "+r.found+" · подключено "+r.matched+
+      " · повторов "+r.duplicates+" · пропущено "+r.missing.length)),
+    element("h3","Доступные варианты по поставкам"));
   catalog();render();
 }
 run(load);
