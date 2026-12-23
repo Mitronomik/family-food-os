@@ -25,6 +25,8 @@ def scenario(page, url):
     page.locator("#person").click()
     page.get_by_label("Имя", exact=True).last.fill("Б")
     page.get_by_label("Порция", exact=True).last.fill("0.5")
+    page.get_by_label("Ккал", exact=True).first.fill("2100")
+    page.get_by_label("Ккал", exact=True).last.fill("1100")
     page.get_by_label("Аллергия").last.fill("орех")
     page.locator("#generate").click()
     expect(page.locator("#status")).to_contain_text("аллергии")
@@ -35,9 +37,12 @@ def scenario(page, url):
     for i in range(7):
         page.locator("#tabs button").nth(i).click()
         expect(page.locator("#menu article")).to_have_count(3)
+    expect(page.get_by_text("Отклонение за день", exact=False)).to_have_count(2)
+    expect(page.get_by_text("Отклонение за неделю", exact=False)).to_have_count(2)
     dish = page.locator("#menu .link").first
     dish.click()
     expect(page.locator("#detail")).to_contain_text("Приготовление")
+    expect(page.locator("#detail")).to_contain_text("Источники КБЖУ и вклад сырья")
     page.locator("#recipe button").click()
     page.get_by_text("Заменить", exact=True).first.click()
     choices = page.get_by_label("Блюдо", exact=True)
@@ -72,6 +77,15 @@ def scenario(page, url):
     expect(page.locator("#period")).not_to_have_text(first)
     page.locator("#save").click()
     expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    second = page.locator("#period").inner_text()
+    page.reload()
+    expect(page.locator("#period")).to_have_text(second)
+    expect(page.locator("#menu .macro b")).to_have_count(1)
+    for i in range(7):
+        page.locator("#tabs button").nth(i).click()
+        expect(page.locator("#menu article")).to_have_count(3)
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#list .row").first).to_be_visible()
     assert not errors, errors
     print(first, "→", page.locator("#period").inner_text(), replacement)
 

@@ -64,20 +64,77 @@ def product_name(name):
     return name
 
 
-def stock_id(name,unit,basis):
-    same_form = key(name) in {"вода питьевая","сахар-песок","соль поваренная йодированная",
-                  "крупа рисовая","крупа гречневая","томатное пюре","мука пшеничная"}
-    stock = key(name), unit, "нетто" if basis == "нетто" and not same_form else "как указано"
-    return digest(stock)[:32]
+def stock_id(name, unit, basis, *, code=None, form=""):
+    # AP from an actual EP conversion is a purchase amount, not EP.
+    purchase = "брутто" if basis in ("брутто", "из нетто") else basis
+    return digest(["purchase-v2", key(name), code, unit, purchase, key(form)])[:32]
 
 
 def compatible_stock(line):
-    # Reconcile prior household stock, but keep custom packaging and product-form keys.
-    legacy = digest([key(line["name"]),line["unit"],
-                     "нетто" if line["basis"]=="нетто" else "как указано"])[:32]
-    if line["stock"] != legacy:
-        return line["stock"]
-    return stock_id(product_name(line["name"]),line["unit"],line["basis"])
+    # Old "как указано" keys could contain AP, EP and unspecified amounts at once.
+    # Neither the first stock label nor a product name proves the basis of such a lot.
+    legacy_net = digest([key(line["name"]), line["unit"], "нетто"])[:32]
+    if line["stock"] == legacy_net and line["basis"] == "нетто" and not line.get("note"):
+        return stock_id(product_name(line["name"]), line["unit"], "нетто", code=line.get("code"))
+    return line["stock"]
+
+
+def record_panel(card, values, source, ref, variant="", url="", *, kind="published", edition=""):
+    if not values:
+        return
+    row = dict(source=source, ref=ref, variant=variant, url=url, edition=edition,
+               kind=kind, values=[number(v) for v in values])
+    panels = card["panels"]
+    if row not in panels:
+        panels.append(row)
+        panels.sort(key=dump)
+    # Never fill a gap or resolve a conflict with raw inputs.
+    for i in range(4):
+        for stage in ("published", "estimated"):
+            known = {p["values"][i] for p in panels
+                     if p["kind"] == stage and p["values"][i] is not None}
+            if known:
+                card["macros"][i] = next(iter(known)) if len(known) == 1 else None
+                card["macro_basis"][i] = stage if len(known) == 1 else "conflict"
+                break
+
+
+def legacy_targets(stocks, snapshots):
+    # A stock row was created from the first ingredient with this key. Check
+    # every old recipe using it before assigning the lot to a modern form.
+    targets = {s: target for s, line in stocks.items()
+               if (target := compatible_stock(line)) != s}
+    if targets:
+        for card in snapshots:
+            for line in card["lines"]:
+                stock = line["stock"]
+                if stock in targets and compatible_stock(line) != targets[stock]:
+                    del targets[stock]
+    return targets
+
+
+def historical_card(card, aliases):
+    """Project a pre-split snapshot without modifying its persisted facts."""
+    if "panels" not in card:
+        old = card["macros"]
+        flags = card.get("from_ingredients", [False]*4)
+        card.update(macros=[None]*4, macro_basis=[None]*4, panels=[])
+        raw = [flag or card["source"] == "СССР-1982" for flag in flags]
+        for kind, take in (("input", True), ("published", False)):
+            values = [v if flag == take else None for v, flag in zip(old, raw)]
+            if any(v is not None for v in values):
+                record_panel(card, values, card["source"], card["ref"], card["variant"],
+                             card["url"], kind=kind)
+        for i, line in enumerate(card["lines"]):
+            target = aliases.get(line["stock"], line["stock"])
+            if target != line["stock"]:
+                line["stock"] = target
+                line["detail"] = ""
+                continue
+            # Preserve the old lots separately when their basis cannot be proven.
+            line["stock"] = digest(["snapshot", card["id"], i, line["stock"]])[:32]
+            line["detail"] = card["title"] + " · сохранённая строка " + str(i+1)
+    return dict(card, historical=True)
 
 
 class Catalogue:
@@ -94,21 +151,26 @@ class Catalogue:
         self.fdc = {x["canonical_code"]: x for x in table(foods / "nutrition.csv")}
         self.panels = read(self.cur / "declared-macros-v1/portions.json")
 
-    def line(self, name, qty, unit="g", *, gross=None, net=False, code=None, note=""):
+    def line(self, name, qty, unit="g", *, gross=None, net=False, code=None, note="", form=None):
+        if form is None:
+            form = note if note and key(note) != key(name) else ""
         name = product_name(name)
         code = code or self.by_name.get(key(name))
         food = self.foods.get(code, {})
         edible = number(food.get("edible_fraction"))
         buy = gross if gross is not None else qty
         basis = "брутто" if gross is not None else "по карте"
-        if gross is None and net and qty is not None:
-            if edible and edible <= 1:
+        if gross is None and net:
+            if qty is not None and unit == "g" and edible and edible <= 1:
                 buy, basis = qty / edible, "из нетто"
             else:
                 basis = "нетто"
-        name = food.get("canonical_name", name)
+        canonical = food.get("canonical_name", name)
+        if key(name) != key(canonical) and key(name) != key(form):
+            form = " · ".join(filter(None, (name, form)))
+        name = canonical
         return dict(name=name, qty=qty, unit=unit, buy=buy, basis=basis, note=note,
-                    code=code, stock=stock_id(name,unit,basis))
+                    code=code, detail=form, stock=stock_id(name, unit, basis, code=code, form=form))
 
     def estimates(self, lines, base):
         values = []
@@ -130,7 +192,7 @@ class Catalogue:
         return values
 
     def add(self, source, ref, title, category, lines, *, base=1, output=None,
-            macros=(), steps="", url="", variant="", original="", batch=False):
+            macros=(), inputs=(), steps="", url="", variant="", original="", batch=False):
         stat = self.stats[source]
         stat["found"] += 1
         if not title or not lines or not number(base):
@@ -138,21 +200,35 @@ class Catalogue:
             return
         base = number(base)
         parts = sorted((x["stock"], str(x["qty"]), str(x["buy"]), x["note"]) for x in lines)
-        identity = digest([key(title), parts, base, key(steps), output])
-        if identity in self.seen:
+        identity = digest([key(title), parts, base, key(steps), number(output), batch])
+        duplicate = identity in self.seen
+        if duplicate:
             stat["duplicates"] += 1
-            self.cards[self.seen[identity]]["aliases"].append([source, ref, variant])
-            return self.cards[self.seen[identity]]
-        estimates = self.estimates(lines, base)
-        values = [number(v) for v in macros] or [None] * 4
-        card = dict(source=source, ref=ref, title=title.strip(), role=role(title, category),
-                    lines=lines, base=base, output=number(output), variant=variant,
-                    macros=[v if v is not None else e for v, e in zip(values, estimates)],
-                    from_ingredients=[v is None and e is not None for v, e in zip(values, estimates)],
-                    steps=steps, url=url, aliases=[], original=original, batch=batch)
-        cid = digest(card)
-        self.seen[identity] = cid
-        self.cards[cid] = dict(card, id=cid)
+            cid = self.seen[identity]
+            card = self.cards[cid]
+            card["aliases"].append([source, ref, variant])
+        else:
+            lines = [dict(x) for x in lines]
+            for i, line in enumerate(lines):
+                if line["basis"] == "по карте":
+                    # Compare an unresolved amount only with this same recipe line.
+                    line["stock"] = digest([line["stock"], identity, i])[:32]
+                    line["detail"] = " · ".join(filter(None, (
+                        title, ref, variant, str(i+1), line["note"])))
+            cid = identity
+            self.seen[identity] = cid
+            card = self.cards[cid] = dict(
+                id=cid, source=source, ref=ref, title=title.strip(), role=role(title, category),
+                lines=lines, base=base, output=number(output), variant=variant,
+                macros=[None]*4, macro_basis=[None]*4, panels=[],
+                steps=steps, url=url, aliases=[], original=original, batch=batch)
+        record_panel(card, macros, source, ref, variant, url)
+        raw = inputs or self.estimates(lines, base)
+        if any(v is not None for v in raw):
+            record_panel(card, raw, source, ref, variant, url, kind="input",
+                         edition="v22.13" if inputs else "Профили ингредиентов")
+        if duplicate:
+            return card
         stat["imported"] += 1
         return self.cards[cid]
 
@@ -228,13 +304,14 @@ class Catalogue:
                 gross = re.search(r"брутто ([\d.,]+)", note)
                 lines.append(self.line(note.split(":")[0] or code, number(x["quantity"]),
                                        x["unit"], code=code, net=school, note=note,
+                                       form=note.split(":")[0] if school else note,
                                        gross=number(gross[1]) if gross else None))
             title = r["canonical_name"]
-            self.add("School2022" if school else "Seed", ref, TITLES.get(title, title),
+            added = self.add("School2022" if school else "Seed", ref, TITLES.get(title, title),
                      v["meal_type_code"], lines, base=v["base_servings"], url=v["source_url"],
                      macros=panel.get("lexemes", ()), output=panel.get("output_g"),
                      steps="\n".join(v["steps"]), original=title)
-            self.seed_ids[ref] = next(reversed(self.cards))
+            self.seed_ids[ref] = added["id"]
         batch = read(self.cur / "r3c-post-r3b-catalogue-gate/frozen-batch.json")
         for r in batch["selected"]:
             ref = r["source_recipe_id"]
@@ -244,10 +321,10 @@ class Catalogue:
                                gross=number(x["gross_g"]), code=x["food_code"])
                      for x in r["ingredients"]]
             panel = self.panels.get(r["canonical_code"], {})
-            self.add("School2022", ref, r["canonical_name"], r["meal_type_code"], lines,
+            added = self.add("School2022", ref, r["canonical_name"], r["meal_type_code"], lines,
                      output=r["source_output_g"], steps="\n".join(r["consumer_steps_ru"]),
                      macros=panel.get("lexemes", [r["energy_kcal"], None, None, None]))
-            self.seed_ids[ref] = next(reversed(self.cards))
+            self.seed_ids[ref] = added["id"]
 
     def fns(self):
         path = self.cur / "full-retained-recipe-catalogue-v1"
@@ -269,7 +346,7 @@ class Catalogue:
                 if unit != "piece":
                     label += " · " + UNITS[unit]
                 unit = "pcs"
-            line = self.line(label, qty, unit, note=" ".join([amount, item, note]) + suffix)
+            line = self.line(label, qty, unit, form=note, note=" ".join([amount, item, note]) + suffix)
             if "D" in flags or "B" in flags or "X" in flags:
                 line["stock"] = digest([line["stock"], note])[:32]
             line["opaque"] = "X" in flags or "N" in flags
@@ -281,7 +358,8 @@ class Catalogue:
             other = self.seed_ids.get(r["existing_pr4_data2_source_id"])
             if other:
                 self.cards[other]["aliases"].append(["FNS430", ref, ""])
-                self.cards[other]["macros"] = list(map(number, macros))
+                record_panel(self.cards[other], macros, "FNS430", ref,
+                             url=src["source_url"] + "#page=" + str(r["printed_card_pages"][0]))
                 self.stats["FNS430"]["found"] += 1
                 self.stats["FNS430"]["duplicates"] += 1
                 continue

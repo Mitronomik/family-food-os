@@ -8,7 +8,7 @@ import re
 from tempfile import TemporaryFile
 from zipfile import ZipFile
 
-from app.services.family_catalogue import number
+from app.services.family_catalogue import number, record_panel
 
 
 SCHOOL_FILES = {
@@ -75,6 +75,9 @@ def normalized_school(c, root):
             existing = c.cards[c.seed_ids[ref]]
             existing.setdefault("routes", []).extend(ids)
             existing["source_steps"] = recipe["process_text"]
+            if output == number(existing["output"]):
+                record_panel(existing, macros, "School2022", ref, route["source_variant_id"],
+                             edition=stats["edition"])
             continue
         lines = []
         choices = []
@@ -377,7 +380,7 @@ def retained_meals(c, index, sources):
         lines = []
         for i,(label,weight) in enumerate(zip(names,weights[n],strict=True)):
             gross = issue.get((n,i))
-            line = c.line(label,grams(weight.split()),net=True,note=weight,
+            line = c.line(label,grams(weight.split()),net=True,note=weight,form="",
                           gross=grams(gross.split()) if gross else None)
             line["opaque"] = True
             lines.append(line)
@@ -441,7 +444,6 @@ def original_cards(c, root, index):
     from shutil import which
     from subprocess import run, SubprocessError
     from urllib.parse import unquote, urlsplit
-    from app.services.family_catalogue import digest
 
     if not root or not which("pdftotext"):
         return
@@ -476,14 +478,7 @@ def original_cards(c, root, index):
             if found and (found[2] or "").lower()=="mg":
                 value /= 1000
             measures.append(value)
-        # Include the source and nutrition in the version used by saved weeks.
-        old_id = card["id"]
         card["pdf_sha256"] = hashes[ref]
         card["steps"] = body.replace("\f","\n")
-        card["macros"] = [v if v is not None else old for v,old in zip(measures,card["macros"])]
-        card["from_ingredients"] = [v is None and old for v,old in zip(measures,card["from_ingredients"])]
-        card["id"] = digest([old_id,hashes[ref],card["steps"],card["macros"]])
-        c.cards[card["id"]] = c.cards.pop(old_id)
-        for k,ident in c.seen.items():
-            if ident == old_id:
-                c.seen[k] = card["id"]
+        record_panel(card, measures, card["source"], ref, card["variant"],
+                     card["url"], edition=hashes[ref])

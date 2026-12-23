@@ -252,6 +252,9 @@ def test_private_catalogue_if_provided(tmp_path):
     tuna = next(c for c in originals if c["ref"]=="CACFP6-TUNA-SALAD-SANDWICH")
     assert list(map(D,tuna["macros"]))==[208,17,7,23]
     assert all(x["buy"] is not None for c in originals for x in c["lines"])
+    borscht = next(c for c in cards if c["ref"] == "USSR82-175" and c["panels"])
+    assert borscht["macros"] == [None]*4
+    assert all(p["kind"] == "input" for p in borscht["panels"])
     assert state["profiles"]==8291
     assert api.get("/family-api/foods?q=169986").json()[0]["id"]==169986
     data = api.post("/family-api/technology",json={"route":"PATH_FY00081","grams":1000}).json()
@@ -265,12 +268,17 @@ def test_private_catalogue_if_provided(tmp_path):
 
 
 def test_old_stock_keys_and_changed_exclusion(tmp_path,monkeypatch):
-    from app.services.family_catalogue import compatible_stock, digest, stock_id
+    from app.services.family_catalogue import compatible_stock, digest, stock_id, legacy_targets
     from app.services.family_week import Problem
     import app.persistence.sqlalchemy_core.family_week as persistence
     old = dict(name="Вода",unit="g",basis="нетто",stock=digest(["вода","g","нетто"])[:32])
-    assert compatible_stock(old)==stock_id("Вода питьевая","g","брутто")
+    assert compatible_stock(old)==stock_id("Вода питьевая","g","нетто")
+    assert compatible_stock(old)!=stock_id("Вода питьевая","g","брутто")
+    assert compatible_stock(old)!=stock_id("Вода питьевая","g","по карте")
     assert compatible_stock(dict(old,stock="different-package"))=="different-package"
+    stocks = {old["stock"]: old}
+    assert legacy_targets(stocks, [{"lines": [old]}]) == {old["stock"]: compatible_stock(old)}
+    assert not legacy_targets(stocks, [{"lines": [old, dict(old, note="иная форма")]}])
     api = client(tmp_path/"older.db")
     s = api.get("/family-api/state").json()
     family = dict(start=str(date.today()),people=[dict(name="А",servings="1",goals=[None]*4)])
@@ -302,3 +310,173 @@ def test_required_exclusion_wins_over_favourite_and_edited_meal(tmp_path):
     assert api.post("/family-api/preview",json=dict(family=family,plan=plan)).status_code==409
     assert api.post("/family-api/commit",json=dict(action="save",key=str(uuid4()),
                     revision=data["revision"],plan=plan)).status_code==409
+
+
+def test_declarations_survive_duplicates_in_either_order():
+    from app.db.config import REPOSITORY_ROOT
+    from app.services.family_catalogue import Catalogue, record_panel
+    from app.services.family_week import Plan, calculate
+
+    original = Catalogue(REPOSITORY_ROOT / "data")
+    original.mr()
+    dish = next(c for c in original.cards.values() if c["ref"] == "APPENDIX_5/8.12"
+                and "conflict" in c["macro_basis"])
+    panels = [p for p in dish["panels"] if p["kind"] == "published"]
+    assert {p["ref"]: p["values"][1] for p in panels} == {
+        "APPENDIX_5/8.12": D("1"), "APPENDIX_7/8.12": D("1.1"), "APPENDIX_8/8.12": D("1.1")}
+    for order in (panels, reversed(panels)):
+        c = Catalogue(REPOSITORY_ROOT / "data")
+        for p in order:
+            card = c.add(p["source"], p["ref"], dish["title"], dish["role"], dish["lines"],
+                         output=dish["output"], variant=p["variant"], url=p["url"], macros=p["values"])
+        assert len(c.cards) == 1
+        assert [x for x in card["panels"] if x["kind"] == "published"] == panels
+        assert card["macros"] == [81, None, 5, D("6.2")]
+        assert card["macro_basis"][1] == "conflict"
+
+    # Stage precedence, independent of adapters. An input cannot fill a gap.
+    c = Catalogue(REPOSITORY_ROOT / "data")
+    line = c.line("Рис", D(100), code="RICE_WHITE", net=True)
+    raw = c.add("Тест", "1", "Рис", "side", [line], batch=True)
+    assert raw["panels"][0]["kind"] == "input" and raw["panels"][0]["values"][1] > 0
+    assert raw["macros"] == [None]*4
+    plan = Plan(start=date.today(), people=[dict(name="А", servings=1, goals=[2000]*4)],
+                meals=[[dict(id=raw["id"], sizes=[1])] for _ in range(21)])
+    out, _ = calculate(c.cards, plan, [], date.today())
+    assert out["week"] == out["week_delta"] == [[None]*4]
+    record_panel(raw, [81, None, None, None], "A", "1")
+    record_panel(raw, [82, None, 5, None], "B", "2", kind="estimated")
+    assert raw["macros"] == [81, None, 5, None]
+    assert raw["macro_basis"] == ["published", None, "estimated", None]
+
+
+def test_stock_isolated_by_basis_form_and_unresolved_source():
+    from types import SimpleNamespace
+    from app.db.config import REPOSITORY_ROOT
+    from app.services.family_catalogue import Catalogue, compatible_stock, digest
+    from app.services.family_week import Plan, calculate
+
+    c = Catalogue(REPOSITORY_ROOT / "data")
+    c.foods["POTATO"] = dict(c.foods["POTATO"], edible_fraction="")
+
+    def potato(**kwargs):
+        return c.line("Картофель", D(80), code="POTATO", **kwargs)
+
+    lines = [potato(gross=D(100)), potato(net=True), potato(), potato(note="очищенный", net=True)]
+    c.foods["POTATO"]["edible_fraction"] = "0.8"
+    lines.append(potato(net=True))
+    assert lines[4]["buy"] == 100
+    assert lines[0]["stock"] == lines[4]["stock"]
+    assert len({x["stock"] for x in lines}) == 4
+    legacy = dict(lines[0], stock=digest(["картофель", "g", "как указано"])[:32])
+    assert compatible_stock(legacy) not in {x["stock"] for x in lines}
+    first = c.add("Тест", "1", "Картофель", "side", lines)
+    second = c.add("Тест", "2", "Картофель отварной", "side", [potato()])
+    assert first["lines"][2]["stock"] != second["lines"][0]["stock"]
+    plan = Plan(start=date.today(), people=[dict(name="А", servings=1, goals=[None]*4)],
+                meals=[[dict(id=x["id"], sizes=[1]) for x in (first, second)] for _ in range(21)])
+    initial, _ = calculate(c.cards, plan, [], date.today())
+    assert len(initial["shopping"]) == 5
+    for target in initial["shopping"]:
+        lot = SimpleNamespace(id=uuid4(), quantity=D(5000), created_at=date.today(), expires_on=None)
+        updated, spent = calculate(c.cards, plan, [(target["stock"], lot)], date.today())
+        assert spent == {lot.id: target["need"]}
+        for row in updated["shopping"]:
+            assert row["covered"] == (row["need"] if row["stock"] == target["stock"] else 0)
+    assert next(x for x in initial["shopping"] if x["stock"] == lines[0]["stock"])["need"] == 4200
+
+
+def test_individual_targets_not_average_or_unconditional_rotation():
+    from app.db.config import REPOSITORY_ROOT
+    from app.services.family_catalogue import Catalogue
+    from app.services.family_week import Family, calculate, solve
+
+    c = Catalogue(REPOSITORY_ROOT / "data")
+    c.mr()
+    # With a fixed omelette, two salmon portions can match both targets.
+    # Rotating to hake for variety alone cannot.
+    pool = {cid: x for cid, x in c.cards.items()
+            if (x["ref"], x["macros"][0]) in {("APPENDIX_5/4.2", 112),
+                ("APPENDIX_5/3.1а", 168), ("APPENDIX_5/3.2", 54)}}
+    assert len(pool) == 3
+
+    def run(a, b):
+        family = Family(start=date(2026, 12, 23), people=[
+            dict(name="А", servings=4, goals=[a,None,None,None]),
+            dict(name="Б", servings=2, goals=[b,None,None,None])])
+        plan = solve(pool, family)
+        assert plan == solve(dict(reversed(list(pool.items()))), family)
+        return calculate(pool, plan, [], family.start)[0]
+
+    # An unquantified nutrient in a nonessential component must not
+    # invalidate the score for the whole day.
+    soup = next(x for x in c.cards.values() if x["role"] == "soup"
+                and all(line["buy"] is not None for line in x["lines"]))
+    pool[soup["id"]] = dict(soup, macros=[None]*4)
+    exact = run(1792, 896)
+    assert all([x[0] for x in day] == [1792, 896] for day in exact["days"])
+    assert exact["week_delta"] == [[0,None,None,None]]*2
+    # Same average target per serving (448), different individual errors.
+    opposed = run(2640, 472)
+    assert opposed["week"] != exact["week"]
+    for i, target in enumerate((2640, 472)):
+        assert opposed["week_delta"][i][0] == opposed["week"][i][0] - 7*target
+        assert all(delta[i][0] == day[i][0] - target
+                   for delta, day in zip(opposed["day_delta"], opposed["days"]))
+
+
+def test_presplit_open_week_upgrade_preserves_snapshot_and_receipt(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from app.persistence.sqlalchemy_core.family_week import install, query
+    from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope
+    from app.services.family_catalogue import digest
+
+    path = tmp_path / "existing.db"
+    api = client(path)
+    engine = api.app.state.store.engine
+    state = api.get("/family-api/state").json()
+    old = next(c for c in state["cards"].values() if c["ref"] == "USSR82-323")
+    for field in ("macro_basis", "panels"):
+        old.pop(field)
+    old.update(macros=["100", None, None, None], from_ingredients=[False]*4)
+    for line in old["lines"]:
+        line.pop("detail")
+        line["stock"] = digest([line["name"].casefold(), line["unit"], "как указано"])[:32]
+    net = old["lines"][1]
+    net.update(basis="нетто", note="", buy=net["qty"],
+               stock=digest([net["name"].casefold().replace("ё", "е"), net["unit"], "нетто"])[:32])
+    old["id"] = digest(old)
+    install(engine, SimpleNamespace(cards={old["id"]: old}, stats={}, technology=[]))
+    person = dict(name="А", servings=1, goals=[None]*4)
+    plan = dict(start=state["today"], people=[person], meals=[
+        [dict(id=old["id"], sizes=["1"])] for _ in range(21)])
+    rev = api.get("/family-api/state").json()["revision"]
+    url = "/family-api/commit"
+    save = dict(action="save", key=str(uuid4()), revision=rev, plan=plan)
+    receipt = api.post(url, json=save)
+    assert receipt.is_success
+    stock = dict(action="stock", key=str(uuid4()), revision=rev+1,
+                 stock=old["lines"][0]["stock"], amount="100")
+    assert api.post(url, json=stock).is_success
+    net_stock = dict(stock, key=str(uuid4()), revision=rev+2, stock=net["stock"], amount="1")
+    assert api.post(url, json=net_stock).is_success
+    upgraded = client(path)
+    restored = upgraded.get("/family-api/state").json()
+    assert restored["plan"]["meals"][0][0]["id"] == old["id"]
+    assert restored["result"]["week"] == [[None]*4]
+    assert stock["stock"] in {x["stock"] for x in restored["inventory"]}
+    rows = {x["name"]: x for x in restored["result"]["shopping"]}
+    assert D(rows[old["lines"][0]["name"]]["covered"]) == 0
+    assert D(rows[net["name"]]["covered"]) == 1
+    assert rows[net["name"]]["stock"] != net["stock"]
+    assert upgraded.post(url, json=save).json() == receipt.json()
+    buy = dict(action="buy", key=str(uuid4()), revision=restored["revision"])
+    assert upgraded.post(url, json=buy).is_success
+    assert upgraded.post(url, json=buy).is_success
+    assert upgraded.post(url, json=dict(action="close", key=str(uuid4()),
+                                        revision=restored["revision"]+1)).is_success
+    with SqlAlchemyReadOnlyScope(engine) as scope:
+        saved = query(scope.adapter_connection, "SELECT body FROM family_recipe WHERE id=:key",
+                      key=digest(old)).scalar_one()
+        assert json.loads(saved) == old

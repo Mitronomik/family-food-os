@@ -125,24 +125,36 @@ def solve(cards, family):
             continue
         if all(x["buy"] is not None for x in c["lines"]):
             pools[c["role"]].append(cid)
+    # Keep each person's goals and use exactly the rounded portions shown in the plan.
+    goals = []
+    for i, person in enumerate(family.people):
+        for k, target in enumerate(person.goals):
+            if target is None or target == 0:
+                continue
+            if target < 0 or target / person.servings > 1000000:
+                raise Problem("Уточните ориентиры питания.")
+            goals.append((i, k, target))
+    portions, ratios = {}, {}
+    for pool in pools.values():
+        for cid in pool:
+            c = cards[cid]
+            portions[cid] = [(p.servings * multiplier(c)).quantize(D(".001")) for p in family.people]
+            ratios[cid] = tuple(None if c["macros"][k] is None else
+                                D(c["macros"][k]) * portions[cid][i] / target
+                                for i, k, target in goals)
+
     used = Counter()
     meals = []
-    sizes = [p.servings for p in family.people]
-    daily = []
-    for k in range(4):
-        targets = [p.goals[k] / p.servings for p in family.people if p.goals[k] and p.goals[k] > 0]
-        if any(v > 1000000 for v in targets):
-            raise Problem("Уточните ориентиры питания.")
-        daily.append(sum(targets) / len(targets) if targets else None)
-    accumulated = [D(0)] * 4
+    accumulated = [D(0)] * len(goals)
     for day in range(7):
-        today = [D(0)] * 4
-        selected = set()
+        selected = Counter()
+        slots = []
+        day_meals = []
         for slot, classes in enumerate((("breakfast", "drink"), ("main", "side", "soup"),
                                          ("main", "side", "salad"))):
             meal = []
             for pos, cls in enumerate(classes):
-                if cls=="side" and meal and "-garnish" in cards[meal[0].id]["variant"]:
+                if cls == "side" and meal and "-garnish" in cards[meal[0]]["variant"]:
                     continue
                 choices = pools[cls]
                 if not choices and pos:
@@ -150,36 +162,65 @@ def solve(cards, family):
                 if not choices:
                     raise Problem("Нет подходящих блюд для всех приёмов с этими исключениями.")
 
-                def rank(cid):
+                def rotation(cid):
                     c = cards[cid]
                     title = key(c["title"])
-                    gaps = D(0)
-                    for k, target in enumerate(daily):
-                        if not target:
-                            continue
-                        value = c["macros"][k]
-                        if value is None:
-                            gaps += 1
-                            continue
-                        amount = D(value) * multiplier(c)
-                        gaps += (abs(target - today[k] - amount) +
-                                 abs(target * (day+1) - accumulated[k] - amount) / (day+1)) / target
-                    rotation = sha256(f"{family.start}/{day}/{slot}/{cid}".encode()).hexdigest()
-                    return (title in selected, used[title], -scores[cid],
-                            not bool(c["steps"]), any(x is None for x in c["macros"]), gaps, rotation)
+                    return (selected[title] > 0, used[title], -scores[cid],
+                            not bool(c["steps"]), any(x is None for x in c["macros"]),
+                            sha256(f"{family.start}/{day}/{slot}/{cid}".encode()).hexdigest())
 
-                cid = min(choices, key=rank)
-                c = cards[cid]
-                selected.add(key(c["title"]))
-                used[key(c["title"])] += 1
-                scale = multiplier(c)
-                for k, value in enumerate(c["macros"]):
-                    if value is not None:
-                        today[k] += D(value)*scale
-                        accumulated[k] += D(value)*scale
-                servings = [(v*scale).quantize(D(".001")) for v in sizes]
-                meal.append(Choice(id=cid, sizes=servings))
-            meals.append(meal)
+                missing = min(ratios[cid].count(None) for cid in choices)
+                if pos and missing:
+                    # An optional unknown would erase a requested day total and
+                    # make every known alternative tie on that objective.
+                    continue
+                choices = [cid for cid in choices if ratios[cid].count(None) == missing]
+                cid = min(choices, key=rotation)
+                if cls == "main" and pools["side"]:
+                    # Preserve the selected meal structure during substitutions.
+                    garnish = "-garnish" in cards[cid]["variant"]
+                    choices = [x for x in choices if ("-garnish" in cards[x]["variant"]) == garnish]
+                slots.append((slot, len(meal), choices))
+                meal.append(cid)
+                selected[key(cards[cid]["title"])] += 1
+            day_meals.append(meal)
+
+        today = totals(ratios[cid] for meal in day_meals for cid in meal)
+        # Compare whole-day alternatives. Two bounded passes let earlier choices
+        # respond to later replacements. Unknown totals cannot stand in for zero.
+        for _ in range(2 if goals else 0):
+            changed = False
+            for slot, pos, choices in slots:
+                meal = day_meals[slot]
+                old = meal[pos]
+                selected[key(cards[old]["title"])] -= 1
+                rest = [None if total is None else total - value
+                        for total, value in zip(today, ratios[old])]
+
+                def loss(cid):
+                    errors = D(0)
+                    for j, value in enumerate(ratios[cid]):
+                        if rest[j] is None:
+                            continue
+                        if value is None:
+                            return D("Infinity"), rotation(cid)
+                        total = rest[j] + value
+                        errors += (total - 1)**2
+                        if accumulated[j] is not None:
+                            errors += ((accumulated[j] + total)/(day+1) - 1)**2
+                    return errors, rotation(cid)
+
+                cid = min(choices, key=loss)
+                meal[pos] = cid
+                changed |= old != cid
+                selected[key(cards[cid]["title"])] += 1
+                today = [None if x is None else x + v for x, v in zip(rest, ratios[cid])]
+            if not changed:
+                break
+        used.update(selected)
+        accumulated = totals([accumulated, today])
+        for meal in day_meals:
+            meals.append([Choice(id=cid, sizes=portions[cid]) for cid in meal])
     return Plan(**family.model_dump(), meals=meals)
 
 
@@ -246,7 +287,13 @@ def calculate(cards, plan, inventory, today):
         quantity = shortage.quantize(D("1") if line["unit"] == "pcs" else D(".001"),
                                      rounding=ROUND_CEILING)
         shopping.append(dict(stock=stock, name=line["name"], unit=line["unit"],
-                             basis=line["basis"], need=sum(needs.values()),
+                             basis=line["basis"], detail=line.get("detail", ""), need=sum(needs.values()),
                              covered=sum(needs.values()) - shortage, buy=quantity))
-    return dict(days=days, week=week, dishes=dishes, shopping=sorted(
+    def deviations(values, count):
+        return [[value - target*count if target and value is not None else None
+                 for value, target in zip(row, p.goals)] for row, p in zip(values, plan.people)]
+
+    return dict(days=days, week=week, dishes=dishes,
+                day_delta=[deviations(day, 1) for day in days], week_delta=deviations(week, 7),
+                shopping=sorted(
         shopping, key=lambda x: x["name"].casefold()), unknown=unknown), consumption

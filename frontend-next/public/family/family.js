@@ -5,6 +5,11 @@ const roles = {main:"Основное", breakfast:"Завтрак", salad:"Са�
                side:"Гарнир", sauce:"Соус", drink:"Напиток", dessert:"Десерт"};
 const fmt = x => x == null ? "—" : Number(x).toLocaleString("ru", {maximumFractionDigits:3});
 const macros = xs => xs.map((x,i) => fmt(x) + [" ккал"," Б"," Ж"," У"][i]).join(" · ");
+const purchase = x => [x.basis==="по карте"?"основа не указана":x.basis==="из нетто"?"брутто из нетто":x.basis,x.detail].filter(Boolean).join(" · ");
+const nutrition = c => {
+  if(c.macros.every(x=>x==null))return "КБЖУ готового блюда неизвестны";
+  return (c.macro_basis.includes("estimated")?"Оценка готового блюда · ":"По карте · ")+macros(c.macros);
+};
 const display = c => [c.title, c.variant, c.source, c.ref, c.historical?"из сохранённой недели":""].filter(Boolean).join(" · ");
 const element = (tag, text, cls) => {
   const x = document.createElement(tag);
@@ -111,8 +116,20 @@ $("addstock").onsubmit = e=>{
 function detail(c,d) {
   const root = $("detail");
   root.replaceChildren(element("h2",c.title),element("small",display(c)),
-    element("p",(c.batch?"На закладку":"На порцию")+" · "+fmt(c.output)+" г\n≈ "+macros(c.macros)),
-    element("h3",d?"На всю семью":"Исходная закладка · "+fmt(c.base)+(c.batch?" партий":" порц.")));
+    element("p",(c.batch?"На закладку":"На порцию")+" · "+fmt(c.output)+" г · "+nutrition(c)));
+  if(c.macro_basis.includes("conflict"))
+    root.append(element("p","Декларации расходятся. Спорные показатели исключены из итогов."));
+  if(c.panels.length){
+    const panels=element("details");
+    panels.append(element("summary","Источники КБЖУ и вклад сырья"));
+    for(const x of c.panels) {
+      const kind={input:"Сырьё, вне итогов",published:"Готовое блюдо по карте",estimated:"Оценка готового блюда"}[x.kind];
+      panels.append(element("p",kind+" · "+macros(x.values)),
+        element("small",[x.source,x.ref,x.variant,x.edition].filter(Boolean).join(" · ")));
+    }
+    root.append(panels);
+  }
+  root.append(element("h3",d?"На всю семью":"Исходная закладка · "+fmt(c.base)+(c.batch?" партий":" порц.")));
   c.lines.forEach((x,i)=>{
     const amount = d ? d.quantities[i] : x.qty;
     root.append(element("div",x.name+" · "+fmt(amount)+" "+units[x.unit],"row"));
@@ -145,7 +162,10 @@ function renderMenu() {
     const box=element("div");
     box.append(element("b",a.name),element("div","≈ "+macros(r.days[tab][i])),
       element("small","За неделю ≈ "+macros(r.week[i])));
-    if (a.goals.some(x=>x!=null))box.append(element("small","Ориентир на день · "+macros(a.goals)));
+    if (a.goals.some(x=>+x>0))box.append(
+      element("small","Ориентир на день · "+macros(a.goals)),
+      element("small","Отклонение за день · "+macros(r.day_delta[tab][i])),
+      element("small","Отклонение за неделю · "+macros(r.week_delta[i])));
     if (r.days[tab][i].some(x=>x==null))box.append(element("p","Часть показателей неизвестна. Проверьте блюда и порции."));
     summary.append(box);
   });
@@ -159,7 +179,7 @@ function renderMenu() {
       const label=element("span");
       label.append(element("small",roles[c.role]+" · "+c.source+" "+c.variant),
         element("br"),button(c.title,()=>detail(c,d),"link"),element("br"),
-        element("small","≈ "+macros(c.macros)+(c.batch?" на закладку":" на порцию")));
+        element("small",nutrition(c)+(c.batch?" на закладку":" на порцию")));
       row.append(label);
       const controls=element("div",null,"portions");
       p.people.forEach((a,i)=>{
@@ -213,7 +233,7 @@ function renderShopping(){
   r.shopping.forEach(x=>{
     const row=element("div",null,"row"), name=element("span");
     name.append(element("b",x.name),element("br"),
-      element("small",x.basis+" · нужно "+fmt(x.need)+" · дома "+fmt(x.covered)+" "+units[x.unit]));
+      element("small",purchase(x)+" · нужно "+fmt(x.need)+" · дома "+fmt(x.covered)+" "+units[x.unit]));
     row.append(name,element("b",fmt(x.buy)+" "+units[x.unit]));
     if (+x.buy) {
       pending++;
@@ -229,7 +249,7 @@ function renderShopping(){
 function render(){
   $("workspace").hidden=!state.plan||settingsDirty;
   $("lots").replaceChildren(...state.inventory.map(x=>element("div",
-    x.name+" · "+fmt(x.quantity)+" "+units[x.unit]+(x.expires?" · до "+x.expires:""),"row")));
+    x.name+" · "+purchase(x)+" · "+fmt(x.quantity)+" "+units[x.unit]+(x.expires?" · до "+x.expires:""),"row")));
   if(!state.plan) return;
   $("period").textContent="Неделя с "+state.plan.start.split("-").reverse().join(".");
   $("save").disabled=saved; $("save").textContent=saved?"Сохранено":"Сохранить неделю";
@@ -272,7 +292,7 @@ async function load(){
       if(token!==generation) return;
       out.append(element("h3","≈ "+fmt(result.output)+" г · "+t.source_id+" · "+t.output_basis));
       if(result.notes)out.append(element("p",result.notes));
-      if(result.macros)out.append(element("p","По профилю готового продукта · "+macros(result.macros)));
+      if(result.macros)out.append(element("p","Оценка по профилю готового продукта · "+macros(result.macros)));
       if(result.retained?.length){
         const values=element("details");
         values.append(element("summary","Из исходного состава с учётом сохранности"),
@@ -315,7 +335,7 @@ async function load(){
   $("catalogueTitle").textContent="Каталог · "+Object.keys(cards).length+" вариантов";
   const stocks=new Map();
   Object.values(cards).forEach(c=>c.lines.forEach(x=>stocks.set(x.stock,
-    x.name+" · "+units[x.unit]+(x.basis==="нетто"?" · нетто":""))));
+    x.name+" · "+units[x.unit]+" · "+purchase(x))));
   $("stock").replaceChildren(...Array.from(stocks).sort((a,b)=>a[1].localeCompare(b[1],"ru")).map(([id,t])=>option(t,id)));
   $("report").replaceChildren(...Object.entries(state.report).map(([name,s])=>{
     const info=element("details");

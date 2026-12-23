@@ -17,12 +17,19 @@ from app.persistence.sqlalchemy_core.pantry_repositories import (
     SqlAlchemyPantryItemRepository, SqlAlchemyPantryMovementRepository,
 )
 from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope, SqlAlchemyUnitOfWork
-from app.services.family_catalogue import compatible_stock, digest, dump
+from app.services.family_catalogue import digest, dump, historical_card, legacy_targets
 from app.services.family_week import Family, Plan, Problem, calculate, eligible, solve
 
 
 def query(db, sql, **params):
     return db.execute(text(sql), params)
+
+
+def old_aliases(db, stocks):
+    snapshots = (json.loads(body) for body in query(
+        db, "SELECT body FROM family_recipe WHERE active=0 AND json_type(body,'$.panels') IS NULL"
+    ).scalars())
+    return legacy_targets(stocks, snapshots)
 
 
 def install(engine, catalogue):
@@ -41,9 +48,24 @@ def install(engine, catalogue):
         query(db, "UPDATE family_recipe SET active=0")
         foods = SqlAlchemyFoodIngredientRepository(db)
         known = set(query(db, "SELECT stock FROM family_stock").scalars())
+        # Register purchase identities for an open pre-split week as well.
+        # Neither the original snapshot nor a previous lot is rewritten.
+        held = []
+        last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
+        if last and not last.closed:
+            plan = Plan.model_validate_json(last.plan)
+            missing = {x.id for meal in plan.meals for x in meal} - catalogue.cards.keys()
+            if missing:
+                aliases = old_aliases(db, {s: json.loads(b) for s, b in
+                                          query(db, "SELECT stock,body FROM family_stock")})
+                for body in query(db, "SELECT body FROM family_recipe").scalars():
+                    card = json.loads(body)
+                    if card["id"] in missing:
+                        held.append(historical_card(card, aliases))
         for card in catalogue.cards.values():
             query(db, """INSERT INTO family_recipe VALUES(:id,:body,1)
                   ON CONFLICT(id) DO UPDATE SET active=1""", id=digest(card), body=dump(card))
+        for card in [*catalogue.cards.values(), *held]:
             for line in card["lines"]:
                 stock = line["stock"]
                 if stock in known:
@@ -76,8 +98,8 @@ class Session:
         self.available = set(self.cards)
         self.stocks = {s: (UUID(f), json.loads(b)) for s, f, b in
                        query(db, "SELECT stock,food_id,body FROM family_stock")}
-        self.aliases = {s:target for s,(_,line) in self.stocks.items()
-                        if (target:=compatible_stock(line)) in self.stocks and target!=s}
+        targets = old_aliases(db, {s: line for s, (_, line) in self.stocks.items()})
+        self.aliases = {s: target for s, target in targets.items() if target in self.stocks}
         self.items = SqlAlchemyPantryItemRepository(db)
         self.moves = SqlAlchemyPantryMovementRepository(db)
         last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
@@ -95,9 +117,7 @@ class Session:
                 for body in query(db, "SELECT body FROM family_recipe WHERE active=0").scalars():
                     card = json.loads(body)
                     if card["id"] in missing:
-                        for line in card["lines"]:
-                            line["stock"] = self.aliases.get(line["stock"],line["stock"])
-                        self.cards[card["id"]] = dict(card, historical=True)
+                        self.cards[card["id"]] = historical_card(card, self.aliases)
 
     def inventory(self):
         names = {food: self.aliases.get(s,s) for s, (food, _) in self.stocks.items()}
@@ -108,6 +128,8 @@ class Session:
         lots = self.inventory()
         state = dict(revision=self.revision, today=self.today, report=self.report, closed=self.closed,
                      inventory=[dict(stock=s, name=self.stocks[s][1]["name"], unit=x.unit,
+                                     basis=self.stocks[s][1]["basis"],
+                                     detail=self.stocks[s][1].get("detail", "Старая запись · основа не уточнена"),
                                      quantity=x.quantity, expires=x.expires_on) for s, x in lots])
         if self.profile:
             state["family"] = self.profile.model_dump(mode="json")

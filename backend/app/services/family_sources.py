@@ -26,10 +26,10 @@ def load_local(c, sources):
             lines = [c.line(x["source_label"], number(x["net_g"]), net=True,
                             gross=number(x["gross_g"]), code=x.get("food_code"))
                      for x in r["ingredients"]]
-            c.add("School2022", ref, r["canonical_name"], r["meal_type_code"], lines,
+            added = c.add("School2022", ref, r["canonical_name"], r["meal_type_code"], lines,
                   base=r["base_servings"], output=r["source_output_g"], steps="\n".join(r["steps"]),
                   macros=c.panels.get(r["canonical_code"], {}).get("lexemes", ()))
-            c.seed_ids[ref] = next(reversed(c.cards))
+            c.seed_ids[ref] = added["id"]
     evidence = read(c.cur / "r1f-cooked-nutrition-authority-gate/evidence.json")
     r = evidence["targets"][1]["production_recipe"]
     v = evidence["source_receipts"]["boiled_chicken_75g"]["authority_values"]
@@ -72,6 +72,12 @@ def load_local(c, sources):
     assembly(c,index)
     original_cards(c,sources,index)
     audit(c,index)
+    # Include aliases, later declarations and preparation routes in the saved version.
+    from app.services.family_catalogue import digest
+    for card in c.cards.values():
+        card["aliases"].sort()
+        card["id"] = digest(card)
+    c.cards = {card["id"]: card for card in c.cards.values()}
     if not c.technology:
         c.stats["FoodOS v8"]["skipped"]["каталог"] = "Нет локального CSV с технологическими профилями"
 
@@ -272,7 +278,7 @@ def ussr(c, sources):
                     and r not in branch for r in rows):
                 output = None
             c.add("СССР-1982", ref, title, rows[0]["Category"], lines,
-                  macros=macros, variant=variant_text, output=output,
+                  inputs=macros, variant=variant_text, output=output,
                   steps=getattr(c,"instructions",{}).get(ref,""),
                   url=rows[0].get("RelationshipSourceURL") or "", batch=True)
             stats["skipped"].pop(ref, None)
@@ -488,7 +494,8 @@ def assembly(c,index):
              "Вустерский соус","Горчица сухая","Моцарелла частично обезжиренная",
              "Булочки для сэндвичей","Помидоры свежие","Перец зелёный сладкий"]
     issue = {1:"1417.47615625",2:"106.31071171875",11:"907.18474",12:"1133.980925"}
-    rows = [c.line(n,number(x["grams"]),net=True,gross=number(issue.get(i)),note=x["source_form"])
+    rows = [c.line(n,number(x["grams"]),net=True,gross=number(issue.get(i)),note=x["source_form"],
+                   form="" if i in issue else x["source_form"])
             for i,(n,x) in enumerate(zip(foods, r4["rows"], strict=True))]
     source = next(x for x in index if x["cohort"]=="RECIPE_ASSEMBLY_R4_review")
     method = ("Смешать индейку с сухарями, луком и приправами. Сформовать котлеты толщиной около 1,3 см. "
