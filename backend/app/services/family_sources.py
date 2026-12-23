@@ -72,12 +72,6 @@ def load_local(c, sources):
     assembly(c,index)
     original_cards(c,sources,index)
     audit(c,index)
-    # Include aliases, later declarations and preparation routes in the saved version.
-    from app.services.family_catalogue import digest
-    for card in c.cards.values():
-        card["aliases"].sort()
-        card["id"] = digest(card)
-    c.cards = {card["id"]: card for card in c.cards.values()}
     if not c.technology:
         c.stats["FoodOS v8"]["skipped"]["каталог"] = "Нет локального CSV с технологическими профилями"
 

@@ -17,7 +17,7 @@ from app.persistence.sqlalchemy_core.pantry_repositories import (
     SqlAlchemyPantryItemRepository, SqlAlchemyPantryMovementRepository,
 )
 from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope, SqlAlchemyUnitOfWork
-from app.services.family_catalogue import digest, dump, historical_card, legacy_targets
+from app.services.family_catalogue import digest, dump, historical_card, legacy_targets, recipe_snapshot
 from app.services.family_week import Family, Plan, Problem, calculate, eligible, solve
 
 
@@ -34,7 +34,11 @@ def old_aliases(db, stocks):
 
 def install(engine, catalogue):
     now = datetime.now(timezone.utc)
-    signature = digest([catalogue.cards, catalogue.stats, catalogue.technology])
+    # All import paths use the same immutable plan references, including
+    # direct imports which never go through the private source adapters.
+    snapshots = (recipe_snapshot(card) for card in catalogue.cards.values())
+    cards = {card["id"]: card for card in snapshots}
+    signature = digest([cards, catalogue.stats, catalogue.technology])
     with SqlAlchemyUnitOfWork(engine) as u:
         db = u.adapter_connection
         query(db, "UPDATE family_space SET revision=revision")
@@ -54,7 +58,7 @@ def install(engine, catalogue):
         last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
         if last and not last.closed:
             plan = Plan.model_validate_json(last.plan)
-            missing = {x.id for meal in plan.meals for x in meal} - catalogue.cards.keys()
+            missing = {x.id for meal in plan.meals for x in meal} - cards.keys()
             if missing:
                 aliases = old_aliases(db, {s: json.loads(b) for s, b in
                                           query(db, "SELECT stock,body FROM family_stock")})
@@ -62,10 +66,10 @@ def install(engine, catalogue):
                     card = json.loads(body)
                     if card["id"] in missing:
                         held.append(historical_card(card, aliases))
-        for card in catalogue.cards.values():
+        for card in cards.values():
             query(db, """INSERT INTO family_recipe VALUES(:id,:body,1)
                   ON CONFLICT(id) DO UPDATE SET active=1""", id=digest(card), body=dump(card))
-        for card in [*catalogue.cards.values(), *held]:
+        for card in [*cards.values(), *held]:
             for line in card["lines"]:
                 stock = line["stock"]
                 if stock in known:

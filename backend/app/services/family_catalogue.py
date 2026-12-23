@@ -113,6 +113,18 @@ def legacy_targets(stocks, snapshots):
     return targets
 
 
+def recipe_snapshot(card):
+    """Freeze the complete edition only after every declaration and route is attached."""
+    if "panels" not in card:
+        return card  # Pre-split snapshots already have their original plan references.
+    snapshot = dict(card, aliases=sorted(card["aliases"]))
+    # The input id identifies the recipe for deduplication. Retain the existing
+    # full-import digest convention without feeding a previous hash back into
+    # the caller's catalogue on the next install.
+    snapshot["id"] = digest(snapshot)
+    return snapshot
+
+
 def historical_card(card, aliases):
     """Project a pre-split snapshot without modifying its persisted facts."""
     if "panels" not in card:

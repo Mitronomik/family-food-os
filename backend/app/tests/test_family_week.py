@@ -503,3 +503,108 @@ def test_presplit_open_week_upgrade_preserves_snapshot_and_receipt(tmp_path):
         saved = query(scope.adapter_connection, "SELECT body FROM family_recipe WHERE id=:key",
                       key=digest(old)).scalar_one()
         assert json.loads(saved) == old
+
+
+def test_open_week_pins_declaration_across_catalogue_updates(tmp_path, monkeypatch):
+    from copy import deepcopy
+    from app.persistence.sqlalchemy_core.family_week import install, query
+    from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope
+    from app.services.family_catalogue import record_panel
+
+    # Import the same MR-2019 salad with the declarations from two appendices.
+    # Only the input set is reduced. Use the actual installer, store and API.
+    appendix = "APPENDIX_5/8.12"
+    inputs = []
+
+    def load_edition(c, sources):
+        salad = next(x for x in c.cards.values() if x["ref"] == "APPENDIX_5/8.12"
+                     and "conflict" in x["macro_basis"])
+        panel = next(p for p in salad["panels"] if p["ref"] == appendix)
+        salad.update(panels=[], macros=[None]*4, macro_basis=[None]*4)
+        record_panel(salad, panel["values"], panel["source"], panel["ref"],
+                     panel["variant"], panel["url"])
+        c.cards = {k: v for k, v in c.cards.items() if v is salad or
+                   (v["ref"], v["macros"][0]) in {("APPENDIX_5/4.2", 112),
+                                                 ("APPENDIX_5/3.1а", 168)}}
+        c.retained = {}
+        assert len(c.cards) == 3
+        inputs.append(c)
+
+    monkeypatch.setattr("app.family_web.load_local", load_edition)
+    path = tmp_path / "editions.db"
+    api = client(path)
+    url = "/family-api/commit"
+
+    def state():
+        return api.get("/family-api/state").json()
+
+    def rows():
+        with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
+            return dict(query(scope.adapter_connection, "SELECT id,body FROM family_recipe").all())
+
+    def commit(action, **data):
+        cmd = dict(action=action, revision=state()["revision"], key=str(uuid4()), **data)
+        response = api.post(url, json=cmd)
+        assert response.is_success, response.text
+        return cmd, response.json()
+
+    first = state()
+    family = dict(start=first["today"], people=[dict(name="А", servings=1, goals=[None]*4)])
+    plan = api.post("/family-api/preview", json=dict(family=family)).json()["plan"]
+    old = plan["meals"][2][-1]["id"]
+    assert D(first["cards"][old]["macros"][1]) == 1
+    save, saved = commit("save", plan=plan)
+    stock = first["cards"][old]["lines"][0]["stock"]
+    commit("stock", stock=stock, amount="1")
+    buy, bought = commit("buy", stock=stock)
+    before, initial = state(), rows()
+    assert len(initial) == 3 and len(before["inventory"]) == 2
+    install(api.app.state.store.engine, inputs[-1])
+    assert rows() == initial and state()["revision"] == before["revision"]
+    api = client(path)
+    assert rows() == initial and state()["revision"] == before["revision"]
+
+    appendix = "APPENDIX_7/8.12"
+    api = client(path)
+    restored = state()
+    current = next(k for k, c in restored["cards"].items()
+                   if c["role"] == "salad" and not c.get("historical"))
+    assert inputs[0].cards.keys() == inputs[-1].cards.keys()
+    assert current != old
+    assert restored["cards"][old] == dict(first["cards"][old], historical=True)
+    assert D(restored["cards"][current]["macros"][1]) == D("1.1")
+    assert restored["plan"] == before["plan"]
+    assert restored["result"] == before["result"]
+    assert restored["inventory"] == before["inventory"]
+    updated = rows()
+    assert len(updated) == 4 and initial.items() <= updated.items()
+    api = client(path)
+    assert rows() == updated and state()["revision"] == restored["revision"]
+    assert api.post(url, json=save).json() == saved
+    assert api.post(url, json=buy).json() == bought
+    assert state()["inventory"] == before["inventory"]
+
+    # Explicitly replace a single occurrence, keeping the other six frozen.
+    changed = deepcopy(restored["plan"])
+    changed["meals"][2][-1]["id"] = current
+    preview = api.post("/family-api/preview", json=dict(family=family, plan=changed)).json()
+    assert (D(preview["result"]["week"][0][1]) -
+            D(before["result"]["week"][0][1])) == D("0.1")
+    commit("save", plan=changed)
+    api = client(path)
+    assert state()["plan"] == changed
+    commit("buy")
+    assert all(D(x["buy"]) == 0 for x in state()["result"]["shopping"])
+    commit("close")
+    next_family = state()["family"]
+    assert date.fromisoformat(next_family["start"]) == date.fromisoformat(first["today"]) + timedelta(days=7)
+    next_plan = api.post("/family-api/preview", json=dict(family=next_family)).json()["plan"]
+    assert all(meal[-1]["id"] == current for meal in next_plan["meals"][2::3])
+    commit("save", plan=next_plan)
+    api = client(path)
+    assert state()["plan"] == next_plan and old not in state()["cards"]
+    assert rows() == updated
+    with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
+        history = query(scope.adapter_connection,
+                        "SELECT plan FROM family_history ORDER BY revision").scalars().all()
+        assert len(history) == 4 and old in history[0] and current not in history[0]
