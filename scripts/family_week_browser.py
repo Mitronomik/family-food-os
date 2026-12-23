@@ -1,5 +1,7 @@
 """Real loopback HTTP, UI controls and a private empty database. No route mocks."""
+from datetime import datetime, timedelta, timezone
 import os
+from unittest.mock import patch
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
@@ -14,6 +16,15 @@ import uvicorn
 from app.family_web import build
 
 
+class WeekClock(datetime):
+    offset = 0
+
+    @classmethod
+    def now(cls, tz=None):
+        value = datetime(2026, 12, 23, 12).astimezone(timezone.utc) + timedelta(days=cls.offset)
+        return value.astimezone(tz)
+
+
 def scenario(page, url):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -21,6 +32,13 @@ def scenario(page, url):
     page.goto(url)
     expect(page.locator("#catalogueTitle")).to_contain_text("вариантов")
     page.set_default_timeout(12000)
+    expect(page.locator("#start")).to_have_value("2026-12-23")
+    if page.locator("#tech").is_visible():
+        page.locator("#tech summary").click()
+        with page.expect_response("**/family-api/technology") as result:
+            page.locator("#raw").fill("100.125")
+        assert result.value.ok
+        expect(page.locator("#yield")).to_contain_text("г ·")
     page.get_by_label("Имя", exact=True).first.fill("А")
     page.locator("#person").click()
     page.get_by_label("Имя", exact=True).last.fill("Б")
@@ -31,7 +49,7 @@ def scenario(page, url):
     page.locator("#generate").click()
     expect(page.locator("#status")).to_contain_text("аллергии")
     page.get_by_label("Аллергия").last.fill("")
-    page.get_by_label("Исключить").last.fill("рыба")
+    page.get_by_label("Исключить").last.fill("рыба, свинина, помидоры")
     page.locator("#generate").click()
     expect(page.locator("#tabs button")).to_have_count(8)
     for i in range(7):
@@ -66,6 +84,13 @@ def scenario(page, url):
     page.get_by_text("Куплено", exact=True).first.click()
     expect(page.locator("#status")).to_contain_text("Покупки добавлены")
     page.locator("#buy").click()
+    expect(page.locator("#buy")).to_be_disabled()
+    expect(page.locator("#close")).to_be_disabled()
+    expect(page.locator("#closeReason")).to_contain_text("29.12.2026")
+    WeekClock.offset = 7
+    page.reload()
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#buy")).to_be_disabled()
     expect(page.locator("#close")).to_be_enabled()
     page.locator("#close").click()
     expect(page.locator("#status")).to_contain_text("Расход учтён")
@@ -86,8 +111,18 @@ def scenario(page, url):
         expect(page.locator("#menu article")).to_have_count(3)
     page.get_by_text("Покупки", exact=True).click()
     expect(page.locator("#list .row").first).to_be_visible()
+    expect(page.locator("#period")).to_have_text("Неделя с 30.12.2026")
+    page.locator("#buy").click()
+    expect(page.locator("#buy")).to_be_disabled()
+    WeekClock.offset = 13
+    page.reload()
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#buy")).to_be_disabled()
+    page.locator("#close").click()
+    expect(page.locator("#status")).to_contain_text("Расход учтён")
+    expect(page.locator("#start")).to_have_value("2027-01-06")
     assert not errors, errors
-    print(first, "→", page.locator("#period").inner_text(), replacement)
+    print(first, "→", second, "→ 06.01.2027", replacement)
 
 
 if __name__ == "__main__":
@@ -105,7 +140,8 @@ if __name__ == "__main__":
                     break
                 sleep(.05)
             browser = pw.chromium.launch()
-            scenario(browser.new_page(viewport={"width": 390, "height": 844}), url)
+            with patch("app.persistence.sqlalchemy_core.family_week.datetime", WeekClock):
+                scenario(browser.new_page(viewport={"width": 390, "height": 844}), url)
             browser.close()
         finally:
             server.should_exit = True

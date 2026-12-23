@@ -401,38 +401,48 @@ def bounded(c, names):
                         "В доступном фрагменте описана подача с рассыпчатым рисом или без него. Репу предварительно бланшируют.")
 
 
+# Exact CSV member of the accepted FoodOS v8 integration bundle, including BOM and CRLF.
+TECHNOLOGY_SHA256 = "f5481e7d03cd63f64aa2277275458222497eaef836bafa5474b82e23f82e74ce"
+
+
 def technologies(c, root):
     import csv
+    from io import StringIO
+
     path = root / "FoodOS_v8_technology_catalog.csv"
-    if path.exists():
-        content = path.read_text(encoding="utf-8-sig")
-        rows = list(csv.DictReader(content.splitlines(),delimiter=";" if ";" in content.splitlines()[0] else ","))
-    else:
-        bundle = root / "FoodOS_v8_integration.zip"
-        if not bundle.exists():
+    bundle = root / "FoodOS_v8_integration.zip"
+    stats = c.stats["FoodOS v8"]
+    raw = path.read_bytes() if path.is_file() else None
+    if raw is None or sha256(raw).hexdigest() != TECHNOLOGY_SHA256:
+        if raw is not None:
+            stats["skipped"]["CSV"] = "Контрольная сумма файла не совпадает с FoodOS v8."
+        if not bundle.is_file():
             return
         with ZipFile(bundle) as archive:
-            name = next((p for p in archive.namelist() if p.endswith("technology_catalog.csv")),None)
-            if not name:
-                return
-            content = archive.read(name).decode("utf-8-sig")
-            rows = list(csv.DictReader(content.splitlines(),delimiter=";" if ";" in content.splitlines()[0] else ","))
-    stats = c.stats["FoodOS v8"]
+            raw = archive.read("FoodOS_v8_integration/exports_v8/technology_catalog.csv")
+    checksum = sha256(raw).hexdigest()
+    if checksum != TECHNOLOGY_SHA256:
+        stats["skipped"]["архив"] = "Контрольная сумма таблицы в архиве не совпадает с FoodOS v8."
+        return
+    rows = csv.DictReader(StringIO(raw.decode("utf-8-sig")), delimiter=";", strict=True)
+    required = ("technology_id", "method", "product_ru", "input_basis", "output_basis", "source_id")
+    routes = {}
     seen = set()
     for r in rows:
         stats["found"] += 1
         ref = r["technology_id"]
-        if ref in seen:
-            stats["duplicates"] += 1
-            continue
-        if r["status"] != "active" or not number(r["yield_factor"]):
+        if not ref or ref in seen:
+            raise ValueError("Нет однозначного кода технологии.")
+        seen.add(ref)
+        if r["status"] != "active":
             stats["skipped"][ref] = "Нет активного выхода по данным FoodOS"
             continue
-        seen.add(ref)
-        c.technology.append({k:r.get(k) for k in ("technology_id","method","product_ru","yield_factor",
-                            "input_basis","output_basis","source_id","raw_fdc_id","output_fdc_id","retention_code")})
-        stats["imported"] += 1
-
+        factor = number(r["yield_factor"])
+        if not factor or factor <= 0 or any(not (r[k] or "").strip() for k in required):
+            raise ValueError("Неполная строка или неверный коэффициент выхода.")
+        routes[ref] = dict({k: r[k] for k in required}, yield_factor=str(factor))
+    stats.update(sha256=checksum, imported=len(routes))
+    c.technology.extend(routes.values())
 
 
 def assembly(c,index):

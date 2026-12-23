@@ -1,6 +1,5 @@
 """One local database per family. No caller-supplied tenant or inventory identifiers."""
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal as D, ROUND_CEILING
 import json
 from typing import Literal
 from uuid import UUID, uuid4
@@ -134,7 +133,7 @@ class Session:
                      inventory=[dict(stock=s, name=self.stocks[s][1]["name"], unit=x.unit,
                                      basis=self.stocks[s][1]["basis"],
                                      detail=self.stocks[s][1].get("detail", "Старая запись · основа не уточнена"),
-                                     quantity=x.quantity, expires=x.expires_on) for s, x in lots])
+                                     quantity=x.quantity, purchased_on=x.purchased_on, expires=x.expires_on) for s, x in lots])
         if self.profile:
             state["family"] = self.profile.model_dump(mode="json")
         if self.plan:
@@ -147,12 +146,13 @@ class Session:
                          result=calculate(self.cards, plan, lots, self.today)[0])
         return state
 
-    def add(self, stock, amount, expires):
+    def add(self, stock, amount, expires, purchased_on=None):
         food, line = self.stocks[stock]
-        if expires and expires < self.today:
-            raise Problem("Срок годности истёк.")
+        purchased_on = purchased_on or self.today
+        if purchased_on > self.today or (expires and expires < purchased_on):
+            raise Problem("Проверьте дату покупки и срок годности.")
         item = PantryItem(uuid4(), self.h, food, amount, UnitCode(line["unit"]),
-                          PantryLocation.PANTRY, False, self.today, None, expires, self.now, self.now)
+                          PantryLocation.PANTRY, False, purchased_on, None, expires, self.now, self.now)
         self.items.add(item)
         self.movement(item, PantryMovementType.ADD, amount)
 
@@ -161,6 +161,8 @@ class Session:
                                       item.unit, self.now, self.now))
 
     def apply(self, cmd):
+        if cmd.purchased_on is not None and cmd.action != "stock":
+            raise Problem("Укажите фактическую дату покупки в разделе «Дома».")
         if cmd.action == "profile":
             if not cmd.family:
                 raise Problem("Заполните профиль.")
@@ -188,7 +190,7 @@ class Session:
         elif cmd.action == "stock":
             if not cmd.amount or cmd.stock not in self.stocks:
                 raise Problem("Выберите продукт и количество.")
-            self.add(cmd.stock, cmd.amount, cmd.expires)
+            self.add(cmd.stock, cmd.amount, cmd.expires, cmd.purchased_on)
             return
         else:
             if not self.plan or self.closed:
@@ -200,14 +202,16 @@ class Session:
                 rows = [row for row in pending if not cmd.stock or row["stock"] == cmd.stock]
                 if not rows:
                     raise Problem("Покупка уже учтена или отсутствует.")
+                if cmd.expires and any(cmd.expires < row["last_missing"] for row in rows):
+                    raise Problem("Срок не покрывает все дни. Добавьте отдельную партию в разделе «Дома».")
                 for row in rows:
                     self.add(row["stock"], row["buy"], cmd.expires)
                 return
-            if pending or result["unknown"]:
-                raise Problem("Остались покупки или неуказанные количества. Уточните блюда.")
+            if result["close_issue"]:
+                raise Problem(result["close_issue"])
             for _, item in inventory:
                 if item.id in consume:
-                    qty = consume[item.id].quantize(D(".001"), rounding=ROUND_CEILING)
+                    qty = consume[item.id]
                     if not self.items.decrease_quantity_if_sufficient(
                             self.h, item.id, qty, expected_quantity=item.quantity, updated_at=self.now):
                         raise Problem("Остатки изменились.")
@@ -243,7 +247,11 @@ class Store:
         with SqlAlchemyUnitOfWork(self.engine) as u:
             db = u.adapter_connection
             query(db, "UPDATE family_space SET revision=revision")
-            fingerprint = digest(cmd.model_dump(mode="json"))
+            # Keep the byte representation used by receipts before dated stock entry.
+            payload = cmd.model_dump(mode="json")
+            if cmd.purchased_on is None:
+                payload.pop("purchased_on")
+            fingerprint = digest(payload)
             receipt = query(db, "SELECT * FROM family_receipt WHERE request_key=:k",
                             k=cmd.key.hex).first()
             if receipt:

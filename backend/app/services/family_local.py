@@ -312,13 +312,20 @@ def assemblies(ref, groups):
             yield "+".join(keys),sum((groups[k] for k in keys+options),[])
 
 
-def process(reference, route_id, grams):
+def process(reference, route_id, grams, csv_routes):
     from app.services.family_week import Problem
 
-    route = reference.routes.get(route_id)
-    if not route:
+    from decimal import localcontext
+
+    route = (reference.routes if reference else csv_routes).get(route_id)
+    factor = number(route["yield_factor"]) if route else None
+    if not factor or factor <= 0:
         raise Problem("Технология недоступна.")
-    output = grams * number(route["yield_factor"])
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, len(grams.as_tuple().digits) + len(factor.as_tuple().digits))
+        output = grams * factor
+    if not reference:
+        return dict(output=output, retained=[])
     modes = route["available_nutrient_modes"]
     result = dict(output=output, notes=route.get("notes"), retained=[])
     if "output_reference" in modes and route.get("output_fdc_id"):

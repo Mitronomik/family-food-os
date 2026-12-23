@@ -111,7 +111,8 @@ $("buy").onclick = ()=>run(()=>confirm("Добавить все оставшие
 $("close").onclick = ()=>run(()=>confirm("Подтверждаете расход всех продуктов по меню за неделю?") && commit("close"));
 $("addstock").onsubmit = e=>{
   e.preventDefault();
-  run(()=>commit("stock",{stock:$("stock").value,amount:$("amount").value,expires:$("expires").value||null}));
+  run(()=>commit("stock",{stock:$("stock").value,amount:$("amount").value,
+    purchased_on:$("purchased").value||null,expires:$("expires").value||null}));
 };
 function detail(c,d) {
   const root = $("detail");
@@ -233,23 +234,28 @@ function renderShopping(){
   r.shopping.forEach(x=>{
     const row=element("div",null,"row"), name=element("span");
     name.append(element("b",x.name),element("br"),
-      element("small",purchase(x)+" · нужно "+fmt(x.need)+" · дома "+fmt(x.covered)+" "+units[x.unit]));
+      element("small",purchase(x)+" · нужно "+fmt(x.need)+" · покрыто "+fmt(x.covered)+" "+units[x.unit]));
     row.append(name,element("b",fmt(x.buy)+" "+units[x.unit]));
+    if (+x.past_missing) {
+      name.append(element("p","За прошлые дни не учтено "+fmt(x.past_missing)+" "+units[x.unit]+
+        ". Проверьте блюда или внесите фактическую покупку в «Дома»."));
+    }
     if (+x.buy) {
       pending++;
       const b=button("Куплено",()=>commit("buy",{stock:x.stock}),"light");
       b.disabled=!saved;
       row.append(b);
-    } else row.append(element("small","Есть дома"));
+    } else row.append(element("small","Покупать не нужно"));
     root.append(row);
   });
   $("buy").disabled=!saved||!pending;
-  $("close").disabled=!saved||!!pending||!!r.unknown.length;
+  $("closeReason").textContent=r.close_issue||"";
+  $("close").disabled=!saved||!!r.close_issue;
 }
 function render(){
   $("workspace").hidden=!state.plan||settingsDirty;
   $("lots").replaceChildren(...state.inventory.map(x=>element("div",
-    x.name+" · "+purchase(x)+" · "+fmt(x.quantity)+" "+units[x.unit]+(x.expires?" · до "+x.expires:""),"row")));
+    x.name+" · "+purchase(x)+" · "+fmt(x.quantity)+" "+units[x.unit]+(x.purchased_on?" · куплено "+x.purchased_on:"")+(x.expires?" · до "+x.expires:""),"row")));
   if(!state.plan) return;
   $("period").textContent="Неделя с "+state.plan.start.split("-").reverse().join(".");
   $("save").disabled=saved; $("save").textContent=saved?"Сохранено":"Сохранить неделю";
@@ -288,7 +294,7 @@ async function load(){
     out.replaceChildren();
     if (!t || !(+grams>0)) return;
     try {
-      const result=full?await request("technology",{route:t.technology_id,grams}):{output:+grams*t.yield_factor};
+      const result=await request("technology",{route:t.technology_id,grams});
       if(token!==generation) return;
       out.append(element("h3","≈ "+fmt(result.output)+" г · "+t.source_id+" · "+t.output_basis));
       if(result.notes)out.append(element("p",result.notes));
@@ -327,6 +333,7 @@ async function load(){
   $("fdc").ontoggle=()=>{if($("fdc").open)$("foodSearch").oninput();};
   $("raw").oninput=$("route").onchange=showYield;
   showYield();
+  $("purchased").max=state.today; $("purchased").value="";
   $("start").value=state.family?.start||state.today;
   $("start").disabled=!!state.plan||state.closed||!!state.family;
   $("people").replaceChildren();

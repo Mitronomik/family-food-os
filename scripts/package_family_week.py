@@ -9,6 +9,7 @@ def package(target):
     paths = [
         "FamilyFoodOS.command", "backend/VERSION", "backend/pyproject.toml",
         "backend/app", "frontend-next/public/family", "scripts/family_week_browser.py",
+        "data/seed/food_ingredients/aliases.csv",
         "data/seed/food_ingredients/ingredients.csv", "data/seed/food_ingredients/nutrition.csv",
         "data/seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json",
         "data/seed/recipes/recipes.json", "docs/family-food/family-week.md",

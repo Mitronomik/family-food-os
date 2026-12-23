@@ -30,8 +30,8 @@ class Preview(Input):
 
 
 class Operation(Input):
-    route: str
-    grams: Decimal = Field(gt=0, le=999999999, decimal_places=3)
+    route: str = Field(min_length=1, max_length=160)
+    grams: Decimal = Field(gt=0, le=999999999, decimal_places=3, allow_inf_nan=False)
 
 
 class Command(Input):
@@ -40,6 +40,7 @@ class Command(Input):
     action: Literal["save", "stock", "buy", "close", "profile"]
     family: Family | None = None
     stock: str | None = None
+    purchased_on: date | None = None
     expires: date | None = None
     amount: Decimal | None = Field(default=None, gt=0, le=999999999, decimal_places=3)
     plan: Plan | None = None
@@ -115,9 +116,12 @@ def build(path: Path, sources: Path | None = None):
                 raise Problem("Код недоступен.")
             return reference.profile(ident)
 
-        @app.post("/family-api/technology")
-        def technology(body: Operation):
-            return jsonable_encoder(process(reference, body.route, body.grams), custom_encoder={Decimal: str})
+    routes = {route["technology_id"]: route for route in catalogue.technology}
+
+    @app.post("/family-api/technology")
+    def technology(body: Operation):
+        result = process(reference, body.route, body.grams, routes)
+        return jsonable_encoder(result, custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
     def preview(body: Preview):
