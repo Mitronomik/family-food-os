@@ -199,6 +199,15 @@ def test_household_source_data_and_reload(tmp_path):
     s = api.get("/family-api/state").json()
     cards = list(s["cards"].values())
     broccoli = next(x for x in cards if x["ref"]=="R3-01" and not x["variant"])
+    fajita = next(c for c in cards if c["ref"]=="CACFP6-CHICKEN-FAJITA")
+    lime = next(x for x in fajita["lines"] if x["code"]=="LIME_JUICE")
+    assert D(lime["buy"])==60 and lime["unit"]=="ml"
+    oatmeal = next(c for c in cards if c["ref"]=="CACFP6-SPICED-OATMEAL")
+    margarine = next(x for x in oatmeal["lines"] if x["code"]=="MARGARINE")
+    assert D(margarine["buy"])==D("28.349523125") and margarine["unit"]=="g"
+    burrito = next(c for c in cards if c["ref"]=="CACFP6-BEAN-BURRITO-BOWL")
+    assert all("authoritative source subrecipe" not in x["note"] for x in burrito["lines"])
+    assert any(D(x["qty"])==750 and x["unit"]=="ml" for x in burrito["lines"])
     sandwich = next(x for x in cards if x["source"]=="R4")
     assert sandwich["lines"][1]["stock"] == broccoli["lines"][-1]["stock"]
     eggs = next(x for x in cards if x["ref"]=="R1-23")
@@ -237,6 +246,12 @@ def test_private_catalogue_if_provided(tmp_path):
     assert all(len(c["lines"])>2 for c in cards if c["ref"] in ("USSR82-506","USSR82-671"))
     assert not any("Масса запеченных макарон" in x["note"] for c in cards for x in c["lines"])
     assert not any(x["name"]=="готовая лапша" for c in cards if c["ref"]=="DOU25-09" for x in c["lines"])
+    originals = [c for c in cards if c.get("pdf_sha256")]
+    assert len(originals)==28
+    assert all(c["steps"] and None not in c["macros"] for c in originals)
+    tuna = next(c for c in originals if c["ref"]=="CACFP6-TUNA-SALAD-SANDWICH")
+    assert list(map(D,tuna["macros"]))==[208,17,7,23]
+    assert all(x["buy"] is not None for c in originals for x in c["lines"])
     assert state["profiles"]==8291
     assert api.get("/family-api/foods?q=169986").json()[0]["id"]==169986
     data = api.post("/family-api/technology",json={"route":"PATH_FY00081","grams":1000}).json()

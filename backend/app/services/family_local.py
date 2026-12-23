@@ -434,3 +434,56 @@ def retained_meals(c, index, sources):
         add("R3-12","Салат из огурцов и помидоров","salad",[
             c.line("Огурец",10,"pcs"), c.line("Помидор",10,"pcs"), c.line("Лук репчатый",4,"pcs"),
             dict(c.line(vinegar,None,"ml"),opaque=True)],batch=True,variant=vinegar)
+
+
+def original_cards(c, root, index):
+    """Attach the private cards to existing versions. Only the pinned bytes are read."""
+    from shutil import which
+    from subprocess import run, SubprocessError
+    from urllib.parse import unquote, urlsplit
+    from app.services.family_catalogue import digest
+
+    if not root or not which("pdftotext"):
+        return
+    hashes = {x["source_id"]:x["audited_pdf_sha256"] for x in index if x["cohort"]=="PR4_historical"}
+    hashes["R1-13"] = "1addee28e832c877edcf92b87918694aa5c2beec0d2f04df490f9340c63294d6"
+    for card in list(c.cards.values()):
+        ref = card["ref"]
+        if ref not in hashes or card["steps"]:
+            continue
+        name = unquote(urlsplit(card["url"]).path).split("/")[-1]
+        if not name.lower().endswith(".pdf"):
+            continue
+        try:
+            path = root/name
+            if not path.is_file():
+                continue
+            raw = path.read_bytes()
+            if sha256(raw).hexdigest()!=hashes[ref]:
+                raise ValueError("Другая редакция")
+            body = run(["pdftotext","-raw","-","-"],input=raw,capture_output=True,check=True,
+                       timeout=15).stdout.decode().strip()
+        except (OSError,ValueError,SubprocessError) as exc:
+            c.stats[card["source"]]["skipped"][ref+" · PDF"] = type(exc).__name__
+            continue
+        if not body:
+            continue
+        panel = " ".join(body.split())
+        measures = []
+        for field in ("Calories","Protein","Total Fat","(?:Total )?Carbohydrates?"):
+            found = re.search(r"\b"+field+r"\s*:?\s*(\d+(?:\.\d+)?)\s*(mg|g)?",panel,re.I)
+            value = number(found[1]) if found else None
+            if found and (found[2] or "").lower()=="mg":
+                value /= 1000
+            measures.append(value)
+        # Include the source and nutrition in the version used by saved weeks.
+        old_id = card["id"]
+        card["pdf_sha256"] = hashes[ref]
+        card["steps"] = body.replace("\f","\n")
+        card["macros"] = [v if v is not None else old for v,old in zip(measures,card["macros"])]
+        card["from_ingredients"] = [v is None and old for v,old in zip(measures,card["from_ingredients"])]
+        card["id"] = digest([old_id,hashes[ref],card["steps"],card["macros"]])
+        c.cards[card["id"]] = c.cards.pop(old_id)
+        for k,ident in c.seen.items():
+            if ident == old_id:
+                c.seen[k] = card["id"]

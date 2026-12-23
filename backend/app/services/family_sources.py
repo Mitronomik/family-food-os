@@ -14,7 +14,7 @@ from tempfile import TemporaryFile
 from app.services.family_catalogue import read, number, table, key
 
 
-from app.services.family_local import assemblies, harvest, master, normalized_school, retained_meals, supplemental
+from app.services.family_local import assemblies, harvest, master, normalized_school, original_cards, retained_meals, supplemental
 
 
 def load_local(c, sources):
@@ -70,6 +70,7 @@ def load_local(c, sources):
     dc1(c)
     retained_meals(c,index,sources)
     assembly(c,index)
+    original_cards(c,sources,index)
     audit(c,index)
     if not c.technology:
         c.stats["FoodOS v8"]["skipped"]["каталог"] = "Нет локального CSV с технологическими профилями"
@@ -113,22 +114,59 @@ def historical(c):
     items = defaultdict(list)
     measure = {"cup": ("ml", "240"), "tbsp": ("ml", "15"), "tsp": ("ml", "5"),
                "lb": ("g", "453.59237"), "oz": ("g", "28.349523125")}
+    measure["qt"] = ("ml","960")
+
+    def amount(token):
+        # Prefer an explicit weight equivalent to a volume. A piece count stays a count.
+        if token.endswith("(juice selected)"):
+            token = token.rsplit(" or ",1)[1].strip()
+        if token.startswith("1/4 cup or 2 oz water; plus"):
+            token = token.replace(" or 2 oz","")
+        if re.match(r"\d+ (?:large |small |medium |fresh )?(?:eggs?|whole-grain|bay leaf|slices|lime|fresh romaine|or \d+ oz fresh tomato(?:es)?)\b",token):
+            return D(token.split()[0]),"pcs"
+        weight = re.search(r"\bor (\d+(?: \d+/\d+)?|\d+/\d+) (lbs?|oz)\b",token)
+        if weight and re.match(r"[\d /]+(?:cups?|qt|tbsp|tsp)\b",token):
+            token = token[weight.start()+3:]
+        if token.startswith("8 oz water; plus 2 cups"):
+            # Separate lines are necessary for unlike units. Handled below.
+            token = "8 oz water"
+        parts = re.split(r"(?:; )?plus |(?<=lb) (?=\d+ oz)",token)
+        total,unit = D(0),None
+        for part in parts:
+            match = re.match(r"\s*((?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?)\s+(cups?|tbsps?|tsps?|lbs?|oz|qt)\b",part)
+            if not match:
+                return None,"pcs"
+            a = sum(Fraction(x) for x in match[1].split())
+            basis, conversion = measure[match[2].rstrip("s")]
+            if unit and basis!=unit:
+                return None,unit
+            total += D(a.numerator)*D(conversion)/D(a.denominator)
+            unit = basis
+        return total,unit
+
     for row in table(root / "ingredient-coverage.csv"):
         original = row["source_ingredient_text"]
         token = original.lower().strip()
         for frac, plain in zip("¼½¾⅓⅔⅛", ("1/4", "1/2", "3/4", "1/3", "2/3", "1/8")):
             token = token.replace(frac, " " + plain)
-        match = re.match(r"\s*((?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?)\s+(cups?|tbsps?|tsps?|lbs?|oz)\b", token)
-        qty, unit = None, "pcs"
-        if match:
-            a = sum(Fraction(x) for x in match[1].split())
-            unit, conversion = measure[match[2].rstrip("s")]
-            qty = D(a.numerator)*D(conversion)/D(a.denominator)
+        if token.startswith("pico de gallo (authoritative source subrecipe"):
+            continue  # The measured components follow this heading.
+        token = token.removeprefix("pico de gallo: ").strip()
+        token = " ".join(token.split())
+        qty, unit = amount(token)
         code = row["existing_food_ingredient_code"] or None
         name = row["normalized_concept"].replace("_", " ") or original
+        if "whole-grain buns, 2 oz each" in token:
+            name,code = "Булочка цельнозерновая · 2 унции",None
+        if "whole-grain rolls, 1 oz each" in token:
+            name,code = "Булочка цельнозерновая · 1 унция",None
+        if token.startswith("12 slices"):
+            name,code = "Хлеб цельнозерновой · ломтик",None
         line = c.line(name, qty, unit, code=code, note=original)
         line["opaque"] = not code
         items[row["source_recipe_id"]].append(line)
+        if token.startswith("8 oz water; plus 2 cups"):
+            items[row["source_recipe_id"]].append(c.line("Вода питьевая",D(480),"ml",note="2 cups water for rice"))
     for recipe in read(root / "recipe-corpus.json")["recipes"]:
         ref = recipe["recipe_source_id"]
         if ref in c.seed_ids:
