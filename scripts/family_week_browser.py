@@ -1,4 +1,5 @@
 """Real loopback HTTP, UI controls and a private empty database. No route mocks."""
+import os
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
@@ -77,7 +78,8 @@ def scenario(page, url):
 
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
-        app = build(Path(tmp) / "week.db")
+        src = os.getenv("FAMILY_TEST_SOURCES")
+        app = build(Path(tmp) / "week.db", Path(src) if src else None)
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}/family/"
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False))

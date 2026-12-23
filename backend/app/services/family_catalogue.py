@@ -52,7 +52,32 @@ def role(title, category):
             "Картофель, овощи и грибы":"side","Крупы и каши":"breakfast", "Блюда из творога":"breakfast", "bread": "side",
             "snack": "dessert", "beverage": "drink"}.get(
         category, category if category in {
-            "side", "soup", "salad", "breakfast", "dessert", "drink"} else "main")
+            "side", "soup", "salad", "breakfast", "dessert", "drink", "sauce"} else "main")
+
+
+def product_name(name):
+    name = re.sub(r"(?<=\d)\.(?=\d)", ",",name).removesuffix(" (для смазывания)")
+    name = {"вода":"Вода питьевая", "сахар":"Сахар-песок", "соль йодированная":"Соль поваренная йодированная",
+        "соль пищевая йодированная":"Соль поваренная йодированная", "яблоки свежие":"Яблоко свежее",
+        "картофель свежий":"Картофель","морковь свежая":"Морковь","свекла свежая":"Свёкла",
+        "капуста белокочанная свежая":"Капуста белокочанная"}.get(key(name),name)
+    return name
+
+
+def stock_id(name,unit,basis):
+    same_form = key(name) in {"вода питьевая","сахар-песок","соль поваренная йодированная",
+                  "крупа рисовая","крупа гречневая","томатное пюре","мука пшеничная"}
+    stock = key(name), unit, "нетто" if basis == "нетто" and not same_form else "как указано"
+    return digest(stock)[:32]
+
+
+def compatible_stock(line):
+    # Reconcile prior household stock, but keep custom packaging and product-form keys.
+    legacy = digest([key(line["name"]),line["unit"],
+                     "нетто" if line["basis"]=="нетто" else "как указано"])[:32]
+    if line["stock"] != legacy:
+        return line["stock"]
+    return stock_id(product_name(line["name"]),line["unit"],line["basis"])
 
 
 class Catalogue:
@@ -70,6 +95,7 @@ class Catalogue:
         self.panels = read(self.cur / "declared-macros-v1/portions.json")
 
     def line(self, name, qty, unit="g", *, gross=None, net=False, code=None, note=""):
+        name = product_name(name)
         code = code or self.by_name.get(key(name))
         food = self.foods.get(code, {})
         edible = number(food.get("edible_fraction"))
@@ -81,9 +107,8 @@ class Catalogue:
             else:
                 basis = "нетто"
         name = food.get("canonical_name", name)
-        stock = key(name), unit, "нетто" if basis == "нетто" else "как указано"
         return dict(name=name, qty=qty, unit=unit, buy=buy, basis=basis, note=note,
-                    code=code, stock=digest(stock)[:32])
+                    code=code, stock=stock_id(name,unit,basis))
 
     def estimates(self, lines, base):
         values = []
@@ -117,7 +142,7 @@ class Catalogue:
         if identity in self.seen:
             stat["duplicates"] += 1
             self.cards[self.seen[identity]]["aliases"].append([source, ref, variant])
-            return
+            return self.cards[self.seen[identity]]
         estimates = self.estimates(lines, base)
         values = [number(v) for v in macros] or [None] * 4
         card = dict(source=source, ref=ref, title=title.strip(), role=role(title, category),
@@ -129,6 +154,7 @@ class Catalogue:
         self.seen[identity] = cid
         self.cards[cid] = dict(card, id=cid)
         stat["imported"] += 1
+        return self.cards[cid]
 
     def mr(self):
         src = read(self.data / "seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json")

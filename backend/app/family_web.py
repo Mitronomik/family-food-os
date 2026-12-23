@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
@@ -17,7 +17,9 @@ from app.db.config import DatabaseConfig, REPOSITORY_ROOT
 from app.db.migrations import apply_migrations
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
 from app.persistence.sqlalchemy_core.family_week import Store, install
-from app.services.family_catalogue import Catalogue
+from app.persistence.sqlalchemy_core.family_reference import Reference
+from app.services.family_local import process
+from app.services.family_catalogue import Catalogue, dump
 from app.services.family_week import Family, Plan, Problem, Request as Input
 from app.services.family_sources import load_local
 
@@ -25,6 +27,11 @@ from app.services.family_sources import load_local
 class Preview(Input):
     family: Family
     plan: Plan | None = None
+
+
+class Operation(Input):
+    route: str
+    grams: Decimal = Field(gt=0, le=999999999, decimal_places=3)
 
 
 class Command(Input):
@@ -48,6 +55,13 @@ def build(path: Path, sources: Path | None = None):
     catalogue.seeds()
     catalogue.fns()
     load_local(catalogue, sources)
+    reference = None
+    if sources and (sources/"FoodOS_v8_integration.zip").is_file():
+        try:
+            reference = Reference(sources/"FoodOS_v8_integration.zip")
+            catalogue.stats["FoodOS v8"]["profiles"] = len(reference.foods)
+        except Exception as exc:
+            catalogue.stats["FoodOS v8"]["skipped"]["FDC"] = "Ошибка базы · "+type(exc).__name__
     install(engine, catalogue)
     store = Store(engine)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -84,7 +98,26 @@ def build(path: Path, sources: Path | None = None):
 
     @app.get("/family-api/state")
     def state():
-        return jsonable_encoder(dict(store.read(), technology=catalogue.technology, retained=catalogue.retained), custom_encoder={Decimal: str})
+        state = dict(store.read(), technology=catalogue.technology, retained=catalogue.retained,
+                     profiles=len(reference.foods) if reference else 0)
+        cards = state.pop("cards")
+        payload = jsonable_encoder(state, custom_encoder={Decimal: str})
+        return Response(dump(dict(payload,cards=cards)), media_type="application/json")
+
+    if reference:
+        @app.get("/family-api/foods")
+        def foods(q: str):
+            return reference.search(q[:120])
+
+        @app.get("/family-api/foods/{ident}")
+        def nutrients(ident: int):
+            if not 0 < ident < 2**63:
+                raise Problem("Код недоступен.")
+            return reference.profile(ident)
+
+        @app.post("/family-api/technology")
+        def technology(body: Operation):
+            return jsonable_encoder(process(reference, body.route, body.grams), custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
     def preview(body: Preview):
@@ -111,10 +144,11 @@ def main():
     os.umask(0o077)
     os.environ["AI_ENABLED"] = "false"
     home = Path.home()
-    app = build(home / ".family-food-os" / "family-week.sqlite",
+    app = build(Path(os.getenv("FAMILY_WEEK_HOME", home / ".family-food-os")) / "family-week.sqlite",
                 Path(os.getenv("FAMILY_SOURCES", home / "Downloads")))
     print("FamilyFoodOS   http://127.0.0.1:8742/family/", flush=True)
-    Timer(1, webbrowser.open, args=("http://127.0.0.1:8742/family/",)).start()
+    if os.getenv("FAMILY_OPEN_BROWSER") != "false":
+        Timer(1, webbrowser.open, args=("http://127.0.0.1:8742/family/",)).start()
     uvicorn.run(app, host="127.0.0.1", port=8742, access_log=False, proxy_headers=False)
 
 

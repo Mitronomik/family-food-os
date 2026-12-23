@@ -45,7 +45,7 @@ class Problem(ValueError):
 
 
 GROUPS = (
-    "рыб треск минтай хек горбуш лосос тунц тунец судак сельд fish salmon tuna",
+    "рыб треск минтай хек горбуш лосос тунц тунец судак сельд щук камбал форел скумбри палтус кета кету кетой наваг окунь окуня сом сазан путассу мерланг fish salmon tuna cod pollock trout",
     "молок молоч сыр творог сметан йогурт кефир сливоч сливк сыворот молочн milk dairy cheese butter",
     "яйц яиц яич омлет меланж egg",
     "мяс говяд свин ветчин куриц курин курят птиц индей фарш beef chicken pork",
@@ -77,7 +77,7 @@ def terms(term):
 
 
 def searchable(c):
-    return key(" ".join([c["title"], c["original"], c["steps"]] +
+    return key(" ".join([c["title"], c["original"], c["steps"], c.get("source_steps","")] +
                         [f'{x["name"]} {x["note"]} {x["code"] or ""}' for x in c["lines"]]))
 
 
@@ -85,11 +85,12 @@ def eligible(cards, family):
     if any(p.allergies for p in family.people):
         raise Problem("Для аллергии эти карты не подтверждают полный состав. Автоподбор и покупка отключены.")
     banned = {root for p in family.people for term in tokens(p.avoid) for root in terms(term)}
+    banned = [re.compile(r"\bсом(?:а|у|ом|ы|ов|е)?\b") if w=="сом" else re.compile(re.escape(w)) for w in banned]
     likes = {word for p in family.people for word in tokens(p.like)}
     allowed = {}
     for cid, c in cards.items():
-        text = searchable(c)
-        if banned and (any(w in text for w in banned) or any(
+        text = searchable(c) if banned or likes else ""
+        if banned and (any(w.search(text) for w in banned) or any(
                 re.search("смесь|соус|майонез|колбас|бульон|полуфабрикат|фарш готов|спред|приправ|заправк|маргарин|масло салатное|сосиск|ветчин|колбас|сырок|консерв", key(x["name"]))
                 or x.get("opaque") or x["qty"] is None for x in c["lines"])):
             continue
@@ -137,6 +138,8 @@ def solve(cards, family):
                                          ("main", "side", "salad"))):
             meal = []
             for pos, cls in enumerate(classes):
+                if cls=="side" and meal and "-garnish" in cards[meal[0].id]["variant"]:
+                    continue
                 choices = pools[cls]
                 if not choices and pos:
                     continue

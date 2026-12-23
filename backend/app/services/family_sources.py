@@ -14,6 +14,9 @@ from tempfile import TemporaryFile
 from app.services.family_catalogue import read, number, table, key
 
 
+from app.services.family_local import assemblies, harvest, master, normalized_school, retained_meals, supplemental
+
+
 def load_local(c, sources):
     for path in sorted((c.cur / "school2022-corpus-prepared-v2").glob("revision-*.json")):
         for r in read(path).get("records", []):
@@ -53,7 +56,7 @@ def load_local(c, sources):
             c.school_variants[ref] = r.get("variant") or []
         if r["cohort"] == "v03_ru-school2022" and ref not in c.seed_ids:
             c.stats["School2022"]["skipped"][ref] = "Нужна локальная карта или исходный PDF"
-    for label, fn in (("СССР-1982", ussr), ("School2022", school), ("FoodOS v8", technologies)):
+    for label, fn in (("FNS430", harvest), ("Сборник v20", master), ("СССР-1982", ussr), ("School2022", school), ("FoodOS v8", technologies)):
         if sources:
             try:
                 staged = deepcopy(c)
@@ -63,7 +66,9 @@ def load_local(c, sources):
                 # A corrupt optional workbook or PDF must not publish half a delivery.
                 c.stats[label]["skipped"]["архив"] = "Ошибка чтения комплекта · " + type(exc).__name__
     bounded(c, names)
+    supplemental(c)
     dc1(c)
+    retained_meals(c,index,sources)
     assembly(c,index)
     audit(c,index)
     if not c.technology:
@@ -162,36 +167,48 @@ def ussr(c, sources):
     stats["sha256"] = sha256(payload).hexdigest()
     if stats["sha256"] != c.archive_digest:
         raise ValueError("Не совпадает редакция контрольного комплекта")
-    mapped = {r["external_ingredient_id"]: r["familyfoodos_food_code"]
+    mapped = c.ussr_codes = {r["external_ingredient_id"]: r["familyfoodos_food_code"]
               for p in (c.cur / "v22-13-map-a").glob("ingredient-mapping-part*.csv")
               for r in table(p) if r["map_state"] == "EXACT_EXISTING"}
     variants = defaultdict(list)
-    outputs = {}
+    outputs = dict(getattr(c,"outputs",{}))
     with ZipFile(BytesIO(payload)) as archive:
         for i in range(1,5):
             for r in workbook_rows(archive, f"_row_nutrients_part{i}.xlsx", "v22_RowNutrients"):
                 if r.get("SourceRecipeID"):
                     variants[r["SourceRecipeID"], r["Variant"]].append(r)
         for r in workbook_rows(archive, "_mass_nutrients.xlsx", "v22_ScenarioNutrients"):
-            outputs[r["SourceRecipeID"], r["Assembly"]] = r["Output_g"]
+            if number(r["Output_g"]):
+                outputs[r["SourceRecipeID"], r["Assembly"]] = r["Output_g"]
+    stats["lines"] = sum(map(len,variants.values()))
     stats["with_rows"] = len({ref for ref, variant in variants})
     if stats["with_rows"] != 345:
         raise ValueError("Неполный комплект строк")
+    grouped = defaultdict(dict)
     for (ref, variant), rows in variants.items():
+        grouped[ref][variant] = rows
+    c.source_groups = grouped
+    for ref, variant, rows in ((ref, key, rows) for ref, parts in grouped.items()
+                              for key, rows in assemblies(ref, parts)):
+        # Two OCR rows on card 449 are intermediate weights of the same cooked pasta.
+        rows = [r for r in rows if not (ref == "USSR82-449" and
+                r["OriginalIngredient"] == "Масса запеченных макарон" and not r["NutrientInputEligible"])]
         fixed, choices = [], defaultdict(list)
         for r in rows:
             if r["ChoiceGroup"] and str(r["ChoiceGroup"]).upper() not in ("NO", "NONE", "-"):
                 choices[r["ChoiceGroup"]].append(r)
+            elif r["Optional"] == "YES":
+                choices[len(choices)].extend([None, r])
             else:
                 fixed.append(r)
         for selected in product(*choices.values()):
-            branch = fixed + list(selected)
+            branch = fixed + [r for r in selected if r]
             lines = []
             for r in branch:
                 name = r["CanonicalIngredient"] or r["OriginalIngredient"]
                 if not name:
                     break
-                net = "net" in str(r["AmountStatus"]).lower()
+                net = "net" in str(r["AmountStatus"]).lower() or r["AmountStatus"]=="verified_primary_alternative"
                 note = r["OriginalIngredient"] or ""
                 if str(r["Optional"]).upper() == "YES":
                     note += " (по желанию)"
@@ -208,9 +225,17 @@ def ussr(c, sources):
                 macros.append(None if None in values else sum(values))
             title = rows[0]["RecipeName"]
             variant_text = " · ".join(str(s) for s in [variant] +
-                                      [r["OriginalIngredient"] for r in selected] if s)
+                                      [r["OriginalIngredient"] if r else "без добавки" for r in selected] if s)
+            output = outputs.get((ref,variant))
+            if not output and len(grouped[ref]) == 1:
+                output = getattr(c,"master_rows",{}).get(ref,{}).get("Output/Yield")
+            if any(r["Variant"].startswith("optional") for r in branch) or any(
+                    r["Optional"]=="YES" and not r["Variant"].startswith("optional")
+                    and r not in branch for r in rows):
+                output = None
             c.add("СССР-1982", ref, title, rows[0]["Category"], lines,
-                  macros=macros, variant=variant_text, output=outputs.get((ref,variant)),
+                  macros=macros, variant=variant_text, output=output,
+                  steps=getattr(c,"instructions",{}).get(ref,""),
                   url=rows[0].get("RelationshipSourceURL") or "", batch=True)
             stats["skipped"].pop(ref, None)
 
@@ -240,6 +265,8 @@ def school_pdf(root):
 
 
 def school(c, root):
+    if normalized_school(c,root):
+        return
     data = school_pdf(root)
     if not data:
         return
@@ -340,7 +367,8 @@ def technologies(c, root):
     import csv
     path = root / "FoodOS_v8_technology_catalog.csv"
     if path.exists():
-        rows = table(path)
+        content = path.read_text(encoding="utf-8-sig")
+        rows = list(csv.DictReader(content.splitlines(),delimiter=";" if ";" in content.splitlines()[0] else ","))
     else:
         bundle = root / "FoodOS_v8_integration.zip"
         if not bundle.exists():
@@ -349,7 +377,8 @@ def technologies(c, root):
             name = next((p for p in archive.namelist() if p.endswith("technology_catalog.csv")),None)
             if not name:
                 return
-            rows = list(csv.DictReader(archive.read(name).decode("utf-8-sig").splitlines()))
+            content = archive.read(name).decode("utf-8-sig")
+            rows = list(csv.DictReader(content.splitlines(),delimiter=";" if ";" in content.splitlines()[0] else ","))
     stats = c.stats["FoodOS v8"]
     seen = set()
     for r in rows:
@@ -409,30 +438,41 @@ def assembly(c,index):
             line["opaque"] = (not x["food_code"] or bool(x["issue_ru"])
                               or bool(re.search("маргарин|масло салатное|майонез",key(x["name_ru"]))))
             lines.append(line)
-        c.add("R1",ref,titles[ref],"side" if ref in ("R1-13","R1-15","R1-22") else "main",
-              lines,base=batch["source_servings"],url=r["source_url"])
+        role = "side" if ref in ("R1-13","R1-15","R1-22") else "main"
+        eggs = ref=="R1-23"
+        c.add("R1",ref,titles[ref],"breakfast" if eggs else role,
+              lines,base=batch["source_servings"],url=r["source_url"],
+              macros=(149,12,10,1) if eggs else (),
+              steps="Залить яйца горячей водой. Довести до кипения и варить на малом огне 10–15 минут до полной готовности." if eggs else "")
     r4 = read(c.cur / "recipe-assembly-a-r4-n50200/quantity-authority.json")
     foods = ["Фарш индейки 90% постного мяса","Лук репчатый","Петрушка свежая",
              "Сухари панировочные","Соль","Чеснок сушёный","Перец белый молотый",
              "Вустерский соус","Горчица сухая","Моцарелла частично обезжиренная",
              "Булочки для сэндвичей","Помидоры свежие","Перец зелёный сладкий"]
-    rows = [c.line(n,number(x["grams"]),net=True,note=x["source_form"]) for n,x in
-            zip(foods, r4["rows"], strict=True)]
+    issue = {1:"1417.47615625",2:"106.31071171875",11:"907.18474",12:"1133.980925"}
+    rows = [c.line(n,number(x["grams"]),net=True,gross=number(issue.get(i)),note=x["source_form"])
+            for i,(n,x) in enumerate(zip(foods, r4["rows"], strict=True))]
     source = next(x for x in index if x["cohort"]=="RECIPE_ASSEMBLY_R4_review")
+    method = ("Смешать индейку с сухарями, луком и приправами. Сформовать котлеты толщиной около 1,3 см. "
+              "Запекать с конвекцией при 325 °F 20–25 минут. Внутри требуется не менее 165 °F в течение "
+              "15 секунд. Расплавить сыр на котлетах и подать в булочках с выбранными овощами.")
+    for subset,description in [(rows[:-2],"Без овощей"),(rows[:-1],"С помидором"),(rows[:-2]+rows[-1:],"С перцем")]:
+        c.add("AFRS","R3-02","Запечённый сэндвич с индейкой","main",subset,
+              base=r4["batch_portions"],url=source["source_url"],variant=description,steps=method)
     c.add("R4",source["source_id"],"Запечённый сэндвич с индейкой","main",rows,
-          base=r4["batch_portions"],url=source["source_url"],variant="С овощами")
+          base=r4["batch_portions"],url=source["source_url"],variant="С овощами",steps=method,macros=(363,30,13,32))
     for item in index:
         cohort,ref = item["cohort"],item["source_id"]
         if cohort=="RECIPE_ASSEMBLY_R3_review":
             if ref=="R3-02":
                 c.stats["R3"]["found"]+=1
                 c.stats["R3"]["duplicates"]+=1
-            else:
-                c.stats["R3"]["skipped"][ref]="Неполная рецептура · " + item["availability"]
+            elif not any(x["ref"]==ref for x in c.cards.values()):
+                c.stats["R3"]["skipped"][ref]="Есть только отдельные ингредиенты, нет полного состава · " + item["availability"]
         if cohort=="RECIPE_ASSEMBLY_RECOVERY_review":
             tag = "Recovery"
             c.stats[tag]["found"]+=1
-            if ref=="R1-05":
+            if ref=="R1-05" or any(card["ref"]==ref for card in c.cards.values()):
                 c.stats[tag]["duplicates"]+=1
             else:
                 c.stats[tag]["skipped"][ref]="Ссылка без полной карты"
@@ -441,6 +481,7 @@ def assembly(c,index):
 
 def audit(c, index):
     refs = {card["ref"] for card in c.cards.values()}
+    direct_refs = refs.copy()
     refs.update(x[1] for card in c.cards.values() for x in card["aliases"])
     retained = defaultdict(lambda:dict(found=0, matched=0, duplicates=0, missing=[]))
     for r in index:
@@ -455,8 +496,9 @@ def audit(c, index):
         if cohort=="USSR82_v22_13_index" and ref in c.stats["СССР-1982"]["skipped"]:
             row["missing"].append(ref)
             continue
-        if (cohort=="USSR82_PR70_historical" and ref in c.pr70_same or
-                cohort=="RECIPE_ASSEMBLY_RECOVERY_review" and ref=="R1-05" or
+        if (cohort=="v03_RU-MR-2019" and ref in refs and ref not in direct_refs or
+                cohort=="USSR82_PR70_historical" and ref in c.pr70_same or
+                cohort=="RECIPE_ASSEMBLY_RECOVERY_review" and (ref=="R1-05" or ref in refs) or
                 cohort=="RECIPE_ASSEMBLY_R3_review" and ref=="R3-02" or
                 cohort=="RECIPE_ASSEMBLY_R1_review" and any(
                     alias[1]==ref for card in c.cards.values() for alias in card["aliases"]) or
@@ -504,7 +546,10 @@ def dc1(c):
             lines = []
             for x in branch:
                 name = x["v22_5_canonical_ingredient"]
-                line = c.line(name,number(x["amount_g"]),net=True,note=x["original_ingredient"])
+                status = x["amount_status"]
+                code = getattr(c,"ussr_codes",{}).get(x["resolved_ingredient_id"])
+                net = "net" in status or status=="verified_primary_alternative"
+                line = c.line(name,number(x["amount_g"]),net=net,code=code,note=x["original_ingredient"])
                 line["opaque"] = not line["code"] or "или" in key(x["original_ingredient"]).split()
                 if x["resolved_ingredient_id"] in {"ING-0014","ING-0069"}:
                     line["stock"] = digest([line["stock"],x["resolved_ingredient_id"]])
@@ -513,6 +558,16 @@ def dc1(c):
             description = " · ".join([variant]+options)
             first = rows[0]
             match = known.get(signature(ref,lines))
+            if not match:
+                # A PR70 row set can be just the topping of an assembled recipe.
+                group = getattr(c,"source_groups",{}).get(ref,{}).get(variant,[])
+                if group and all(any(r["ResolvedIngredientID"]==x["resolved_ingredient_id"]
+                                     and number(r["Amount_g"])==number(x["amount_g"])
+                                     and r["AmountStatus"]==x["amount_status"] for r in group)
+                                 for x in branch):
+                    match = next((v for v in known.values() if v["ref"]==ref and all(
+                        any(z["name"]==x["name"] and z["qty"]==x["qty"] for z in v["lines"])
+                        for x in lines)),None)
             if match:
                 stats["found"] += 1
                 stats["duplicates"] += 1
@@ -520,4 +575,4 @@ def dc1(c):
                 continue
             c.pr70_same.discard(ref)
             c.add("PR70",ref,first["recipe_name"],first["category"],lines,
-                  variant=description, url=first["relationship_source_url"],batch=True)
+                  steps=getattr(c,"instructions",{}).get(ref,""), variant=description, url=first["relationship_source_url"],batch=True)

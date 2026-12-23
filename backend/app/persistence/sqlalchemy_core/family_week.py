@@ -17,7 +17,7 @@ from app.persistence.sqlalchemy_core.pantry_repositories import (
     SqlAlchemyPantryItemRepository, SqlAlchemyPantryMovementRepository,
 )
 from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope, SqlAlchemyUnitOfWork
-from app.services.family_catalogue import digest, dump
+from app.services.family_catalogue import compatible_stock, digest, dump
 from app.services.family_week import Family, Plan, Problem, calculate, eligible, solve
 
 
@@ -76,6 +76,8 @@ class Session:
         self.available = set(self.cards)
         self.stocks = {s: (UUID(f), json.loads(b)) for s, f, b in
                        query(db, "SELECT stock,food_id,body FROM family_stock")}
+        self.aliases = {s:target for s,(_,line) in self.stocks.items()
+                        if (target:=compatible_stock(line)) in self.stocks and target!=s}
         self.items = SqlAlchemyPantryItemRepository(db)
         self.moves = SqlAlchemyPantryMovementRepository(db)
         last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
@@ -93,10 +95,12 @@ class Session:
                 for body in query(db, "SELECT body FROM family_recipe WHERE active=0").scalars():
                     card = json.loads(body)
                     if card["id"] in missing:
+                        for line in card["lines"]:
+                            line["stock"] = self.aliases.get(line["stock"],line["stock"])
                         self.cards[card["id"]] = dict(card, historical=True)
 
     def inventory(self):
-        names = {food: s for s, (food, _) in self.stocks.items()}
+        names = {food: self.aliases.get(s,s) for s, (food, _) in self.stocks.items()}
         return [(names[x.food_ingredient_id], x) for x in self.items.list_items(self.h)
                 if x.food_ingredient_id in names]
 
@@ -196,7 +200,16 @@ class Store:
         with SqlAlchemyReadOnlyScope(self.engine) as scope:
             s = Session(scope.adapter_connection)
             if request is None:
-                return dict(s.view(), cards=s.cards)
+                try:
+                    return dict(s.view(), cards=s.cards)
+                except Problem as exc:
+                    if not s.plan or s.closed:
+                        raise
+                    # An updated exclusion may conflict with an older saved recipe. Keep the
+                    # original plan immutable. Only offer the profile for a new selection.
+                    s.profile = Family.model_validate(s.plan.model_dump(exclude={"meals"}))
+                    s.plan = None
+                    return dict(s.view(),cards=s.cards,warning=str(exc)+" Составьте неделю заново.")
             plan = request.plan or solve(s.cards, request.family)
             return s.view(plan)
 

@@ -192,3 +192,80 @@ def test_invalid_private_files_do_not_publish_partial_data(tmp_path):
     assert state["report"]["СССР-1982"]["imported"] == 9
     assert state["report"]["R4"]["imported"] == 1
     assert state["report"]["R1"]["imported"] >= 6
+
+
+def test_household_source_data_and_reload(tmp_path):
+    api = client(tmp_path/"family.db")
+    s = api.get("/family-api/state").json()
+    cards = list(s["cards"].values())
+    broccoli = next(x for x in cards if x["ref"]=="R3-01" and not x["variant"])
+    sandwich = next(x for x in cards if x["source"]=="R4")
+    assert sandwich["lines"][1]["stock"] == broccoli["lines"][-1]["stock"]
+    eggs = next(x for x in cards if x["ref"]=="R1-23")
+    assert eggs["steps"] and eggs["role"]=="breakfast" and D(eggs["macros"][0])==149
+    assert D(broccoli["base"])==100
+    assert D(broccoli["lines"][0]["qty"]) == D("13.5")*D("453.59237")
+    assert D(broccoli["lines"][0]["buy"]) == D("22.125")*D("453.59237")
+    assert s["retained"]["RECIPE_ASSEMBLY_R3_review"]["matched"] == 7
+    family = dict(start=str(date.today()),people=[dict(name="А",servings=".5",goals=[2100,None,None,None])])
+    plan = api.post("/family-api/preview",json=dict(family=family)).json()["plan"]
+    assert api.post("/family-api/commit",json=dict(action="save",key=str(uuid4()),
+                    revision=s["revision"],plan=plan)).is_success
+    assert api.get("/family-api/state").json()["family"]["people"]==plan["people"]
+
+
+def test_private_catalogue_if_provided(tmp_path):
+    import os
+    from pathlib import Path
+    import pytest
+    if not os.getenv("FAMILY_TEST_SOURCES"):
+        pytest.skip("Optional private archives not supplied")
+    sources = Path(os.environ["FAMILY_TEST_SOURCES"])
+    path = tmp_path/"local.db"
+    api = TestClient(build(path,sources),base_url="http://127.0.0.1",headers={"x-family-week":"1"})
+    state = api.get("/family-api/state").json()
+    cards = list(state["cards"].values())
+    for name,total in [("СССР-1982",350),("МР-2019",214),("School2022",265),("ДОУ-25",54),("ЭКОДИЕТ",21)]:
+        direct = {c["ref"] for c in cards if c["source"]==name}
+        aliases = {x[1] for c in cards for x in c["aliases"] if x[0]==name}
+        assert len(direct|aliases)==total
+        assert len(direct)==(128 if name=="МР-2019" else total)
+    assert state["retained"]["v03_RU-MR-2019"]["duplicates"]==86
+    assert state["report"]["PR70"]["duplicates"]==367
+    assert state["report"]["СССР-1982"]["lines"]==6179
+    assert sum(len(c.get("routes",[])) for c in cards)==471
+    assert all(len(c["lines"])>2 for c in cards if c["ref"] in ("USSR82-506","USSR82-671"))
+    assert not any("Масса запеченных макарон" in x["note"] for c in cards for x in c["lines"])
+    assert not any(x["name"]=="готовая лапша" for c in cards if c["ref"]=="DOU25-09" for x in c["lines"])
+    assert state["profiles"]==8291
+    assert api.get("/family-api/foods?q=169986").json()[0]["id"]==169986
+    data = api.post("/family-api/technology",json={"route":"PATH_FY00081","grams":1000}).json()
+    assert D(data["output"])==468 and D(data["macros"][0])==D("107.64")
+    assert any(k=="Витамин C" and D(v)==D("187.98") for k,v,u in data["retained"])
+    assert api.post("/family-api/technology",json={"route":"unknown","grams":1000}).status_code==409
+    assert build(path,sources).state.store.read()["revision"]==state["revision"]
+    print(len(cards),len(set(x["title"] for x in cards)),sum(bool(x["steps"]) for x in cards),
+          sum(all(y is not None for y in x["macros"]) for x in cards))
+    print({k:(r["matched"],r["duplicates"],r["missing"]) for k,r in state["retained"].items()})
+
+
+def test_old_stock_keys_and_changed_exclusion(tmp_path,monkeypatch):
+    from app.services.family_catalogue import compatible_stock, digest, stock_id
+    from app.services.family_week import Problem
+    import app.persistence.sqlalchemy_core.family_week as persistence
+    old = dict(name="Вода",unit="g",basis="нетто",stock=digest(["вода","g","нетто"])[:32])
+    assert compatible_stock(old)==stock_id("Вода питьевая","g","брутто")
+    assert compatible_stock(dict(old,stock="different-package"))=="different-package"
+    api = client(tmp_path/"older.db")
+    s = api.get("/family-api/state").json()
+    family = dict(start=str(date.today()),people=[dict(name="А",servings="1",goals=[None]*4)])
+    plan = api.post("/family-api/preview",json=dict(family=family)).json()["plan"]
+    url = "/family-api/commit"
+    result = api.post(url,json=dict(action="save",key=str(uuid4()),revision=s["revision"],plan=plan))
+    assert result.is_success
+    def conflict(*args):
+        raise Problem("Блюдо недоступно с текущими исключениями.")
+    monkeypatch.setattr(persistence,"calculate",conflict)
+    recovery = api.get("/family-api/state").json()
+    assert recovery["warning"] and "plan" not in recovery and recovery["family"]["people"]==plan["people"]
+    assert api.post(url,json=dict(action="buy",key=str(uuid4()),revision=recovery["revision"])).status_code==409

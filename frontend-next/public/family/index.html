@@ -43,8 +43,12 @@
 <details id="tech" hidden><summary>Выход продуктов · FoodOS v8</summary>
 <label>Продукт, технология и основание массы<select id="route"></select></label>
 <label>Масса до операции, г<input type="number" step="any" min="0" id="raw"></label>
-<p id="yield"></p><p>Справочная операция применяется только к указанной массе. Готовые блюда в меню пересчитывать не нужно.</p>
+<div id="yield"></div><p>Справочная операция применяется только к указанной массе. Готовые блюда в меню пересчитывать не нужно.</p>
 </details>
+<details id="fdc" hidden><summary id="fdcTitle"></summary>
+<label>Название или номер FoodData Central<input type="search" id="foodSearch"></label>
+<label>Продукт и форма<select id="foods"></select></label>
+<div id="nutrition"></div></details>
 <details><summary>Источники и пропуски</summary><div id="report"></div></details>
 <p>Бытовые оценки КБЖУ. Прочерк означает, что показатель неизвестен. Сверяйте состав с этикеткой, соблюдайте условия хранения и технологию приготовления. Данные хранятся на этом компьютере.</p>
 </main>

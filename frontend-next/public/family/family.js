@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const units = {g:"г", ml:"мл", pcs:"шт"};
 const roles = {main:"Основное", breakfast:"Завтрак", salad:"Салат", soup:"Суп",
-               side:"Гарнир", drink:"Напиток", dessert:"Десерт"};
+               side:"Гарнир", sauce:"Соус", drink:"Напиток", dessert:"Десерт"};
 const fmt = x => x == null ? "—" : Number(x).toLocaleString("ru", {maximumFractionDigits:3});
 const macros = xs => xs.map((x,i) => fmt(x) + [" ккал"," Б"," Ж"," У"][i]).join(" · ");
 const display = c => [c.title, c.variant, c.source, c.ref, c.historical?"из сохранённой недели":""].filter(Boolean).join(" · ");
@@ -121,6 +121,17 @@ function detail(c,d) {
   });
   if (d) d.nutrients.forEach((v,i)=>root.append(element("p",state.plan.people[i].name+" · "+macros(v))));
   root.append(element("h3","Приготовление"),element("div",c.steps||"В доступной записи нет технологии. Перед приготовлением откройте исходную карту."));
+  if (c.aliases.length) {
+    const links=element("details");
+    links.append(element("summary","Другие записи той же рецептуры"),
+      ...c.aliases.map(r=>element("div",r.filter(Boolean).join(" · "))));
+    root.append(links);
+  }
+  if (c.source_steps && c.source_steps!==c.steps) {
+    const source=element("details");
+    source.append(element("summary","Текст исходной карты"),element("div",c.source_steps));
+    root.append(source);
+  }
   if (/^https?:\/\//.test(c.url)) {
     const link=element("a","Исходная карта ↗");
     link.target="_blank";link.rel="noopener noreferrer";link.href=c.url;root.append(link);
@@ -134,6 +145,8 @@ function renderMenu() {
     const box=element("div");
     box.append(element("b",a.name),element("div","≈ "+macros(r.days[tab][i])),
       element("small","За неделю ≈ "+macros(r.week[i])));
+    if (a.goals.some(x=>x!=null))box.append(element("small","Ориентир на день · "+macros(a.goals)));
+    if (r.days[tab][i].some(x=>x==null))box.append(element("p","Часть показателей неизвестна. Проверьте блюда и порции."));
     summary.append(box);
   });
   root.replaceChildren(summary);
@@ -159,7 +172,7 @@ function renderMenu() {
         select.setAttribute("aria-label","Блюдо");
         function populate(){
           const q=filter.value.toLowerCase();
-          select.replaceChildren(...allowed.filter(a=>a.id!==d.id && display(a).toLowerCase().includes(q))
+          select.replaceChildren(...allowed.filter(a=>a.id!==d.id && [display(a),...a.aliases.flat()].join(" ").toLowerCase().includes(q))
             .sort((a,b)=>Number(b.role===c.role)-Number(a.role===c.role))
             .map(a=>option(roles[a.role]+" · "+display(a)+(a.batch?" · вся закладка":""),a.id)));
         }
@@ -232,22 +245,66 @@ function render(){
 function catalog(){
   const q=$("search").value.toLowerCase();
   $("catalog").replaceChildren(...Object.values(cards).filter(c=>
-    [display(c),c.original,...c.lines.map(x=>x.name)].join(" ").toLowerCase().includes(q))
+    [display(c),c.original,...c.aliases.flat(),...c.lines.map(x=>x.name)].join(" ").toLowerCase().includes(q))
     .sort((a,b)=>a.title.localeCompare(b.title,"ru"))
     .map(c=>button(display(c),()=>detail(c),"link row")));
 }
 $("search").oninput=catalog;
+$("catalogue").ontoggle=()=>{if ($("catalogue").open) catalog();};
 async function load(){
   state=await request("state");cards=state.cards;saved=true;settingsDirty=false;
+  if(state.warning)$("status").textContent=state.warning;
   $("batch").value=state.family?.batch_grams??"";
   $("share").value=state.family?.batch_share??"";
   $("tech").hidden=!state.technology.length;
   $("route").replaceChildren(...state.technology.map((r,i)=>option(
     [r.product_ru,r.method,r.input_basis+" → "+r.output_basis,r.technology_id].join(" · "),i)));
-  function showYield(){
-    const t=state.technology[$("route").value];
-    $("yield").textContent=t&&$("raw").value?("≈ "+fmt(+$("raw").value*t.yield_factor)+" г · "+t.source_id+" · "+t.output_basis):"";
+  const routes=state.technology, full=state.profiles;
+  let generation=0;
+  async function showYield(){
+    const token=++generation;
+    const t=routes[$("route").value], grams=$("raw").value;
+    const out=$("yield");
+    out.replaceChildren();
+    if (!t || !(+grams>0)) return;
+    try {
+      const result=full?await request("technology",{route:t.technology_id,grams}):{output:+grams*t.yield_factor};
+      if(token!==generation) return;
+      out.append(element("h3","≈ "+fmt(result.output)+" г · "+t.source_id+" · "+t.output_basis));
+      if(result.notes)out.append(element("p",result.notes));
+      if(result.macros)out.append(element("p","По профилю готового продукта · "+macros(result.macros)));
+      if(result.retained?.length){
+        const values=element("details");
+        values.append(element("summary","Из исходного состава с учётом сохранности"),
+          ...result.retained.map(([k,v,u])=>element("div",k+" · "+fmt(v)+" "+u)));
+        out.append(values);
+      }
+    } catch(e){if(token===generation)out.textContent=e.message;}
   }
+  $("fdc").hidden=!full;
+  $("fdcTitle").textContent="Состав продуктов · "+full+" профилей USDA";
+  let searchToken=0;
+  async function foodDetail(){
+    const id=$("foods").value;
+    if(!id)return;
+    const values=await request("foods/"+id);
+    if(id!==$("foods").value)return;
+    const details=element("details");
+    details.append(element("summary","Все известные показатели на 100 г"),
+      ...Object.values(values).map(x=>element("div",x.name+" · "+fmt(x.value)+" "+x.unit)));
+    $("nutrition").replaceChildren(element("p","На 100 г · "+macros(["208","203","204","205"].map(k=>values[k]?.value))),details);
+  }
+  async function searchFood(){
+    const token=++searchToken;
+    const rows=await request("foods?q="+encodeURIComponent($("foodSearch").value));
+    if(token!==searchToken)return;
+    $("foods").replaceChildren(...rows.map(r=>option([r.name,r.id,r.original].join(" · "),r.id)));
+    $("nutrition").textContent=rows.length?"":"Совпадений нет";
+    await foodDetail();
+  }
+  $("foodSearch").oninput=()=>searchFood().catch(e=>$("nutrition").textContent=e.message);
+  $("foods").onchange=()=>run(foodDetail);
+  $("fdc").ontoggle=()=>{if($("fdc").open)$("foodSearch").oninput();};
   $("raw").oninput=$("route").onchange=showYield;
   showYield();
   $("start").value=state.family?.start||state.today;
@@ -273,6 +330,7 @@ async function load(){
     ...records.map(([cohort,r])=>element("p",cohort+" · записей "+r.found+" · подключено "+r.matched+
       " · повторов "+r.duplicates+" · пропущено "+r.missing.length)),
     element("h3","Доступные варианты по поставкам"));
-  catalog();render();
+  if ($('catalogue').open) catalog();
+  render();
 }
 run(load);
