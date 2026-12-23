@@ -150,6 +150,7 @@ def solve(cards, family):
         selected = Counter()
         slots = []
         day_meals = []
+        covered = set(range(len(goals)))
         for slot, classes in enumerate((("breakfast", "drink"), ("main", "side", "soup"),
                                          ("main", "side", "salad"))):
             meal = []
@@ -174,8 +175,13 @@ def solve(cards, family):
                     # An optional unknown would erase a requested day total and
                     # make every known alternative tie on that objective.
                     continue
-                choices = [cid for cid in choices if ratios[cid].count(None) == missing]
-                cid = min(choices, key=rotation)
+                # Start with a well-covered day and keep required alternatives
+                # for the whole-day comparison, regardless of gaps in isolation.
+                if pos:
+                    choices = [cid for cid in choices if None not in ratios[cid]]
+                cid = min(choices, key=lambda x: (
+                    sum(ratios[x][j] is None for j in covered), rotation(x)))
+                covered = {j for j in covered if ratios[cid][j] is not None}
                 if cls == "main" and pools["side"]:
                     # Preserve the selected meal structure during substitutions.
                     garnish = "-garnish" in cards[cid]["variant"]
@@ -185,7 +191,6 @@ def solve(cards, family):
                 selected[key(cards[cid]["title"])] += 1
             day_meals.append(meal)
 
-        today = totals(ratios[cid] for meal in day_meals for cid in meal)
         # Compare whole-day alternatives. Two bounded passes let earlier choices
         # respond to later replacements. Unknown totals cannot stand in for zero.
         for _ in range(2 if goals else 0):
@@ -194,30 +199,33 @@ def solve(cards, family):
                 meal = day_meals[slot]
                 old = meal[pos]
                 selected[key(cards[old]["title"])] -= 1
-                rest = [None if total is None else total - value
-                        for total, value in zip(today, ratios[old])]
+                # Removing the sole gap can make a previously unknown total
+                # measurable again. Sum the remaining dishes, never subtract
+                # from an unknown daily total.
+                rest = totals(ratios[x] for m, items in enumerate(day_meals)
+                              for n, x in enumerate(items) if (m, n) != (slot, pos))
 
                 def loss(cid):
                     errors = D(0)
+                    unknown = 0
                     for j, value in enumerate(ratios[cid]):
-                        if rest[j] is None:
+                        if rest[j] is None or value is None:
+                            unknown += 1
                             continue
-                        if value is None:
-                            return D("Infinity"), rotation(cid)
                         total = rest[j] + value
                         errors += (total - 1)**2
                         if accumulated[j] is not None:
                             errors += ((accumulated[j] + total)/(day+1) - 1)**2
-                    return errors, rotation(cid)
+                    return unknown, errors, rotation(cid)
 
                 cid = min(choices, key=loss)
                 meal[pos] = cid
                 changed |= old != cid
                 selected[key(cards[cid]["title"])] += 1
-                today = [None if x is None else x + v for x, v in zip(rest, ratios[cid])]
             if not changed:
                 break
         used.update(selected)
+        today = totals(ratios[cid] for meal in day_meals for cid in meal)
         accumulated = totals([accumulated, today])
         for meal in day_meals:
             meals.append([Choice(id=cid, sizes=portions[cid]) for cid in meal])

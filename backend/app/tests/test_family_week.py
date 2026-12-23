@@ -400,10 +400,10 @@ def test_individual_targets_not_average_or_unconditional_rotation():
                 ("APPENDIX_5/3.1а", 168), ("APPENDIX_5/3.2", 54)}}
     assert len(pool) == 3
 
-    def run(a, b):
+    def run(a, b, protein=None):
         family = Family(start=date(2026, 12, 23), people=[
-            dict(name="А", servings=4, goals=[a,None,None,None]),
-            dict(name="Б", servings=2, goals=[b,None,None,None])])
+            dict(name="А", servings=4, goals=[a,protein,None,None]),
+            dict(name="Б", servings=2, goals=[b,None if protein is None else protein/2,None,None])])
         plan = solve(pool, family)
         assert plan == solve(dict(reversed(list(pool.items()))), family)
         return calculate(pool, plan, [], family.start)[0]
@@ -423,6 +423,29 @@ def test_individual_targets_not_average_or_unconditional_rotation():
         assert opposed["week_delta"][i][0] == opposed["week"][i][0] - 7*target
         assert all(delta[i][0] == day[i][0] - target
                    for delta, day in zip(opposed["day_delta"], opposed["days"]))
+
+    # When all mains are incomplete, alternating complementary gaps would
+    # make both targets unknowable. A repeated main preserves one total.
+    for cid, card in tuple(pool.items()):
+        if card["role"] == "main":
+            values = list(card["macros"])
+            values[1 if values[0] == 168 else 0] = None
+            pool[cid] = dict(card, macros=values)
+    partial = run(1792, 896, D(80))
+    for day in partial["days"]:
+        assert all(person[:2].count(None) == 1 for person in day)
+
+    # Breakfast covers only energy. A main with protein and fat looks
+    # more complete by itself, but would leave all three day totals unknown.
+    for cid, card in tuple(pool.items()):
+        values = list(card["macros"])
+        if card["role"] == "breakfast" or values[0] == 168:
+            values[1:] = [None]*3
+        pool[cid] = dict(card, macros=values)
+    family = Family(start=date(2026, 12, 23), people=[
+        dict(name="А", servings=4, goals=[1792,80,60,None])])
+    result = calculate(pool, solve(pool, family), [], family.start)[0]
+    assert all(day[0][:3] == [1792, None, None] for day in result["days"])
 
 
 def test_presplit_open_week_upgrade_preserves_snapshot_and_receipt(tmp_path):
