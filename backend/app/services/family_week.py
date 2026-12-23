@@ -45,13 +45,13 @@ class Problem(ValueError):
 
 
 GROUPS = (
-    "рыб треск минтай хек горбуш лосос тунц тунец судак сельд щук камбал форел скумбри палтус кета кету кетой наваг окунь окуня сом сазан путассу мерланг fish salmon tuna cod pollock trout",
+    "рыб треск минтай хек горбуш лосос тунц тунец судак сельд щук камбал форел скумбри палтус кета кету кетой наваг окунь окуня сом сазан путассу мерланг тилапи семг сардин осетр кильк сайр корюш fish salmon tuna cod pollock trout",
     "молок молоч сыр творог сметан йогурт кефир сливоч сливк сыворот молочн milk dairy cheese butter",
     "яйц яиц яич омлет меланж egg",
-    "мяс говяд свин ветчин куриц курин курят птиц индей фарш beef chicken pork",
+    "мяс говяд свин ветчин куриц курин курят птиц индей индюш фарш говяж баранин оленин утин кролич шпик бекон beef chicken pork",
     "куриц курин курят chicken",
-    "орех арахис миндал кешью фисташ фундук nut peanut",
-    "глютен пшенич пшениц манн макарон хлеб лапш вермишел wheat ржан ячмен перлов овсян gluten",
+    "орех арахис миндал кешью фисташ фундук пекан грецк nut peanut almond cashew pistachio",
+    "глютен пшенич пшениц манн макарон хлеб лапш вермишел wheat ржан ячмен ячнев перлов овсян геркулес манка манки булгур сухар паниров гренк батон булоч булк кускус полб bread flour barley gluten",
     "лук луков onion", "морков carrot", "свекл beet", "чеснок garlic",
     "сахар sugar", "соя соев soy", "помидор томат tomato",
 )
@@ -65,6 +65,8 @@ def terms(term):
     result = {term}
     if term.startswith(("молоч", "лактоз")):
         result.update(GROUPS[1].split())
+    if term.startswith(("пшениц", "пшенич")):
+        result.update("пшениц пшенич wheat булгур манн манка сухар паниров bread кускус".split())
     if term.startswith(("курин", "курят")):
         result.update(GROUPS[4].split())
     for group in GROUPS:
@@ -85,6 +87,8 @@ def eligible(cards, family):
     if any(p.allergies for p in family.people):
         raise Problem("Для аллергии эти карты не подтверждают полный состав. Автоподбор и покупка отключены.")
     banned = {root for p in family.people for term in tokens(p.avoid) for root in terms(term)}
+    if banned.intersection({"глютен","пшениц","пшенич"}):
+        banned.add("мука")
     banned = [re.compile(r"\bсом(?:а|у|ом|ы|ов|е)?\b") if w=="сом" else re.compile(re.escape(w)) for w in banned]
     likes = {word for p in family.people for word in tokens(p.like)}
     allowed = {}

@@ -269,3 +269,21 @@ def test_old_stock_keys_and_changed_exclusion(tmp_path,monkeypatch):
     recovery = api.get("/family-api/state").json()
     assert recovery["warning"] and "plan" not in recovery and recovery["family"]["people"]==plan["people"]
     assert api.post(url,json=dict(action="buy",key=str(uuid4()),revision=recovery["revision"])).status_code==409
+
+
+def test_required_exclusion_wins_over_favourite_and_edited_meal(tmp_path):
+    api = client(tmp_path/"exclusions.db")
+    cards = api.get("/family-api/state").json()["cards"]
+    fish = next(k for k,c in cards.items() if c["ref"]=="FNS4-OVEN-FRIED-FISH")
+    family = dict(start="2026-12-23",people=[dict(name="А",servings=1,goals=[None]*4,
+                                               avoid="глютен",like="Рыба в духовке")])
+    data = api.post("/family-api/preview",json={"family":family}).json()
+    assert fish not in data["allowed"]
+    assert all(not any(term in x["name"].lower() for term in ("сухар","паниров","булгур","ячнев"))
+               for k in data["allowed"] for x in cards[k]["lines"])
+    plan = data["plan"]
+    assert all(d["id"] != fish for meal in plan["meals"] for d in meal)
+    plan["meals"][1][0]["id"] = fish
+    assert api.post("/family-api/preview",json=dict(family=family,plan=plan)).status_code==409
+    assert api.post("/family-api/commit",json=dict(action="save",key=str(uuid4()),
+                    revision=data["revision"],plan=plan)).status_code==409
