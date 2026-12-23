@@ -69,27 +69,47 @@ SYNONYMS = (
     ("говяд", "говяж", "beef"),
     ("индей", "индюш", "turkey"),
     ("картоф", "картош"),
-    ("творог", "творож"),
+    ("творог", "творож", "tvorog"),
+    ("греч", "buckwheat"),
+    ("овсян", "геркулес", "овес", "oat_groats", "oats"),
+    ("манка", "манки", "манн", "semolina"),
+    ("пшено", "пшенн", "просо", "millet"),
+    ("перлов", "barley_pearled"),
+    ("ячнев", "ячмен"),
+    ("макарон", "вермишел", "pasta"),
+    ("сливочное масло", "масло сливочное", "butter_", "butter"),
+    ("растительное масло", "масло растительное", "vegetable_oil"),
+    ("яблок", "яблоч", "apple"),
+    ("огур", "cucumber"),
+    ("кабач", "цукини", "zucchini"),
+    ("горох", "горош", "peas"),
+    ("свек", "буряк", "beet"),
+    ("куриц", "курин", "курят", "куры", "кура ", "цыпл", "chicken"),
+    ("яйц", "яиц", "яич", "омлет", "меланж", "egg"),
 )
 CATEGORY_TERMS = {
     "мясо": {"meat", "poultry"}, "птица": {"poultry"}, "рыба": {"fish_seafood"},
     "молочные продукты": {"dairy"}, "яйца": {"eggs"}, "орехи": {"nuts_seeds"},
     "овощи": {"vegetables"}, "фрукты": {"fruit"}, "бобовые": {"legumes"},
-    "крупы": {"grains"}, "молочное": {"dairy"}, "рыбы": {"fish_seafood"},
+    "крупы": {"grains"}, "зерновые": {"grains"}, "молочное": {"dairy"}, "рыбы": {"fish_seafood"},
 }
 
 
 # Other retained editions also use uncoded labels and more specific cuts
 # than the seed dictionary. Match these against the ingredient fields.
 CATEGORY_ROOTS = {
-    "poultry": "куриц курин курят цыпл индей индюш утин гусин chicken turkey duck",
-    "meat": "свин говяж говяд баранин pork beef lamb",
+    "poultry": "птиц куриц курин курят куры цыпл индей индюш утин гусин chicken turkey duck",
+    "meat": "свин говяж говяд баранин телят ягнят кролик утка гусь pork beef lamb",
     "vegetables": ("овощ картоф картош помидор томат морков огур свекл капуст кабач баклаж "
-                   "тыкв редис редьк брокколи патиссон перец сладк лук чеснок горошек шпинат "
+                   "тыкв редис редьк брокколи патиссон перец лук чеснок горошек шпинат батат цукини "
+                   "сельдер репа спарж кабач кукуруз шампиньон пастернак руккол "
                    "potato tomato carrot cucumber beet cabbage onion garlic"),
-    "fruit": "фрукт яблок груш банан апельсин мандарин лимон персик абрикос сливу сливы виноград ананас",
-    "legumes": "горох горош фасол чечевиц нут боб соев тофу lentil bean peas",
-    "grains": "круп греч пшен пшон овсян геркулес рисов рис манн перлов ячнев кукуруз groats",
+    "fruit": ("фрукт яблок яблоч груш банан апельсин мандарин лимон персик абрикос сливу сливы "
+              "слива чернослив виноград ананас кураг изюм вишн черешн клюкв шиповник лайм "
+              "ягод черник клубник малин голубик брусник облепих смородин земляник"),
+    "nuts_seeds": "орех арахис миндал кешью фисташ фундук семен семеч кунжут кокос",
+    "legumes": "горох горош фасол чечевиц нут боб соев соя тофу эдамаме lentil bean peas",
+    "grains": "круп греч пшен овсян геркулес рис манн манка перлов ячнев кукуруз булгур киноа саго groats",
     "dairy": "молок молоч сыр творог творож сметан йогурт кефир сливоч сливк milk cheese butter tvorog",
     "fish_seafood": "рыб кревет кальмар миди shrimp seafood",
     "eggs": "яйц яиц яич меланж egg",
@@ -119,12 +139,17 @@ def exclusions(requested):
     roots, blocked, ingredient_roots = set(), set(), set()
     for term in requested:
         roots.update(terms(term))
+        if term in {"сыр", "сыры"}:
+            roots.update(("моцарелл", "чеддер", "пармезан", "cheese"))
         for code in codes.get(term, ()):
             blocked.add(code)
             roots.update(names[code])
         for category in CATEGORY_TERMS.get(term, ()):
             blocked.update(categories[category])
             ingredient_roots.update(CATEGORY_ROOTS.get(category, "").split())
+    # A source can invert the same label ("масло сливочное") or insert
+    # a grade between the words. Match within one ingredient, never across dishes.
+    phrases = [frozenset(label.split()) for label in roots if " " in label.strip()]
     if roots.intersection({"глютен", "пшениц", "пшенич"}):
         roots.add("мука")
     patterns = [re.compile(r"\bсом(?:а|у|ом|ы|ов|е)?\b") if w == "сом"
@@ -137,10 +162,14 @@ def exclusions(requested):
         code, name = key(line.get("code") or ""), key(line["name"])
         if code in blocked or not blocked.isdisjoint(codes.get(name, ())):
             return True
-        if ingredient_roots:
-            fields = f'{code} {name} {key(line["note"])} {key(line.get("detail", ""))}'
-            return any(root in fields for root in ingredient_roots)
-        return False
+        fields = f'{code} {name} {key(line["note"])} {key(line.get("detail", ""))}'
+        if ingredient_roots and any(root in fields for root in ingredient_roots):
+            return True
+        if phrases:
+            words = set(re.findall(r"\w+", fields))
+            if any(phrase <= words for phrase in phrases):
+                return True
+        return name in {"масло", "масло по карте"} and any("масло" in phrase for phrase in phrases)
 
     return patterns, matches
 
@@ -154,11 +183,15 @@ def terms(term):
     for group in SYNONYMS:
         if term.startswith(group):
             result.update(group)
+    if term in {"растительное масло", "масло растительное"}:
+        result.update(("подсолнечное масло", "оливковое масло", "кукурузное масло",
+                       "кунжутное масло", "рапсовое масло", "canola_oil", "sesame_oil",
+                       "sunflower_oil", "olive_oil"))
     if term.startswith(("молоч", "лактоз")):
         result.update(GROUPS[1].split())
     if term.startswith(("пшениц", "пшенич")):
         result.update("пшениц пшенич wheat булгур манн манка сухар паниров bread кускус".split())
-    if term.startswith(("курин", "курят")):
+    if term.startswith(("курин", "курят", "кура ")) or term == "кура":
         result.update(GROUPS[4].split())
     for group in GROUPS:
         roots = group.split()

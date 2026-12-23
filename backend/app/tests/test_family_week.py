@@ -864,3 +864,37 @@ def test_fractional_servings_do_not_reappear_as_missing_stock():
         assert all(spent[lot.id] <= lot.quantity for _, lot in lots)
         if offset == 7:
             assert not result["close_issue"]
+
+
+def test_common_exclusions_cover_uncoded_forms_and_other_source_codes():
+    from app.db.config import REPOSITORY_ROOT
+    from app.services.family_catalogue import Catalogue
+    from app.services.family_sources import load_local
+    from app.services.family_week import Family, eligible, solve
+
+    c = Catalogue(REPOSITORY_ROOT / "data")
+    c.mr()
+    c.seeds()
+    c.fns()
+    load_local(c, None)
+    for term, roots, prefix in [
+        ("птица", ("куры ", "курица", "индейк"), "CHICKEN_"),
+        ("крупы", ("саго", "гречн", "овсян", "манная"), "OAT_GROATS"),
+        ("фрукты", ("яблоч", "кураг", "изюм", "чернослив", "вишн"), "APPLE"),
+        ("яблоки", ("яблоч", "яблок"), "APPLE"),
+        ("гречка", ("гречн",), "BUCKWHEAT"),
+        ("овсянка", ("овсян", "геркулес"), "OAT_GROATS"),
+        ("манка", ("манная",), "SEMOLINA_GROATS"),
+        ("сливочное масло", ("масло сливочное",), "BUTTER_"),
+        ("растительное масло", ("масло растительное", "масло рапсовое", "масло оливковое",
+                                 "масло подсолнечное", "масло кунжутное"), ("VEGETABLE_OIL_", "CANOLA_OIL")),
+        ("пшеничная мука", ("мука пшеничная",), "FLOUR_WHEAT"),
+        ("курица", ("куры ", "курица"), "CHICKEN_"),
+    ]:
+        f = Family(start=date(2026, 12, 23), batch_share=".1", people=[
+            dict(name="А", servings=1, goals=[None]*4, avoid=term, like=roots[0])])
+        forbidden = {cid for cid, card in c.cards.items() if any(
+            (line["code"] or "").startswith(prefix) or any(root in line["name"].lower() for root in roots)
+            for line in card["lines"])}
+        assert forbidden and forbidden.isdisjoint(eligible(c.cards, f)), term
+        assert forbidden.isdisjoint(d.id for meal in solve(c.cards, f).meals for d in meal)
