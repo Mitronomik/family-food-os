@@ -1,0 +1,45 @@
+name: Family week
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend-next/public/family/**'
+      - 'scripts/family_week_browser.py'
+      - 'scripts/package_family_week.py'
+      - 'FamilyFoodOS.command'
+      - 'data/**'
+      - '.github/workflows/family-week.yml'
+permissions:
+  contents: read
+jobs:
+  week:
+    concurrency:
+      group: family-week-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      AI_ENABLED: 'false'
+      PYTHONPATH: backend:.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e './backend[test]' openpyxl playwright pypdf
+      - run: python -m pytest -qs backend/app/tests/test_family_week.py -x
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/package_family_week.py "$RUNNER_TEMP/FamilyFoodOS"
+      - name: Test the actual package in Chromium
+        run: |
+          cd "$RUNNER_TEMP/FamilyFoodOS"
+          bash -n FamilyFoodOS.command
+          python scripts/family_week_browser.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FamilyFoodOS
+          path: ${{ runner.temp }}/FamilyFoodOS/
+          if-no-files-found: error
+          retention-days: 14

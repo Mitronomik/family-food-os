@@ -17,5 +17,10 @@ export default async function Page({ searchParams }: PageProps) {
   const { household, view } = await searchParams;
   const id = isHouseholdId(household) ? household.toLowerCase() : "";
   if (view === "pantry") return <PantryView householdId={id} />;
-  return <Editor key={id} householdId={id} />;
+  return (
+    <>
+      <a href="http://127.0.0.1:8742/family/">Семейная неделя · локальное приложение</a>
+      <Editor key={id} householdId={id} />
+    </>
+  );
 }

@@ -1,0 +1,24 @@
+*{box-sizing:border-box}
+:root{font:16px/1.5 system-ui,sans-serif;color:#213e34;background:#f8f6ef;--pine:#164738}
+body{margin:0}header{background:var(--pine);display:flex;gap:1.5rem;color:white;padding:18px max(5%,(100vw - 1060px)/2)}
+main{max-width:1100px;margin:auto;padding:16px 20px 60px}
+h1,h2,h3{line-height:1.18;letter-spacing:-.03em}h1{font-size:clamp(24px,4vw,36px)}
+p,small{color:#53665f}p{font-size:.92rem}label{display:grid;gap:4px;font-size:.86rem;color:#425b51;min-width:0}
+input,select,button{font:inherit;border:1px solid #b5c5b9;padding:10px 12px;min-height:44px;background:white;border-radius:10px;color:inherit;max-width:100%}
+input,select{width:100%;font-size:1rem}
+button,summary{cursor:pointer;font-weight:600}button{background:var(--pine);color:white;border-color:transparent}button:hover{filter:brightness(.92)}
+button.light,nav button{background:#e8f0e9;color:#164738}button:disabled{opacity:.55;cursor:default}
+details,article,dialog{background:white;border:1px solid #e3e3da;border-radius:18px;padding:18px;margin:12px 0}
+summary{font-size:1.12rem}summary+*{margin-top:16px}
+.bar,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.bar label{flex:1 1 150px}.bar{align-items:end;margin:14px 0}nav{justify-content:flex-start}
+nav button.active{background:#f5c46b;color:#20392f}.row{padding:10px 0;border-bottom:1px solid #e3e3da}.row>span{flex:1 1 200px}
+.person,.portions,.macro{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0}
+.person{padding:12px;background:#f6f7f3;border-radius:12px;align-items:end}
+.portions{grid-template-columns:repeat(auto-fit,minmax(90px,130px))}
+.link{text-align:left;color:#185740;background:none;padding:6px 0;overflow-wrap:anywhere}
+#status{position:sticky;top:6px;z-index:1;background:#ffeac1;color:#533611;border-radius:12px;padding:10px 16px}
+#status:empty{display:none}dialog{margin:auto;max-height:88vh;width:min(94vw,670px);color:inherit}dialog::backdrop{background:#0b241e99}
+#detail{white-space:pre-line;overflow-wrap:anywhere}#catalog,#lots{max-height:55vh;overflow:auto}
+#report{overflow-wrap:anywhere}.macro{background:#e5efde;border-radius:14px;padding:16px}
+@media(max-width:600px){main{padding:10px}details,article{padding:13px}.bar>*{flex:1 1 100%}header{font-size:.9rem;gap:12px}nav button{flex:1;padding:8px}.person{grid-template-columns:1fr 1fr}.row{gap:4px}.row button{max-width:100%}}

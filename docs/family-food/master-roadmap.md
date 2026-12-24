@@ -1,5 +1,7 @@
 # FamilyFoodOS — Master Roadmap
 
+> С 22 декабря 2026 года [решение владельца о семейной неделе](family-week.md) задаёт приоритет и допуск бытового режима. Ниже сохранены исходные решения и условия строгого режима.
+
 **Status:** canonical repository sequencing and delivery-gate contract
 
 > **Option B PR10 / Gate2 / release-gates proposal — 2026-10-17:** [Staged PR10-CORE technical Gate2 and separate PR10-BATCH/SAFE-REUSE release gate](pr10-option-b-staged-delivery-gates-2026-10-17.md) is **owner-authorized for ONE docs-only PR, not yet accepted**. After independent review and merge it controls PR10 and downstream acceptance exactly where identified below, superseding only the previous batch-before-Gate2 predicate. This does **not** close Gate2, permit runtime, provide freezer safety, or authorize shared family release. Older sections describing completed milestones are historical, not the current focus; consult `state/current-focus.md`.

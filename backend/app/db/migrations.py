@@ -59,6 +59,7 @@ MIGRATION_MODULES = [
     "app.migrations.versions.0046_evidence_registry_v1",
     admission_receipts_migration.__name__,
 ]
+FAMILY_WEEK_MODULES = (*MIGRATION_MODULES, "app.migrations.versions.0048_family_week")
 MIGRATION_TABLE = "schema_migrations"
 
 
@@ -196,7 +197,10 @@ def _validate_admission_schema(connection, applied: bool) -> None:
         raise MigrationRunnerError("Migration 0047 does not match the stored schema.")
 
 
-def apply_migrations(config: DatabaseConfig | None = None) -> list[str]:
+def apply_migrations(
+    config: DatabaseConfig | None = None, *, family_week: bool = False
+) -> list[str]:
+    """The local family app has its own file. Never extend a strict database on ordinary launch."""
     applied: list[str] = []
     with session(config) as connection:
         _ensure_migration_table(connection)
@@ -205,7 +209,8 @@ def apply_migrations(config: DatabaseConfig | None = None) -> list[str]:
             _validate_admission_schema(
                 connection, admission_receipts_migration.MIGRATION_ID in existing
             )
-        for module_name in MIGRATION_MODULES:
+        modules = FAMILY_WEEK_MODULES if family_week else MIGRATION_MODULES
+        for module_name in modules:
             migration = import_module(module_name)
             migration_id = migration.MIGRATION_ID
             mode = getattr(migration, "SQLITE_MIGRATION_MODE", "standard")
