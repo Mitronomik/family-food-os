@@ -1,5 +1,7 @@
 # FamilyFoodOS — Master Roadmap
 
+> **Решение владельца от 24 декабря 2026 — Product Core Completion.** [PC0–PC8](master-roadmap-addendum-2026-12-24-product-core-completion.md) задаёт текущую последовательность локального бытового режима после принятого #425 (main `d33eca62e73a9b31602b34995a44667dfb773d79`). Сначала синхронизация PC0, после её принятия автоматическая персонализация PC1, затем дальнейшие этапы. Историческая исследовательская очередность ниже не блокирует бытовой режим; строгие контракты, критерии выпуска и BETA_READY не отменены. Статус — [product readiness](../../state/product-readiness.md), текущее поручение — [current focus](../../state/current-focus.md).
+
 > С 22 декабря 2026 года [решение владельца о семейной неделе](family-week.md) задаёт приоритет и допуск бытового режима. Ниже сохранены исходные решения и условия строгого режима.
 
 **Status:** canonical repository sequencing and delivery-gate contract
