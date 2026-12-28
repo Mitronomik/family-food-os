@@ -545,3 +545,70 @@ def test_historical_card_only_in_its_open_saved_position(tmp_path, monkeypatch):
             assert facts(path) == before
             write(updated, "save", schema_version=2, plan=fresh)
             assert facts(path)["family_history"][0] == history[0]
+
+
+def test_settlement_rejects_foreign_duplicate_wrong_unit_and_excess(api):
+    from app.persistence.sqlalchemy_core.pantry_uow import SqlAlchemyPantryReadScope, SqlAlchemyPantryUnitOfWork
+    from app.services.pantry import PantryService
+
+    client, path = api
+    write(client, "profile", schema_version=2, family=family(client, [adult()]))
+    write(client, "save", schema_version=2, plan=candidate(preview(client).json()))
+    write(client, "buy")
+    row = state(client)["family"]["people"][0]
+    write(client, "profile", schema_version=2, family=family(client, [editable(row, allergies="орех")]))
+    held = state(client)["held_week"]
+    positive = [x for x in held["lots"] if D(x["quantity"]) > 0]
+    first, second = positive[:2]
+    # Use an actual existing lot owned by another Household, not an unknown UUID.
+    service, hid, engine = household_service(path)
+    try:
+        other = service.create_household(name="Synthetic other household", timezone_name="UTC")
+        pantry = PantryService(lambda: SqlAlchemyPantryUnitOfWork(engine),
+                               lambda: SqlAlchemyPantryReadScope(engine),
+                               clock=lambda: Clock.now(timezone.utc))
+        with SqlAlchemyPantryReadScope(engine) as scope:
+            local_lot = scope.items.get(hid, UUID(second["lot_id"]))
+        foreign = pantry.add_stock(other.id, food_ingredient_id=local_lot.food_ingredient_id,
+                                   quantity=D(10), unit=local_lot.unit, purchased_on=Clock.now().date())
+        current = state(client)["held_week"]
+        assert current == held and str(foreign.id) not in {x["lot_id"] for x in held["lots"]}
+        lots = [dict(lot_id=x["lot_id"], unit=x["unit"], kind="unchanged") for x in held["lots"]]
+        i = next(i for i, x in enumerate(lots) if x["lot_id"] == first["lot_id"])
+        j = next(i for i, x in enumerate(lots) if x["lot_id"] == second["lot_id"])
+        assert i < j
+        # A valid withdrawal is processed before a wrong unit/excess on the next lot.
+        lots[i].update(kind="consumption", amount=first["quantity"])
+        cmd = request(client, "settle_held_week", schema_version=2,
+                      settlement=settlement_payload(held, lots=lots))
+        before = facts(path)
+        other_unit = next(unit for unit in ("g", "ml", "pcs") if unit != second["unit"])
+        cases = [
+            ("foreign lot", {"lot_id": str(foreign.id)}, 409),
+            ("duplicate lot", {"lot_id": first["lot_id"]}, 422),
+            ("wrong unit", {"unit": other_unit}, 409),
+            ("excess withdrawal", {"kind": "consumption", "amount": str(D(second["quantity"]) + D("0.001"))}, 409),
+        ]
+        for label, change, expected in cases:
+            bad = deepcopy(cmd)
+            bad["settlement"]["lots"][j].update(change)
+            response = client.post("/family-api/commit", json=bad)
+            assert response.status_code == expected, (label, response.text)
+            assert facts(path) == before, label
+            assert state(client)["held_week"] == held, label
+            assert pantry.get_item(other.id, foreign.id) == foreign, label
+        # The unmodified command, with the same unused key, must still succeed once.
+        response = client.post("/family-api/commit", json=cmd)
+        assert response.status_code == 200, response.text
+        receipt = response.json()
+        assert len(receipt["settled_held"]["movement_ids"]) == 1
+        after = facts(path)
+        assert after["family_history"][:-1] == before["family_history"]
+        assert after["family_receipt"][:-1] == before["family_receipt"]
+        assert len(after["pantry_movements"]) == len(before["pantry_movements"]) + 1
+        assert pantry.get_item(other.id, foreign.id) == foreign
+        assert client.post("/family-api/commit", json=cmd).json() == receipt
+        assert facts(path) == after
+        assert state(client)["family"]["start"] == "2027-01-11"
+    finally:
+        engine.dispose()

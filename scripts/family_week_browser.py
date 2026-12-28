@@ -1,12 +1,14 @@
 """Real loopback HTTP, UI controls and a private empty database. No route mocks."""
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+import json
 import os
 from unittest.mock import patch
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
 from threading import Thread
-from time import sleep
+from time import perf_counter, sleep
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -23,6 +25,77 @@ class WeekClock(datetime):
     def now(cls, tz=None):
         value = datetime(2026, 12, 23, 12).astimezone(timezone.utc) + timedelta(days=cls.offset)
         return value.astimezone(tz)
+
+
+def generate_with_metrics(page, scenario_name, expected_modes=None):
+    """Observe the real Generate click and response, then wait for the rendered week."""
+    fields = []
+    rows = page.locator("#people .person")
+    for i in range(rows.count()):
+        row = rows.nth(i)
+        manual = [row.get_by_label(label, exact=True) for label in ("Ккал", "Белки, г", "Жиры, г", "Углеводы, г")]
+        visible = [field for field in manual if field.is_visible()]
+        fields.append(dict(member=i + 1, manual_visible=len(visible),
+                           manual_required=sum(field.get_attribute("required") is not None for field in visible),
+                           manual_filled=sum(bool(field.input_value()) for field in visible),
+                           portion_multiplier=row.get_by_label("Порция", exact=True).input_value()))
+    started = perf_counter()
+    with page.expect_response("**/family-api/preview") as result:
+        page.locator("#generate").click()
+    assert result.value.ok, result.value.text()
+    data = result.value.json()
+    plan, calculated = data["plan"], data["result"]
+    expect(page.locator("#workspace")).to_be_visible()
+    expect(page.locator("#period")).to_have_text("Неделя с " + ".".join(reversed(plan["start"].split("-"))))
+    expect(page.locator("#tabs button")).to_have_count(8)
+    expect(page.locator("#menu article")).to_have_count(3)
+    expect(page.locator("#menu .macro b")).to_have_count(len(plan["people"]))
+    elapsed_ms = round((perf_counter() - started) * 1000, 1)
+    assert len(plan["meals"]) == 21 and len(calculated["days"]) == 7
+    assert len(fields) == len(plan["people"])
+    modes = []
+    coverage = []
+    for i, person in enumerate(plan["people"]):
+        if plan.get("schema_version") == 2:
+            target = plan["targets"][i]
+            mode, status, objectives = target["mode"], target["status"], target["objectives"]
+            if mode == "reference":
+                assert status == "REFERENCE_ESTIMATE" and all(x is not None for x in objectives)
+                assert person["goals"] == [None] * 4
+                assert fields[i]["manual_visible"] == fields[i]["manual_required"] == fields[i]["manual_filled"] == 0
+        else:
+            mode, status = "manual", "LEGACY_MANUAL"
+            objectives = [dict(lower=x, upper=x) if x is not None and Decimal(str(x)) > 0 else None
+                          for x in person["goals"]]
+        modes.append(mode)
+        assert len(objectives) == 4
+        known_days, evaluated_days, within_days = [0] * 4, [0] * 4, [0] * 4
+        for day, deltas in zip(calculated["days"], calculated["day_delta"], strict=True):
+            for k, (value, delta, target) in enumerate(zip(day[i], deltas[i], objectives, strict=True)):
+                known_days[k] += int(value is not None)
+                assert (delta is not None) == (value is not None and target is not None)
+                if delta is not None:
+                    evaluated_days[k] += 1
+                    within_days[k] += int(Decimal(str(delta)) == 0)
+        count = sum(x is not None for x in objectives)
+        if count:
+            assert sum(evaluated_days) > 0
+        weekly = calculated["week_delta"][i]
+        assert all((delta is not None) == (value is not None and target is not None)
+                   for delta, value, target in zip(weekly, calculated["week"][i], objectives, strict=True))
+        coverage.append(dict(member=i + 1, mode=mode, status=status, objectives=count,
+                             objective_fields=4, known_days_by_nutrient=known_days,
+                             evaluated_days_by_nutrient=evaluated_days,
+                             within_target_days_by_nutrient=within_days,
+                             evaluated_day_targets=sum(evaluated_days), possible_day_targets=7 * count,
+                             weekly_delta=weekly))
+    if expected_modes is not None:
+        assert modes == list(expected_modes)
+    # Counts and coverage are measurements, not clinical or performance thresholds.
+    print("PC1 acceptance metrics: " + json.dumps(dict(scenario=scenario_name, viewport=page.viewport_size,
+          click_to_visible_week_ms=elapsed_ms, meal_slots=len(plan["meals"]), nutrient_order=["kcal", "protein", "fat", "carb"],
+          fields=fields, coverage=coverage), ensure_ascii=False))
+    return data
 
 
 def scenario(page, url):
@@ -50,7 +123,7 @@ def scenario(page, url):
     expect(page.locator("#status")).to_contain_text("аллергии")
     page.get_by_label("Аллергия").last.fill("")
     page.get_by_label("Исключить").last.fill("рыба, свинина, помидоры")
-    page.locator("#generate").click()
+    generate_with_metrics(page, "legacy-mobile-manual", ("manual", "manual"))
     expect(page.locator("#tabs button")).to_have_count(8)
     for i in range(7):
         page.locator("#tabs button").nth(i).click()
@@ -152,7 +225,7 @@ def pc1_scenario(page, url, app):
         row.get_by_label("Цель", exact=True).select_option("maintain")
         row.get_by_role("checkbox").check()
         expect(row.get_by_label("Ккал", exact=True)).to_be_hidden()
-    page.locator("#generate").click()
+    generate_with_metrics(page, "pc1-mobile-reference", ("reference", "reference"))
     expect(page.locator("#tabs button")).to_have_count(8)
     expect(page.get_by_text("Расчётный ориентир на день", exact=False)).to_have_count(2)
     page.locator("#save").click()
@@ -204,8 +277,79 @@ def pc1_scenario(page, url, app):
     expect(page.locator("#status")).to_have_text("Неделя сохранена")
     page.reload()
     expect(page.locator("#period")).to_have_text("Неделя с 13.01.2027")
+    # Reference mode must not silently fall back after withdrawal of applicability.
+    page.locator("#settings summary").click()
+    row = page.locator("#people .person").first
+    row.get_by_role("checkbox").uncheck()
+    with page.expect_response("**/family-api/preview") as denied:
+        page.locator("#generate").click()
+    assert denied.value.status == 409, denied.value.text()
+    expect(page.locator("#status")).to_contain_text("Подтвердите применимость ориентиров")
+    expect(page.locator("#workspace")).to_be_hidden()
+    expect(row.get_by_label("Ориентиры питания", exact=True)).to_have_value("reference")
+    expect(row.get_by_label("Ккал", exact=True)).to_be_hidden()
+    # Even an explicitly confirmed but unsupported synthetic goal cannot authorize an estimate.
+    row.get_by_label("Цель", exact=True).select_option("lose_weight")
+    row.get_by_role("checkbox").check()
+    with page.expect_response("**/family-api/preview") as denied:
+        page.locator("#generate").click()
+    assert denied.value.status == 409, denied.value.text()
+    expect(page.locator("#status")).to_contain_text("Автоматический ориентир для этой цели пока недоступен")
+    expect(page.locator("#workspace")).to_be_hidden()
+    # Only the user's explicit selection activates the manual point objective.
+    row.get_by_label("Ориентиры питания", exact=True).select_option("manual")
+    kcal = row.get_by_label("Ккал", exact=True)
+    expect(kcal).to_be_visible()
+    kcal.fill("1900")
+    manual = generate_with_metrics(page, "pc1-mobile-manual-fallback", ("manual",))
+    target = manual["plan"]["targets"][0]
+    assert target["status"] == "MANUAL"
+    assert target["reference"] is None and target["confirmation"] is None
+    assert Decimal(target["objectives"][0]["lower"]) == Decimal(1900)
+    assert target["objectives"][1:] == [None] * 3
+    expect(page.get_by_text("Расчётный ориентир на день", exact=False)).to_have_count(0)
+    expect(page.locator("#menu .macro")).to_contain_text("1 900 ккал")
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    page.reload()
+    expect(page.locator("#period")).to_have_text("Неделя с 13.01.2027")
+    expect(page.locator("#menu .macro")).to_contain_text("1 900 ккал")
+    page.locator("#settings summary").click()
+    expect(row.get_by_label("Ориентиры питания", exact=True)).to_have_value("manual")
+    assert Decimal(row.get_by_label("Ккал", exact=True).input_value()) == Decimal(1900)
+    print("PC1 mobile: unconfirmed context and unsupported goal rejected; explicit manual saved/reloaded")
     assert not errors, errors
     print("PC1 browser: automatic targets, edit, settlement, next week")
+
+
+def pc1_desktop_scenario(page, url):
+    """Real family PC1 desktop UI, not the separate Consumer PWA smoke."""
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    assert page.viewport_size == {"width": 1440, "height": 900}
+    page.goto(url)
+    expect(page.locator("#period")).to_have_text("Неделя с 13.01.2027")
+    expect(page.locator("#workspace")).to_be_visible()
+    expect(page.locator("#menu .macro")).to_contain_text("1 900 ккал")
+    page.locator("#settings summary").click()
+    row = page.locator("#people .person").first
+    expect(row.get_by_label("Ориентиры питания", exact=True)).to_have_value("manual")
+    row.get_by_label("Цель", exact=True).select_option("maintain")
+    row.get_by_label("Ориентиры питания", exact=True).select_option("reference")
+    expect(row.get_by_role("checkbox")).not_to_be_checked()
+    row.get_by_role("checkbox").check()
+    expect(row.get_by_label("Ккал", exact=True)).to_be_hidden()
+    generate_with_metrics(page, "pc1-desktop-reference", ("reference",))
+    expect(page.get_by_text("Расчётный ориентир на день", exact=False)).to_have_count(1)
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    page.reload()
+    expect(page.locator("#period")).to_have_text("Неделя с 13.01.2027")
+    expect(page.get_by_text("Расчётный ориентир на день", exact=False)).to_have_count(1)
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#list .row").first).to_be_visible()
+    assert not errors, errors
+    print("PC1 desktop: 1440x900, saved manual mode, explicit reference re-entry, generate/save/reload/shopping PASS")
 
 
 if __name__ == "__main__":
@@ -226,6 +370,7 @@ if __name__ == "__main__":
             with patch("app.persistence.sqlalchemy_core.family_week.datetime", WeekClock):
                 scenario(browser.new_page(viewport={"width": 390, "height": 844}), url)
                 pc1_scenario(browser.new_page(viewport={"width": 390, "height": 844}), url, app)
+                pc1_desktop_scenario(browser.new_page(viewport={"width": 1440, "height": 900}), url)
             browser.close()
         finally:
             server.should_exit = True
