@@ -8,6 +8,8 @@ PC1 preflight executed on restored public #425 package: 18 key source blob hashe
 
 PC1 receipt compatibility: [executed HTTP/SQLite experiment and reproduction code](https://github.com/Mitronomik/family-food-os/issues/320#issuecomment-8143220444) on disposable synthetic #425 data: baseline 5/5 replays, optional member_id 3/5 (profile and save HTTP 409), test-only normalization 5/5 with conflict rejection and unchanged persisted tables. Experimental mitigation not approved production solution. Preserve all five receipts as required PC1 integration regression, validate final identity/persistence contract. Proposed explicit v1/v2 version dispatch preserves old serialization; no DDL migration proposed, stop if disproved.
 
+Review corrections P1-01/P1-02/P2-01 are specified in the existing PC1 contract: enforce server-monotonic v2 across fresh preview/profile/save and nested versions while preserving historical v1 receipts; retain the open plan separately from staged profile, with explicit held-week settlement using actual scoped Pantry consumption or physical-count adjustments and a distinct terminal history outcome; persist minimal per-member applicability confirmation in v2 settings/snapshot/token. No PC3 matching, migration or runtime changes in this gate. These are proposed rules pending independent acceptance.
+
 After accepted Gate, implement one PC1 runtime PR: canonical profile linking/atomic write, server-resolved reference points/ranges, existing solver and Russian UI, old history/receipts/fallback/restart/stale/rollback, fresh and upgrade tests plus full backend/launcher and real browser. No real-family DB or private sources in CI. Use exact accepted main, AI_ENABLED=false.
 
 ## Действующие решения и открытые обязательства
