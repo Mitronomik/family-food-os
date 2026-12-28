@@ -1,10 +1,12 @@
 """PC1 actual API, canonical state, receipts and exceptional settlement."""
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 import json
 import sqlite3
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -186,6 +188,20 @@ def test_held_week_atomic_settlement_and_restart(api, monkeypatch):
         with pytest.raises(RuntimeError, match="Injected rollback"):
             client.post("/family-api/commit", json=cmd)
     assert facts(path) == before
+    # Fail after movements, history, profile and revision but before the receipt.
+    from app.persistence.sqlalchemy_core import family_week as store_module
+    query_original = store_module.query
+
+    def fail_before_receipt(db, sql, **params):
+        if sql.startswith("INSERT INTO family_receipt"):
+            raise RuntimeError("Injected receipt rollback")
+        return query_original(db, sql, **params)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store_module, "query", fail_before_receipt)
+        with pytest.raises(RuntimeError, match="Injected receipt rollback"):
+            client.post("/family-api/commit", json=cmd)
+    assert facts(path) == before
     result = client.post("/family-api/commit", json=cmd)
     assert result.status_code == 200, result.text
     receipt = result.json()
@@ -200,6 +216,10 @@ def test_held_week_atomic_settlement_and_restart(api, monkeypatch):
     assert s["settled_held"]["outcome"] == "settled_held"
     assert client.post("/family-api/commit", json=request(client, "close")).status_code == 409
     assert client.post("/family-api/commit", json=dict(cmd, key=str(uuid4()), revision=s["revision"])).status_code == 409
+    altered = deepcopy(cmd)
+    altered["settlement"].update(all_unchanged=True, lots=[])
+    assert client.post("/family-api/commit", json=altered).status_code == 409
+    assert facts(path) == after
     with TestClient(build(path), base_url="http://127.0.0.1", headers={"x-family-week": "1"}) as reopened:
         assert reopened.post("/family-api/commit", json=cmd).json() == receipt
         assert facts(path) == after
@@ -292,3 +312,236 @@ def test_v2_profile_conflict_rollback_and_normal_close(api, monkeypatch):
     assert facts(path) == after
     assert state(client)["family"]["start"] == "2027-01-11"
     assert preview(client).status_code == 200
+
+
+def settlement_payload(held, **values):
+    return dict(schema_version=2, open_revision=held["open_revision"],
+                plan_digest=held["plan_digest"], pantry_token=held["pantry_token"], **values)
+
+
+@pytest.mark.parametrize("restriction,reason", [
+    ({"allergies": "орех"}, "LOCAL_ALLERGY_UNSUPPORTED"),
+    ({"avoid": "milk"}, "LOCAL_EXCLUSIONS_CONFLICT"),
+])
+def test_local_restriction_can_settle_without_deleting_it(api, restriction, reason):
+    client, path = api
+    write(client, "profile", schema_version=2, family=family(client, [adult(), adult(mode="unscored")]))
+    result = preview(client).json()
+    plan = candidate(result)
+    if "avoid" in restriction:
+        # The actual pinned card title establishes a conflict on this catalogue.
+        restriction = {"avoid": state(client)["cards"][plan["meals"][0][0]["id"]]["title"]}
+    write(client, "save", schema_version=2, plan=plan)
+    buy_cmd, buy_receipt = write(client, "buy")
+    Clock.day = 3
+    rows = state(client)["family"]["people"]
+    write(client, "profile", schema_version=2,
+          family=family(client, [editable(rows[0], **restriction), editable(rows[1])]))
+    s = state(client)
+    assert s["held_week"]["reason"] == reason
+    assert "plan" not in s and "result" not in s and "allowed" not in s
+    assert s["historical_plan"]["meals"] == plan["meals"]
+    before = facts(path)
+    assert preview(client).status_code == 409
+    assert preview(client, plan=plan).status_code == 409
+    for action in ("buy", "close"):
+        assert client.post("/family-api/commit", json=request(client, action)).status_code == 409
+    assert client.post("/family-api/commit", json=request(client, "save", schema_version=2, plan=plan)).status_code == 409
+    omitted = request(client, "profile", schema_version=2,
+                      family=family(client, [editable(s["family"]["people"][1])]))
+    assert client.post("/family-api/commit", json=omitted).status_code == 409
+    assert client.post("/family-api/commit", json=buy_cmd).json() == buy_receipt
+    assert facts(path) == before
+    held = s["held_week"]
+    used = next(x for x in held["lots"] if D(x["quantity"]) > 0)
+    lots = [dict(lot_id=x["lot_id"], unit=x["unit"], kind="unchanged") for x in held["lots"]]
+    next(x for x in lots if x["lot_id"] == used["lot_id"]).update(kind="consumption", amount=used["quantity"])
+    _, receipt = write(client, "settle_held_week", schema_version=2,
+                       settlement=settlement_payload(held, lots=lots))
+    assert len(receipt["settled_held"]["movement_ids"]) == 1
+    after = facts(path)
+    assert after["family_history"][:-1] == before["family_history"]
+    assert after["family_receipt"][:-1] == before["family_receipt"]
+    assert len(after["pantry_movements"]) == len(before["pantry_movements"]) + 1
+    assert json.loads(after["family_history"][-1][1])["snapshot"] == json.loads(before["family_history"][-1][1])["snapshot"]
+    s = state(client)
+    assert s["family"]["start"] == "2027-01-11" and "held_week" not in s
+    for k, v in restriction.items():
+        assert s["family"]["people"][0][k] == v
+    if "allergies" in restriction:
+        assert preview(client).status_code == 409
+    else:
+        next_week = preview(client)
+        assert next_week.status_code == 200, next_week.text
+        assert next_week.json()["plan"]["start"] == "2027-01-11"
+    write(client, "profile", schema_version=2, family=family(client, [editable(s["family"]["people"][1])]))
+    assert preview(client).status_code == 200
+
+
+def test_canonical_edit_invalidates_preview_without_family_revision(api):
+    client, path = api
+    _, rec = write(client, "profile", schema_version=2, family=family(client, [adult()]))
+    planned = candidate(preview(client).json())
+    old_revision = state(client)["revision"]
+    service, hid, engine = household_service(path)
+    service.update_household_member(hid, UUID(rec["member_ids"][0]), {"weight_kg": D(90)})
+    assert state(client)["revision"] == old_revision
+    before = facts(path)
+    assert preview(client, plan=planned).status_code == 409
+    assert client.post("/family-api/commit", json=request(client, "save", schema_version=2, plan=planned)).status_code == 409
+    assert facts(path) == before
+    newer = preview(client).json()
+    assert D(newer["plan"]["targets"][0]["objectives"][0]["lower"]) == D("2758.87")
+    assert newer["plan"]["token"] != planned["token"]
+    write(client, "save", schema_version=2, plan=candidate(newer))
+    engine.dispose()
+
+
+def test_external_pantry_edit_invalidates_settlement_without_family_revision(api):
+    from app.persistence.sqlalchemy_core.pantry_uow import SqlAlchemyPantryReadScope, SqlAlchemyPantryUnitOfWork
+    from app.services.pantry import PantryService
+
+    client, path = api
+    write(client, "profile", schema_version=2, family=family(client, [adult()]))
+    write(client, "save", schema_version=2, plan=candidate(preview(client).json()))
+    write(client, "buy")
+    row = state(client)["family"]["people"][0]
+    write(client, "profile", schema_version=2, family=family(client, [editable(row, allergies="орех")]))
+    s = state(client)
+    old = s["held_week"]
+    pending = request(client, "settle_held_week", schema_version=2,
+                      settlement=settlement_payload(old, all_unchanged=True))
+    lot = old["lots"][0]
+    _, hid, engine = household_service(path)
+    Clock.day = 1
+    pantry = PantryService(lambda: SqlAlchemyPantryUnitOfWork(engine),
+                           lambda: SqlAlchemyPantryReadScope(engine),
+                           clock=lambda: Clock.now(timezone.utc))
+    pantry.adjust(hid, UUID(lot["lot_id"]), target_quantity=D(lot["quantity"]) + D(1), unit=lot["unit"])
+    now = state(client)
+    assert now["revision"] == s["revision"]
+    assert now["held_week"]["pantry_token"] != old["pantry_token"]
+    before = facts(path)
+    assert client.post("/family-api/commit", json=pending).status_code == 409
+    assert facts(path) == before
+    write(client, "settle_held_week", schema_version=2,
+          settlement=settlement_payload(now["held_week"], all_unchanged=True))
+    assert facts(path)["pantry_movements"] == before["pantry_movements"]
+    engine.dispose()
+
+
+def test_two_concurrent_writes_same_revision_one_effect(api):
+    client, path = api
+    write(client, "profile", schema_version=2, family=family(client, [adult()]))
+    s = state(client)
+    stock = next(line["stock"] for card in s["cards"].values() for line in card["lines"])
+    commands = [dict(action="stock", key=str(uuid4()), revision=s["revision"], stock=stock,
+                     amount=amount) for amount in ("1", "2")]
+    barrier = Barrier(2, timeout=15)
+    before = facts(path)
+
+    def send(cmd):
+        with TestClient(client.app, base_url="http://127.0.0.1", headers={"x-family-week": "1"}) as other:
+            barrier.wait()
+            response = other.post("/family-api/commit", json=cmd)
+            return response.status_code, response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(send, commands))
+    assert sorted(status for status, _ in responses) == [200, 409]
+    after = facts(path)
+    assert len(after["pantry_items"]) == len(before["pantry_items"]) + 1
+    assert len(after["pantry_movements"]) == len(before["pantry_movements"]) + 1
+    assert len(after["family_receipt"]) == len(before["family_receipt"]) + 1
+    assert state(client)["revision"] == s["revision"] + 1
+    winner = next(i for i, (status, _) in enumerate(responses) if status == 200)
+    assert client.post("/family-api/commit", json=commands[winner]).json() == responses[winner][1]
+    assert facts(path) == after
+
+
+def test_v1_v2_manual_same_catalogue_exact_results(api):
+    client, path = api
+    old = dict(start="2027-01-04", people=[
+        dict(name="Synthetic A", servings="1.125", goals=["2100.123", "94.987", "65.5", "240.25"], avoid="рыба"),
+        dict(name="Synthetic B", servings="0.753", goals=["1700.345", "71.111", None, "210.009"], like="каша"),
+    ])
+    write(client, "profile", family=old)
+    old_response = client.post("/family-api/preview", json=dict(family=old))
+    assert old_response.status_code == 200, old_response.text
+    v1 = old_response.json()
+    write(client, "profile", schema_version=2, family=family(client, [adult(mode="manual", confirm=None, **p) for p in old["people"]]))
+    new_response = preview(client)
+    assert new_response.status_code == 200, new_response.text
+    v2 = new_response.json()
+    assert v2["plan"]["meals"] == v1["plan"]["meals"]
+    assert v2["plan"]["people"] == v1["plan"]["people"]
+    assert v2["result"] == v1["result"]
+
+
+def test_historical_card_only_in_its_open_saved_position(tmp_path, monkeypatch):
+    from app.services.family_catalogue import record_panel
+
+    Clock.day = 0
+    monkeypatch.setattr("app.persistence.sqlalchemy_core.family_week.datetime", Clock)
+    appendix = "APPENDIX_5/8.12"
+
+    def load_edition(c, sources):
+        # Same actual MR-2019 input pair used in the existing legacy edition test.
+        salad = next(x for x in c.cards.values() if x["ref"] == "APPENDIX_5/8.12" and "conflict" in x["macro_basis"])
+        panel = next(p for p in salad["panels"] if p["ref"] == appendix)
+        salad.update(panels=[], macros=[None]*4, macro_basis=[None]*4)
+        record_panel(salad, panel["values"], panel["source"], panel["ref"], panel["variant"], panel["url"])
+        c.cards = {k: v for k, v in c.cards.items() if v is salad or
+                   (v["ref"], v["macros"][0]) in {("APPENDIX_5/4.2", 112), ("APPENDIX_5/3.1а", 168)}}
+        c.retained = {}
+        assert len(c.cards) == 3
+
+    monkeypatch.setattr("app.family_web.load_local", load_edition)
+    path = tmp_path / "editions.sqlite"
+    with TestClient(build(path), base_url="http://127.0.0.1", headers={"x-family-week": "1"}) as client:
+        write(client, "profile", schema_version=2, family=family(client, [adult(mode="unscored")]))
+        first = candidate(preview(client).json())
+        old = first["meals"][2][-1]["id"]
+        write(client, "save", schema_version=2, plan=first)
+        history = facts(path)["family_history"]
+        appendix = "APPENDIX_7/8.12"
+        # Run the real catalogue importer/installer, leaving the old revision pinned.
+        with TestClient(build(path), base_url="http://127.0.0.1", headers={"x-family-week": "1"}) as updated:
+            s = state(updated)
+            current = next(k for k, c in s["cards"].items() if c["role"] == "salad" and not c.get("historical"))
+            assert current != old and s["cards"][old]["historical"]
+            assert old not in s["allowed"] and facts(path)["family_history"] == history
+            assert s["plan"]["meals"] == first["meals"]
+            pinned = candidate(s)
+            assert preview(updated, plan=pinned).status_code == 200
+            # Move the old card to a slot which never contained it.
+            forged = deepcopy(pinned)
+            forged["meals"][0][0]["id"] = old
+            before = facts(path)
+            assert preview(updated, plan=forged).status_code == 409
+            assert updated.post("/family-api/commit", json=request(updated, "save", schema_version=2, plan=forged)).status_code == 409
+            assert facts(path) == before
+            # Replace only one pinned occurrence; the remaining six stay valid.
+            changed = deepcopy(pinned)
+            changed["meals"][2][-1]["id"] = current
+            assert preview(updated, plan=changed).status_code == 200
+            write(updated, "save", schema_version=2, plan=changed)
+            assert state(updated)["plan"]["meals"] == changed["meals"]
+            assert preview(updated, plan=pinned).status_code == 409
+            assert updated.post("/family-api/commit", json=request(updated, "save", schema_version=2, plan=pinned)).status_code == 409
+            write(updated, "buy")
+            Clock.day = 6
+            write(updated, "close")
+            s = state(updated)
+            assert s["cards"][old]["historical"]  # still readable in history
+            assert s["family"]["start"] == "2027-01-11"
+            fresh = candidate(preview(updated).json())
+            assert all(choice["id"] != old for meal in fresh["meals"] for choice in meal)
+            forged = deepcopy(fresh)
+            forged["meals"][2][-1]["id"] = old
+            before = facts(path)
+            assert preview(updated, plan=forged).status_code == 409
+            assert updated.post("/family-api/commit", json=request(updated, "save", schema_version=2, plan=forged)).status_code == 409
+            assert facts(path) == before
+            write(updated, "save", schema_version=2, plan=fresh)
+            assert facts(path)["family_history"][0] == history[0]

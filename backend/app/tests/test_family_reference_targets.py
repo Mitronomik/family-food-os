@@ -170,3 +170,20 @@ def test_interval_changes_actual_solver_selection():
     for plan, expected in ((run(Objective(D(30), D(40))), 30), (run(Objective(D(120), D(120))), 120)):
         for day in range(7):
             assert sum(cards[x.id]["macros"][1] for meal in plan.meals[day*3:day*3+3] for x in meal) == expected
+
+
+def test_point_objectives_preserve_legacy_decimal_tie_break():
+    # With default Decimal precision, (sum of normalized ratios - 1)^2 and
+    # (sum of absolute amounts - target)^2 / target^2 resolve a tie differently.
+    goal = D("4.5")
+    family = Family(start=DAY, people=[Person(name="Synthetic", servings=D(1),
+                                              goals=[goal, None, None, None])])
+    cards = {}
+    for role in ("breakfast", "main"):
+        for variant, energy in (("low", 1), ("high", 2)):
+            ident = role + variant
+            cards[ident] = dict(role=role, batch=False, output=None, title=ident, variant="",
+                                steps="Cook", macros=[energy, None, None, None], lines=[{"buy": "1"}])
+    legacy = solve(cards, family)
+    point = solve(cards, family, objectives=((Objective(goal, goal), None, None, None),))
+    assert point == legacy

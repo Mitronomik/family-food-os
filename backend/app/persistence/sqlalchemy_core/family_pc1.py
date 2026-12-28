@@ -132,6 +132,24 @@ class V2Session(Session):
                     return "CANONICAL_EXCLUSIONS_UNSUPPORTED"
         except (HouseholdPersistenceError, OperationalError, ValueError):
             return "EXCLUSIONS_UNAVAILABLE"
+        for profile in (self.current, self.open_week.profile if self.open_week else None):
+            reason = self.local_hold_reason(profile)
+            if reason:
+                return reason
+        return None
+
+    def local_hold_reason(self, profile):
+        if profile is None:
+            return None
+        if any(p.allergies for p in profile.people):
+            return "LOCAL_ALLERGY_UNSUPPORTED"
+        if self.open_week and any(p.avoid for p in profile.people):
+            # The existing local exclusion rules apply to the shared menu, including
+            # immutable editions pinned in the open week. Never recalculate past use.
+            pinned = {choice.id for meal in self.open_week.meals for choice in meal}
+            allowed = eligible({cid: self.cards[cid] for cid in pinned if cid in self.cards}, profile)
+            if not pinned <= allowed.keys():
+                return "LOCAL_EXCLUSIONS_CONFLICT"
         return None
 
     @staticmethod
@@ -140,6 +158,8 @@ class V2Session(Session):
             "MEMBER_UNAVAILABLE": "Участник недоступен. Проверьте состав семьи.",
             "CANONICAL_EXCLUSIONS_UNSUPPORTED": "Подбор с этими обязательными исключениями пока не поддерживается.",
             "EXCLUSIONS_UNAVAILABLE": "Не удалось проверить обязательные исключения.",
+            "LOCAL_ALLERGY_UNSUPPORTED": "Для аллергии эти карты не подтверждают полный состав. Автоподбор и покупка отключены.",
+            "LOCAL_EXCLUSIONS_CONFLICT": "Сохранённое меню не соответствует текущим обязательным исключениям.",
         }[reason]
 
     def resolve(self):
@@ -206,11 +226,27 @@ class V2Session(Session):
                 state.pop("plan", None)
         return state
 
+    def validate_assignments(self, snapshot):
+        """Historical visibility is not authority for a fresh assignment."""
+        pinned = (self.open_week.meals if self.open_week and
+                  self.open_week.profile.start == snapshot.profile.start else None)
+        for slot, meal in enumerate(snapshot.meals):
+            for position, choice in enumerate(meal):
+                if choice.id in self.available:
+                    continue
+                if (pinned is None or position >= len(pinned[slot])
+                        or pinned[slot][position].id != choice.id or choice.id not in self.cards):
+                    raise Problem("Эта редакция блюда доступна только в сохранённой позиции открытой недели.")
+
     def present(self, state, snapshot):
+        self.validate_assignments(snapshot)
         plan = snapshot.projection()
         result, _ = calculate(self.cards, plan, self.inventory(), self.today,
                               objectives=snapshot.objectives())
-        state.update(plan=snapshot.display(), allowed=list(eligible(self.cards, plan)), result=result)
+        # Replacement choices are current cards only. The original pinned card can
+        # still be displayed and retained at its saved position.
+        state.update(plan=snapshot.display(), allowed=[cid for cid in eligible(self.cards, plan)
+                                                       if cid in self.available], result=result)
         return state
 
     def candidate(self, requested):
@@ -230,6 +266,7 @@ class V2Session(Session):
         else:
             meals = solve(self.cards, family, objectives=objectives).meals
         snapshot = WeekSnapshot(schema_version=2, profile=self.current, members=members, meals=meals)
+        self.validate_assignments(snapshot)
         calculate(self.cards, snapshot.projection(), self.inventory(), self.today, objectives=objectives)
         return snapshot
 
@@ -250,6 +287,17 @@ class V2Session(Session):
         if household is None:
             raise Problem("Семья недоступна.")
         previous = {p.member_id: p for p in self.current.people} if self.current else {}
+        if self.open_week and self.current:
+            # An open participant with a newly recorded local hold cannot vanish
+            # from that week's restrictions through a staged roster change. Settle
+            # the week first; an explicit correction of an erroneous setting is
+            # still possible without altering the historical snapshot.
+            pinned_ids = {p.member_id for p in self.open_week.profile.people}
+            requested_ids = {p.member_id for p in payload.people}
+            for ident in pinned_ids - requested_ids:
+                old = previous.get(ident)
+                if old and self.local_hold_reason(self.current.model_copy(update={"people": [old]})):
+                    raise Problem("Сначала завершите прерванную неделю; затем измените состав семьи.")
         settings = []
         for p in payload.people:
             fields = {k: getattr(p, k) for k in MEMBER_FIELDS}

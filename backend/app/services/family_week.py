@@ -262,7 +262,12 @@ def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None):
         for k, target in enumerate(targets):
             if target is None or target == 0:
                 continue
-            bound = target if objectives is None else target.upper
+            # A point objective must keep the original normalized-per-dish
+            # arithmetic, not just its algebraically equivalent absolute loss.
+            # Decimal rounding and ties are observable in the selected menu.
+            if objectives is not None and target.lower == target.upper:
+                target = target.lower
+            bound = target if isinstance(target, D) else target.upper
             if bound < 0 or bound / person.servings > 1000000:
                 raise Problem("Уточните ориентиры питания.")
             goals.append((i, k, target))
@@ -272,7 +277,7 @@ def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None):
             c = cards[cid]
             portions[cid] = [(p.servings * multiplier(c)).quantize(D(".001")) for p in family.people]
             ratios[cid] = tuple(None if c["macros"][k] is None else
-                                D(c["macros"][k]) * portions[cid][i] / (target if objectives is None else D(1))
+                                D(c["macros"][k]) * portions[cid][i] / (target if isinstance(target, D) else D(1))
                                 for i, k, target in goals)
 
     used = Counter()
@@ -346,10 +351,10 @@ def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None):
                             continue
                         total = rest[j] + value
                         target = goals[j][2]
-                        errors += (total - 1)**2 if objectives is None else target.loss(total)
+                        errors += (total - 1)**2 if isinstance(target, D) else target.loss(total)
                         if accumulated[j] is not None:
                             average = (accumulated[j] + total)/(day+1)
-                            errors += (average - 1)**2 if objectives is None else target.loss(average)
+                            errors += (average - 1)**2 if isinstance(target, D) else target.loss(average)
                     return unknown, errors, rotation(cid)
 
                 cid = min(choices, key=loss)
@@ -470,7 +475,9 @@ def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ..
 
     def deviations(values, count):
         if objectives is not None:
-            return [[target.distance(value, count) if target is not None and value is not None else None
+            return [[(value - target.lower * count if target.lower == target.upper
+                      else target.distance(value, count))
+                     if target is not None and value is not None else None
                      for value, target in zip(row, bounds)]
                     for row, bounds in zip(values, objectives)]
         return [[value - target*count if target and value is not None else None
