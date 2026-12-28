@@ -1,3 +1,11 @@
+## 28 декабря 2026 · PC0 принят / PC1 Contract Gate
+
+Review corrections to the proposed [PC1 gate](../docs/family-food/pc1-member-reference-targets-contract.md): P1-01 server-version/preview and mixed-envelope rejection; P1-02 held-week actual Pantry reconciliation and distinct terminal outcome (no full-week debit); P2-01 explicit versioned applicability confirmation, freshness and snapshot. Added adversarial acceptance cases in the same contract. Docs-only, no execution of future runtime tests, no new migration or PC3 scope; independent review and CI pending.
+
+[#426](https://github.com/Mitronomik/family-food-os/pull/426) MERGED, accepted main `16e2c845c59c398126b7edfa0137b5b3b6cb5599`, final HEAD `47cecd1a45cd8b016c2b1ec9417cb55cd691a66b`, identical tree `a89e60dc3142ba56d1ecf1233d37f8378b0dcb92`; 24/24 workflows SUCCESS, directly verified. PC0 closed, no runtime changes.
+
+PC1 actual baseline diagnostic on public #425 package: 18 key files matched Git blob SHAs, two synthetic adults, 862 cards and 21 slots, distinct canonical EER 2617.870000 / 1950.900000, first weight change to 90 kg → 2758.870000 while second unchanged; no automatic use in existing family preview, manual energy control differed in 21/21 slots. Shared UoW rollback, foreign scope, restart and original profile/save 2/2 exact replay passed. Browser navigation blocked locally, no browser pass claimed. [PC1 gate](../docs/family-food/pc1-member-reference-targets-contract.md) proposes existing canonical profile, explicit versioned JSON, preserved v1 digest, scoped atomic writes, range-aware objective and one runtime PR after gate acceptance. No runtime, real family data or schema changed; release gates remain open.
+
 ## 24 декабря 2026 · Product Core Completion / PC0
 
 [#425](https://github.com/Mitronomik/family-food-os/pull/425) слит: live main `d33eca62e73a9b31602b34995a44667dfb773d79`, финальный HEAD `3e9409d7e121fcfc4d6e0bf41b4ac6fc131fb977`, дерево совпало. Через GitHub подтверждены 31/31 workflows SUCCESS. Принятый отчёт PR: 6 526 тестов, 3 пропуска, 1 предупреждение; две недели Chromium. Частная сверка: 5 783 варианта, 662 с четырьмя значениями КБЖУ готового блюда; это не числа независимо допущенных рецептов. Рабочая БД, частные источники и runtime не менялись.
