@@ -22,6 +22,7 @@ from app.services.family_local import process
 from app.services.family_catalogue import Catalogue, dump
 from app.services.family_week import Family, Plan, Problem, Request as Input
 from app.services.family_sources import load_local
+from app.services.family_profiles import CommandV2, PreviewV2
 
 
 class Preview(Input):
@@ -124,15 +125,15 @@ def build(path: Path, sources: Path | None = None):
         return jsonable_encoder(result, custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
-    def preview(body: Preview):
-        if body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start
+    def preview(body: Preview | PreviewV2):
+        if isinstance(body, Preview) and body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start
                           or body.family.batch_grams != body.plan.batch_grams
                           or body.family.batch_share != body.plan.batch_share):
             raise Problem("Профиль изменился. Сформируйте меню заново.")
         return jsonable_encoder(store.read(body), custom_encoder={Decimal: str})
 
     @app.post("/family-api/commit")
-    def commit(body: Command):
+    def commit(body: Command | CommandV2):
         return store.write(body)
 
     app.mount("/family", StaticFiles(directory=REPOSITORY_ROOT / "frontend-next/public/family",

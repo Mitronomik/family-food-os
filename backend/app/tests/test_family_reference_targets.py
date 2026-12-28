@@ -150,8 +150,23 @@ def test_real_canonical_members_and_existing_public_catalogue(tmp_path):
         with pytest.raises(Problem):
             solve(session.cards, family, objectives=objectives[:1])
     assert api.get("/family-api/state").json() == before
-    # The solver seam does not yet expose v2 or accept client-supplied targets.
+    # A legacy envelope must not accept an embedded v2 family or client targets.
     forged = family.model_dump(mode="json") | {"schema_version": 2}
     assert api.post("/family-api/preview", json={"family": forged}).status_code == 422
     api.close()
     engine.dispose()
+
+
+def test_interval_changes_actual_solver_selection():
+    family = Family(start=DAY, people=[Person(name="Synthetic", servings=D(1), goals=list(EMPTY))])
+    cards = {}
+    for role in ("breakfast", "main"):
+        for variant, protein in (("low", 10), ("high", 40), ("unknown", None)):
+            ident = role + variant
+            cards[ident] = dict(role=role, batch=False, output=None, title=ident, variant="",
+                                steps="Cook", macros=[100, protein, 5, 5], lines=[{"buy": "1"}])
+    def run(obj):
+        return solve(cards, family, objectives=((None, obj, None, None),))
+    for plan, expected in ((run(Objective(D(30), D(40))), 30), (run(Objective(D(120), D(120))), 120)):
+        for day in range(7):
+            assert sum(cards[x.id]["macros"][1] for meal in plan.meals[day*3:day*3+3] for x in meal) == expected

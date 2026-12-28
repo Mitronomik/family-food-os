@@ -125,6 +125,89 @@ def scenario(page, url):
     print(first, "→", second, "→ 06.01.2027", replacement)
 
 
+def pc1_scenario(page, url, app):
+    """Use the real existing UI after the two legacy weeks are closed."""
+    from decimal import Decimal
+    from uuid import UUID
+    from app.persistence.sqlalchemy_core.family_week import Session
+    from app.persistence.sqlalchemy_core.household_uow import SqlAlchemyHouseholdUnitOfWork, SqlAlchemyHouseholdReadScope
+    from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope
+    from app.services.households import HouseholdService
+
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.goto(url)
+    expect(page.locator("#start")).to_have_value("2027-01-06")
+    page.locator("#reference-mode").click()
+    page.locator("#person").click()
+    for i, (sex, height, weight) in enumerate((("male", "180", "80"), ("female", "165", "60"))):
+        row = page.locator("#people .person").nth(i)
+        row.get_by_label("Имя", exact=True).fill("Synthetic")
+        row.get_by_label("Дата рождения").fill("1987-01-04")
+        row.get_by_label("Пол для расчёта").select_option(sex)
+        row.get_by_label("Рост, см").fill(height)
+        row.get_by_label("Вес, кг").fill(weight)
+        row.get_by_label("Активность", exact=True).select_option("inactive")
+        row.get_by_label("Цель", exact=True).select_option("maintain")
+        row.get_by_role("checkbox").check()
+        expect(row.get_by_label("Ккал", exact=True)).to_be_hidden()
+    page.locator("#generate").click()
+    expect(page.locator("#tabs button")).to_have_count(8)
+    expect(page.get_by_text("Расчётный ориентир на день", exact=False)).to_have_count(2)
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    page.reload()
+    expect(page.get_by_text("Расчётный ориентир на день", exact=False)).to_have_count(2)
+    page.locator("#settings summary").click()
+    page.get_by_label("Вес, кг", exact=True).first.fill("90")
+    page.locator("#generate").click()
+    expect(page.locator("#menu .macro")).to_contain_text("2 758,87")
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    # Record actual purchases, then simulate an external canonical member change.
+    page.get_by_text("Покупки", exact=True).click()
+    page.locator("#buy").click()
+    expect(page.locator("#buy")).to_be_disabled()
+    WeekClock.offset = 17
+    engine = app.state.store.engine
+    with SqlAlchemyReadOnlyScope(engine) as scope:
+        hid = Session(scope.adapter_connection, load_week=False).h
+    service = HouseholdService(lambda: SqlAlchemyHouseholdUnitOfWork(engine),
+                               lambda: SqlAlchemyHouseholdReadScope(engine),
+                               clock=lambda: WeekClock.now(timezone.utc))
+    state = app.state.store.read()
+    service.update_household_member(hid, UUID(state["family"]["people"][0]["member_id"]), {"active": False})
+    page.reload()
+    expect(page.locator("#held-week")).to_be_visible()
+    expect(page.locator("#workspace")).to_be_hidden()
+    # The test confirms a synthetic actual use for one lot, unchanged for others.
+    held = app.state.store.read()["held_week"]
+    entries = page.locator("#held-week article")
+    expect(entries).to_have_count(len(held["lots"]))
+    for i, lot in enumerate(held["lots"]):
+        row = entries.nth(i)
+        if i == 0 and lot["quantity"] > 0:
+            row.get_by_label("Сверка").select_option("consumption")
+            row.locator("input[type=number]").fill(str(min(Decimal(1), lot["quantity"])))
+        else:
+            row.get_by_label("Сверка").select_option("unchanged")
+    page.get_by_text("Завершить прерванную неделю и сверить остатки", exact=True).click()
+    expect(page.locator("#start")).to_have_value("2027-01-13")
+    expect(page.locator("#held-week")).to_contain_text("Остатки сверены")
+    expect(page.locator("#workspace")).to_be_hidden()
+    # The inactive participant is explicitly removed from the future roster only.
+    page.locator("#people .person").first.get_by_text("Убрать", exact=True).click()
+    page.locator("#generate").click()
+    expect(page.locator("#menu .macro b")).to_have_count(1)
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    page.reload()
+    expect(page.locator("#period")).to_have_text("Неделя с 13.01.2027")
+    assert not errors, errors
+    print("PC1 browser: automatic targets, edit, settlement, next week")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         src = os.getenv("FAMILY_TEST_SOURCES")
@@ -142,6 +225,7 @@ if __name__ == "__main__":
             browser = pw.chromium.launch()
             with patch("app.persistence.sqlalchemy_core.family_week.datetime", WeekClock):
                 scenario(browser.new_page(viewport={"width": 390, "height": 844}), url)
+                pc1_scenario(browser.new_page(viewport={"width": 390, "height": 844}), url, app)
             browser.close()
         finally:
             server.should_exit = True

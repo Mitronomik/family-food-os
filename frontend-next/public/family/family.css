@@ -22,3 +22,5 @@ nav button.active{background:#f5c46b;color:#20392f}.row{padding:10px 0;border-bo
 #detail{white-space:pre-line;overflow-wrap:anywhere}#catalog,#lots{max-height:55vh;overflow:auto}
 #report{overflow-wrap:anywhere}.macro{background:#e5efde;border-radius:14px;padding:16px}
 @media(max-width:600px){main{padding:10px}details,article{padding:13px}.bar>*{flex:1 1 100%}header{font-size:.9rem;gap:12px}nav button{flex:1;padding:8px}.person{grid-template-columns:1fr 1fr}.row{gap:4px}.row button{max-width:100%}}
+
+[hidden]{display:none!important}.person input[type=checkbox]{width:auto;min-height:24px;justify-self:start}#held-week{border:1px solid #d5bd85;border-radius:14px;padding:12px;margin:12px 0}#held-week article{margin:8px 0}#held-week small{display:block}
