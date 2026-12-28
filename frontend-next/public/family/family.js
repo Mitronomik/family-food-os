@@ -61,6 +61,8 @@ function person(p={name:"",servings:1,goals:[]}) {
 }
 function selectField(parent,title,values,value) {
   const label=element("label",title), x=element("select");
+  // Keep the accessible name independent of the option text in the wrapping label.
+  x.setAttribute("aria-label",title);
   x.replaceChildren(...values.map(([key,label])=>option(label,key)));
   x.value=value??""; label.append(x); parent.append(label); return x;
 }
