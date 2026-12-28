@@ -1,3 +1,7 @@
+## 28 декабря 2026 · PC1 runtime начат
+
+[#427](https://github.com/Mitronomik/family-food-os/pull/427) merged, base `fe1b561e577525fc438ff9dec7f897b963653db8`, final HEAD `3b1a9c9f47f0f6b2588ceb44491057ac021420a1`, same tree, CI 24/24 SUCCESS. Implemented the first runtime seam: existing canonical reference calculation, explicit confirmation/mode, Decimal interval loss and daily/weekly distance in existing solver. Actual focused `AI_ENABLED=false PYTHONPATH=backend:. python -m pytest -q backend/app/tests/test_family_reference_targets.py` on recovered public package: 11 passed (3.74s), including SQLite canonical members, actual public catalogue selection and read-only state. New API/persistence/held-week/UI not yet wired; no new user feature or completion claim. Continue same runtime PR. No migration or private data changes.
+
 ## 28 декабря 2026 · PC0 принят / PC1 Contract Gate
 
 Review corrections to the proposed [PC1 gate](../docs/family-food/pc1-member-reference-targets-contract.md): P1-01 server-version/preview and mixed-envelope rejection; P1-02 held-week actual Pantry reconciliation and distinct terminal outcome (no full-week debit); P2-01 explicit versioned applicability confirmation, freshness and snapshot. Added adversarial acceptance cases in the same contract. Docs-only, no execution of future runtime tests, no new migration or PC3 scope; independent review and CI pending.
