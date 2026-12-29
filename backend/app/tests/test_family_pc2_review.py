@@ -605,3 +605,28 @@ def test_native_amounts_fail_closed_on_drift_exclusions_and_partial_batches(api_
                                   scale_evidence="WHOLE_BATCHES:1:SERVES:2")
                 assert not authority._component(partial, cards, indices, len(indices))
     assert seen == set(authority.NATIVE_PINS)
+
+
+def test_manual_native_meal_rejects_duplicate_side_and_incomplete_batch(api_db):
+    api, path, _ = api_db
+    write(api, "profile", family=profile(api, [adult(), adult(name="B")]))
+    response = preview(api)
+    assert response.is_success, response.text
+    plan = candidate(response.json())
+    cards = {c["ref"]: c for c in state(api)["cards"].values() if c.get("native_partition")}
+    before = facts(path)
+
+    def portion(ref, sizes=("1", "1")):
+        return dict(id=cards[ref]["id"], sizes=list(sizes))
+
+    for ref in ("chicken-and-spinach-burritos", "quinoa-stuffed-butternut-squash"):
+        plan["meals"][2] = [portion(ref)]
+        assert preview(api, plan=plan).is_success
+        plan["meals"][2].append(portion("SR28-11674-299"))
+        denied = preview(api, plan=plan)
+        assert denied.status_code == 409 and "Гарнир" in denied.text
+        assert api.post("/family-api/commit", json=cmd(api, "save", plan=plan)).status_code == 409
+        plan["meals"][2] = [portion(ref, (".5", ".5"))]
+        denied = preview(api, plan=plan)
+        assert denied.status_code == 409 and "целая закладка" in denied.text
+    assert facts(path) == before

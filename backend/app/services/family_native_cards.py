@@ -32,9 +32,11 @@ def install_native_cards(catalogue):
                 raise ValueError("Invalid source measure")
             line = catalogue.line(name, qty, unit, note=note)
             lines.append(line)
+        # Reuse the planner's existing marker in both manual and automatic modes.
+        variant = EDITION + ("-garnish" if row.get("includes_side") else "")
         card = catalogue.add(source, ref, row["title"], row["role"], lines,
                              base=row["servings"], output=row["portion_g"],
-                             macros=row["kcal_p_f_c"], url=url, variant=EDITION,
+                             macros=row["kcal_p_f_c"], url=url, variant=variant,
                              steps=row["method"] + " " + row["partition"])
         if not card or card["role"] != row["role"] or card["ref"] != ref:
             raise ValueError("Native role or source identity mismatch")

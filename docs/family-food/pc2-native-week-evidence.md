@@ -8,7 +8,7 @@ The household confirms the quantities at Save. No clinical or physical suitabili
 ## Recovery and evidence
 
 The checked-in [normalized input](../../data/curation/pc2-native-v1/cards.json) has SHA-256
-`05b479b4b18820ce63430aaf9db8e2486242ff943b1ea2c3da5a65c10e7e966c`.
+`0cde1f3261a4ba783ec83ecac358f7de8968897a819349f2cb5dc43a319b4cfa`.
 This file ships in the offline family package. No source download at startup.
 Use each ref below to reproduce the inspection of public facts on 2026-12-29.
 For [Diabetes UK](https://www.diabetes.org.uk/) use the site recipe finder or the path
@@ -87,7 +87,7 @@ Unsupported parties and missing roles can still require explicit manual planning
 
 Run from the root of a clean checkout with backend test dependencies installed.
 
-    AI_ENABLED=false PYTHONPATH=backend:. python -m pytest -qs backend/app/tests/test_family_pc2_review.py -k 'public_runtime or native_amounts or saved_permission'
+    AI_ENABLED=false PYTHONPATH=backend:. python -m pytest -qs backend/app/tests/test_family_pc2_review.py -k 'public_runtime or native_amounts or saved_permission or manual_native'
     python scripts/package_family_week.py /tmp/PC2Family
     (cd /tmp/PC2Family && AI_ENABLED=false PYTHONPATH=backend:. python scripts/family_week_browser.py)
 

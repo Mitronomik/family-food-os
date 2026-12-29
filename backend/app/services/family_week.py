@@ -432,6 +432,10 @@ def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ..
     for index, meal in enumerate(plan.meals):
         if not dated and not 1 <= len(meal) <= 8:
             raise Problem("В приёме должно быть от одного до восьми блюд.")
+        if not dated and any(cards.get(x.id, {}).get("native_partition") and
+                             "-garnish" in cards[x.id]["variant"] for x in meal):
+            if any(cards.get(x.id, {}).get("role") == "side" for x in meal):
+                raise Problem("Гарнир уже входит в основное блюдо.")
         for position, choice in enumerate(meal):
             if allowed is not None and choice.id not in allowed:
                 raise Problem("Блюдо недоступно с текущими исключениями.")

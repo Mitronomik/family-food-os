@@ -399,7 +399,8 @@ function renderMenu() {
     }
     if(dated&&participants.length&&p.serving_mode==="manual"){
       const structure={BREAKFAST:["breakfast","drink"],LUNCH:["main","side","soup"],DINNER:["main","side","salad"]}[e.role]||[];
-      const used=p.meals[index].map(x=>cards[x.id].role), optional=allowed.filter(c=>structure.slice(1).includes(c.role)&&!used.includes(c.role)&&!c.batch);
+      const used=p.meals[index].map(x=>cards[x.id].role), optional=allowed.filter(c=>structure.slice(1).includes(c.role)&&!used.includes(c.role)&&!c.batch
+        &&!(c.role==="side"&&cards[p.meals[index][0].id].variant.includes("-garnish")));
       if(optional.length)box.append(button("+ Дополнение",()=>{
         const panel=element("div"), select=selectField(panel,"Дополнительное блюдо",optional.map(c=>[c.id,display(c)]),optional[0].id);
         panel.append(button("Добавить",()=>edit(next=>{next.meals[index].push({id:select.value,sizes:p.people.map((a,i)=>participants.includes(p.schedule.member_ids[i])?a.servings:"0"),supplied:{}});next.meals[index].sort((a,b)=>structure.indexOf(cards[a.id].role)-structure.indexOf(cards[b.id].role));})),button("Отмена",render,"light"));box.append(panel);
