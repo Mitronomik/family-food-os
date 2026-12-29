@@ -86,10 +86,20 @@ class JointOfferSet:
             raise Problem("Количество или сочетание не входит в подтверждённые варианты.")
         return [json.loads(dump(asdict(o))) for o in sorted(matched, key=lambda o: o.evidence_pin)]
 
-    def selected_receipts(self, plan):
-        """Choose evidence deterministically only for a new assignment."""
-        return [self._matching_receipts(event, meal)[0]
-                for event, meal in zip(plan.schedule.events, plan.meals, strict=True)]
+    def selected_receipts(self, plan, *, pinned=None):
+        """Keep valid server-owned receipts for unchanged assignments."""
+        pinned = pinned or {}
+        receipts = []
+        for event, meal in zip(plan.schedule.events, plan.meals, strict=True):
+            matches = self._matching_receipts(event, meal)
+            previous = pinned.get(event.key)
+            if previous is not None and meal == previous[0]:
+                if previous[1] not in matches:
+                    raise Problem("Основание сохранённого количества или сочетания недоступно.")
+                receipts.append(previous[1])
+            else:
+                receipts.append(matches[0])
+        return receipts
 
     def verify_selected_receipts(self, plan, receipts):
         """Check the exact saved evidence; an equivalent new offer is not a revocation."""

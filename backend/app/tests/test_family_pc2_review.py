@@ -430,6 +430,13 @@ def test_saved_permission_survives_equivalent_offer_expansion(api_db, monkeypatc
     assert view["plan"]["trace"]["selected_offers"] == saved
     assert facts(path) == before
     assert api.post("/family-api/commit", json=save).json() == receipt
+    # The old plan token is intentionally stale after expansion. Request a
+    # fresh preview, then explicitly retain the prior assignments.
+    fresh = preview(api)
+    assert fresh.is_success, fresh.text
+    unchanged = {**candidate(fresh.json()), "meals": plan["meals"]}
+    write(api, "save", plan=unchanged)
+    assert state(api)["plan"]["trace"]["selected_offers"] == saved
     write(api, "buy", version=None)
     # Revocation of the saved permission still holds, even if a different
     # authorization would permit the same meals in a fresh generation.
@@ -445,3 +452,96 @@ def test_saved_permission_survives_equivalent_offer_expansion(api_db, monkeypatc
     clock.offset = 6
     write(api, "close", version=None)
     assert state(api)["family"]["start"] == "2027-01-13"
+
+
+def test_reviewed_classes_compile_only_explicit_alternatives(api_db, monkeypatch):
+    api, _, _ = api_db
+    write(api, "profile", family=profile(api, [adult(), adult(name="Synthetic B", sex="female",
+          height_cm="165", weight_kg="60")], "automatic"))
+    rules = _test_rules(state(api)["cards"])
+    # The source records are real; the compatibility and scale decisions in
+    # this test are deliberately synthetic, not a local authority publication.
+    classes = tuple(authority.MealDecisionClass(r.role, tuple((p,) for p in r.components),
+                    r.compatibility_evidence, r.decision_ref, r.context) for r in rules[:2])
+    shared = authority.MealDecisionClass("LUNCH", ((rules[2].components[0],
+              rules[3].components[0]),), "TEST_ONLY_CLASS", "TEST_ONLY_CLASS")
+    dinner = tuple(authority.MealDecisionClass(r.role, tuple((p,) for p in r.components),
+                   r.compatibility_evidence, r.decision_ref, r.context) for r in rules[4:])
+    compiled = authority.compile_decision_classes((*classes, shared, *dinner))
+    assert len(compiled) == 6
+    assert {r.components for r in compiled if r.role == "BREAKFAST"} == {r.components for r in rules[:2]}
+    assert compiled == authority.compile_decision_classes((*dinner, shared, *reversed(classes)))
+    with pytest.raises(ValueError):
+        authority.compile_decision_classes((replace(shared, slots=((None,),)),))
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", (*classes, shared, *dinner))
+    response = preview(api)
+    assert response.is_success, response.text
+    data = response.json()
+    assert len(data["joint_alternatives"][0]) == 2
+    coverage = state(api)["offer_coverage"]
+    assert coverage["covered_events"] == coverage["required_events"] == 21
+    assert not coverage["missing_events"]
+    # A stale component pin holds that exact class alternative.
+    bad = replace(shared, slots=((replace(shared.slots[0][0], card_pin="STALE"),),))
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", (*classes, bad, *dinner))
+    assert state(api)["offer_coverage"]["covered_events"] == 14
+    assert preview(api).status_code == 409
+
+
+def test_public_runtime_comparison_without_injected_authority(api_db):
+    """Report the actual runtime domain, not the engineered comparison pool."""
+    from app.persistence.sqlalchemy_core.family_pc1 import session_for
+    from app.services.family_profiles import project_family
+    from app.services.family_week import calculate
+
+    api, path, _ = api_db
+    full = schedule(shares=(".3", ".4", ".3"))
+    write(api, "profile", family=profile(api, [adult(schedule=full), adult(name="Synthetic B",
+          sex="female", height_cm="165", weight_kg="60", schedule=full)], "automatic"))
+    before = facts(path)
+    view = state(api)
+    coverage = view["offer_coverage"]
+    assert coverage["required_events"] == 21
+    assert coverage["covered_events"] + len(coverage["missing_events"]) == 21
+    with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
+        session = session_for(scope.adapter_connection)
+        settings, members, dated, objectives = session._snapshot_inputs()
+        legacy = solve(session.cards, project_family(settings, members), objectives=objectives)
+        baseline, _ = calculate(session.cards, legacy, session.inventory(), session.today, objectives=objectives)
+        assert len(legacy.meals) == len(dated.events) == 21
+        assert all(a.full_day for a in dated.allocations)
+    result = preview(api)
+    metrics = {"pc1_weekly_signed": [str(row[0]) for row in baseline["week_delta"]],
+               "coverage": coverage, "pc2_http": result.status_code}
+    if coverage["missing_events"]:
+        assert result.status_code == 409
+        assert view["automatic_quantity_status"] == "MISSING_EVIDENCE"
+        metrics["pc2"] = None
+    else:
+        assert result.is_success, result.text
+        metrics["pc2_weekly_signed"] = [str(row[0]) for row in result.json()["result"]["week_delta"]]
+    print("PUBLIC_RUNTIME comparison", metrics)
+    print("PUBLIC_RUNTIME source audit", view["amount_audit"]["classes"])
+    assert facts(path) == before
+
+
+def test_public_runtime_heterogeneous_coverage(api_db):
+    api, path, _ = api_db
+    write(api, "profile", family=profile(api, [adult(), adult(name="Synthetic B", sex="female",
+          height_cm="165", weight_kg="60", schedule=schedule(roles=(B, R), shares=(".4", ".5")))],
+          "automatic"))
+    before = facts(path)
+    view = state(api)
+    coverage = view["offer_coverage"]
+    assert coverage["required_events"] == 21
+    assert coverage["covered_events"] + len(coverage["missing_events"]) == 21
+    for event in coverage["missing_events"]:
+        assert len(event["member_ids"]) == (1 if event["role"] == "LUNCH" else 2)
+    result = preview(api)
+    if coverage["missing_events"]:
+        assert result.status_code == 409
+    else:
+        assert result.is_success, result.text
+    print("PUBLIC_RUNTIME heterogeneous", coverage["covered_events"], coverage["required_events"],
+          "HTTP", result.status_code)
+    assert facts(path) == before

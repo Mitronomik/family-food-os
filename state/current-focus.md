@@ -1,5 +1,7 @@
 # Текущая задача · 29 декабря 2026
 
+[#430](https://github.com/Mitronomik/family-food-os/pull/430) partial batch qualification on parent `a24dd3edc79d32180bf9ce35953757227258cee4`: reusable reviewed class expansion, shared technical audit and date/role/recipient coverage, exact pinned receipt retained for unchanged fresh-token resaves. Independent data review and real public SQLite/Preview probe: 862 active, 365 numeric-complete, 330 technical-ready only, 0 reviewed/admitted; same 21-event PC1 signed gaps -3001.59/+1667.20 kcal, PC2 0/21 covered and HTTP 409 MISSING_EVIDENCE (no quality metric). See [full evidence](../docs/family-food/pc2-public-runtime-qualification-2026-12-29.md). P1-01/P2-03 remain OPEN; do not treat empty registries as failure of all source cards, or synthetic tests as real authority. No strict gate or main changes. Continue #430, draft; full exact-head CI and independent final review still required.
+
 **Управляющая цель:** BETA_READY. **Этап:** PC2 — состав приёмов, индивидуальные порции, расписание и баланс. [PC0–PC8](../docs/family-food/master-roadmap-addendum-2026-12-24-product-core-completion.md).
 
 PC1 принят: [#428 MERGED](https://github.com/Mitronomik/family-food-os/pull/428), live main `94dabb6656f0f7bf7cc3796f5963cfd132c0a6fb`, exact HEAD `bc64c0d9be1cd6ceae85da33b7cc76fb82abb9e8`, 27/27 workflows SUCCESS, дерево совпало. Mobile/desktop Chromium, 45 PASS/1 skip/1 warning в Family week. Не повторять PC1.

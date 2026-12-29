@@ -326,8 +326,14 @@ class V3Session(V2Session):
         snapshot=WeekSnapshotV3(schema_version=3,profile=profile,members=members,schedule=schedule,meals=meals,
                                 catalogue_pin=self.catalogue_pin,offer_pin=offer_pin,solver_version=SOLVER_VERSION,trace=trace)
         if offers is not None:
+            pinned = {}
+            if (self.open_week and self.open_week.profile.serving_mode == "automatic"
+                    and any(self.open_week.meals)):
+                old = self.open_week
+                pinned = {event.key: (meal, receipt) for event, meal, receipt in zip(
+                    old.schedule.events, old.meals, old.trace["selected_offers"], strict=True)}
             trace = {**trace, "offer_set_pin":offer_pin, "offer_policy":offers.policy,
-                     "selected_offers":offers.selected_receipts(snapshot.projection()),
+                     "selected_offers":offers.selected_receipts(snapshot.projection(), pinned=pinned),
                      "admitted_offers":sum(len(v) for v in offers.events.values())}
             snapshot = snapshot.model_copy(update={"trace":trace})
         self.validate_assignments(snapshot)
@@ -403,7 +409,10 @@ class V3Session(V2Session):
                 needed = [event for event in schedule.events if event.cooking_members]
                 state["offer_coverage"] = dict(required_events=len(needed),
                     covered_events=sum(bool(offers.events.get(e.key)) for e in needed),
-                    combinations=sum(len(v) for v in offers.events.values()), policy=offers.policy)
+                    combinations=sum(len(v) for v in offers.events.values()), policy=offers.policy,
+                    missing_events=[dict(day=str(e.day), role=e.role.value, occurrence=e.occurrence,
+                                         member_ids=[str(schedule.member_ids[i]) for i in schedule.cooking_indices(e)])
+                                    for e in needed if not offers.events.get(e.key)])
                 if all(offers.events.get(e.key) for e in needed):
                     state["automatic_quantity_status"] = "OFFERS_AVAILABLE"
             except (Problem, ValueError, MealPlanPersistenceError):
