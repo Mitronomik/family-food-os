@@ -9,6 +9,8 @@
 <main>
 <p role="status" id="status">Загружаю каталог…</p>
 <details id="settings" open><summary>Семья и питание</summary>
+<button type="button" class="light" id="reference-mode" hidden>Настроить автоматические ориентиры</button>
+<p id="reference-note" hidden>Новый режим сохраняет индивидуальные ориентиры. Перейти можно между неделями, после завершения прежней.</p>
 <form id="setup">
 <label>Начало недели<input id="start" type="date" required></label>
 <div id="people"></div>
@@ -19,6 +21,7 @@
 <div class="bar"><button type="button" class="light" id="person">+ Участник</button>
 <button id="generate">Составить неделю</button></div>
 </form></details>
+<section id="held-week" hidden></section>
 <section id="workspace" hidden>
 <div class="bar"><h1 id="period"></h1><button id="save">Сохранить неделю</button></div>
 <nav id="tabs"></nav>

@@ -56,7 +56,8 @@ def install(engine, catalogue):
         held = []
         last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
         if last and not last.closed:
-            plan = Plan.model_validate_json(last.plan)
+            from app.persistence.sqlalchemy_core.family_pc1 import stored_plan
+            plan = stored_plan(last.plan)
             missing = {x.id for meal in plan.meals for x in meal} - cards.keys()
             if missing:
                 aliases = old_aliases(db, {s: json.loads(b) for s, b in
@@ -87,7 +88,7 @@ def install(engine, catalogue):
 
 
 class Session:
-    def __init__(self, db):
+    def __init__(self, db, *, load_week=True):
         self.db = db
         self.now = datetime.now(timezone.utc)
         self.today = self.now.astimezone().date()
@@ -105,6 +106,8 @@ class Session:
         self.aliases = {s: target for s, target in targets.items() if target in self.stocks}
         self.items = SqlAlchemyPantryItemRepository(db)
         self.moves = SqlAlchemyPantryMovementRepository(db)
+        if not load_week:
+            return
         last = query(db, "SELECT plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
         self.plan = Plan.model_validate_json(last.plan) if last else None
         self.closed = bool(last and last.closed)
@@ -115,12 +118,15 @@ class Session:
         if self.profile:
             self.plan = None
         if self.plan and not self.closed:
-            missing = {x.id for meal in self.plan.meals for x in meal} - self.available
-            if missing:
-                for body in query(db, "SELECT body FROM family_recipe WHERE active=0").scalars():
-                    card = json.loads(body)
-                    if card["id"] in missing:
-                        self.cards[card["id"]] = historical_card(card, self.aliases)
+            self.load_pinned_cards(self.plan)
+
+    def load_pinned_cards(self, plan):
+        missing = {x.id for meal in plan.meals for x in meal} - self.available
+        if missing:
+            for body in query(self.db, "SELECT body FROM family_recipe WHERE active=0").scalars():
+                card = json.loads(body)
+                if card["id"] in missing:
+                    self.cards[card["id"]] = historical_card(card, self.aliases)
 
     def inventory(self):
         names = {food: self.aliases.get(s,s) for s, (food, _) in self.stocks.items()}
@@ -157,8 +163,10 @@ class Session:
         self.movement(item, PantryMovementType.ADD, amount)
 
     def movement(self, item, kind, amount):
-        self.moves.add(PantryMovement(uuid4(), self.h, item.id, kind, amount,
+        movement_id = uuid4()
+        self.moves.add(PantryMovement(movement_id, self.h, item.id, kind, amount,
                                       item.unit, self.now, self.now))
+        return movement_id
 
     def apply(self, cmd):
         if cmd.purchased_on is not None and cmd.action != "stock":
@@ -217,6 +225,9 @@ class Session:
                         raise Problem("Остатки изменились.")
                     self.movement(item, PantryMovementType.CONSUMPTION, qty)
             self.closed = True
+        self.record_history()
+
+    def record_history(self):
         query(self.db, "INSERT INTO family_history VALUES(:r,:plan,:closed,:ts)",
               r=self.revision+1, plan=self.plan.model_dump_json(), closed=int(self.closed),
               ts=self.now.isoformat())
@@ -227,11 +238,22 @@ class Store:
         self.engine = engine
 
     def read(self, request=None):
+        from app.persistence.sqlalchemy_core.family_pc1 import V2Session, member_view, session_for
+        from app.persistence.sqlalchemy_core.household_repositories import SqlAlchemyHouseholdMemberRepository
+        from app.services.family_profiles import PreviewV2
         with SqlAlchemyReadOnlyScope(self.engine) as scope:
-            s = Session(scope.adapter_connection)
+            s = session_for(scope.adapter_connection)
+            if isinstance(s, V2Session):
+                return s.state() if request is None else s.preview(request)
+            if isinstance(request, PreviewV2):
+                raise Problem("Сначала сохраните семейные настройки нового формата.")
             if request is None:
+                latest = query(s.db, "SELECT closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
+                members = SqlAlchemyHouseholdMemberRepository(s.db).list_members(s.h)
+                upgrade = dict(upgrade_allowed=latest is None or bool(latest.closed),
+                               canonical_members=[member_view(m) for m in members if m.active])
                 try:
-                    return dict(s.view(), cards=s.cards)
+                    return dict(s.view(), cards=s.cards, **upgrade)
                 except Problem as exc:
                     if not s.plan or s.closed:
                         raise
@@ -239,17 +261,19 @@ class Store:
                     # original plan immutable. Only offer the profile for a new selection.
                     s.profile = Family.model_validate(s.plan.model_dump(exclude={"meals"}))
                     s.plan = None
-                    return dict(s.view(),cards=s.cards,warning=str(exc)+" Составьте неделю заново.")
+                    return dict(s.view(),cards=s.cards,warning=str(exc)+" Составьте неделю заново.", **upgrade)
             plan = request.plan or solve(s.cards, request.family)
             return s.view(plan)
 
     def write(self, cmd):
+        from app.persistence.sqlalchemy_core.family_pc1 import V2Session, session_for
+        from app.services.family_profiles import CommandV2
         with SqlAlchemyUnitOfWork(self.engine) as u:
             db = u.adapter_connection
             query(db, "UPDATE family_space SET revision=revision")
             # Keep the byte representation used by receipts before dated stock entry.
             payload = cmd.model_dump(mode="json")
-            if cmd.purchased_on is None:
+            if not isinstance(cmd, CommandV2) and cmd.purchased_on is None:
                 payload.pop("purchased_on")
             fingerprint = digest(payload)
             receipt = query(db, "SELECT * FROM family_receipt WHERE request_key=:k",
@@ -258,12 +282,14 @@ class Store:
                 if receipt.fingerprint != fingerprint:
                     raise Problem("Этот запрос уже использован для другой операции.")
                 return json.loads(receipt.result)
-            s = Session(db)
+            s = session_for(db, upgrade=isinstance(cmd, CommandV2) and cmd.action == "profile")
+            if isinstance(cmd, CommandV2) and not isinstance(s, V2Session):
+                raise Problem("Сначала сохраните семейные настройки нового формата.")
             if cmd.revision != s.revision:
                 raise Problem("Данные изменились. Обновите страницу.")
-            s.apply(cmd)
+            extra = s.apply(cmd) or {}
             query(db, "UPDATE family_space SET revision=revision+1")
-            result = dict(revision=s.revision+1, action=cmd.action)
+            result = dict(revision=s.revision+1, action=cmd.action, **extra)
             query(db, "INSERT INTO family_receipt VALUES(:k,:f,:r)", k=cmd.key.hex,
                   f=fingerprint, r=dump(result))
             u.commit()

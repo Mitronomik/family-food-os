@@ -24,7 +24,7 @@ function button(text, fn, cls) {
   return b;
 }
 function option(label, value) { return new Option(label, value); }
-let cards, state, saved, tab = 0, busy = false, settingsDirty = false;
+let cards, state, saved, tab = 0, busy = false, settingsDirty = false, v2Editing = false;
 async function run(fn) {
   if (busy) return;
   busy = true;
@@ -48,6 +48,7 @@ function input(parent, title, type, value, required=false) {
   return x;
 }
 function person(p={name:"",servings:1,goals:[]}) {
+  if(v2Editing){$("people").append(personV2(p));return;}
   const row = element("div",null,"person");
   input(row,"Имя","text",p.name,true);
   input(row,"Порция","number",p.servings,true).min = ".001";
@@ -58,7 +59,69 @@ function person(p={name:"",servings:1,goals:[]}) {
   row.append(button("Убрать",()=>{row.remove(); dirty();},"light"));
   $("people").append(row);
 }
+function selectField(parent,title,values,value) {
+  const label=element("label",title), x=element("select");
+  // Keep the accessible name independent of the option text in the wrapping label.
+  x.setAttribute("aria-label",title);
+  x.replaceChildren(...values.map(([key,label])=>option(label,key)));
+  x.value=value??""; label.append(x); parent.append(label); return x;
+}
+function personV2(p={}) {
+  const row=element("div",null,"person");
+  const links=(state.canonical_members||[]).map(m=>[m.member_id,m.name]);
+  if(p.member_id&&!links.some(([id])=>id===p.member_id))links.push([p.member_id,p.name||"Недоступный участник"]);
+  const link=selectField(row,"Профиль участника",[["","Новый участник"],...links],p.member_id||"");
+  const name=input(row,"Имя","text",p.name,true);
+  const serving=input(row,"Порция","number",p.servings??1,true);serving.min=".001";
+  const mode=selectField(row,"Ориентиры питания",[["reference","Автоматически"],["manual","Вручную"],["unscored","Без ориентиров"]],p.mode||"reference");
+  const born=input(row,"Дата рождения","date",p.birth_date);born.max=state.today;
+  const sex=selectField(row,"Пол для расчёта",[["","Не указан"],["male","Мужской"],["female","Женский"]],p.sex||"");
+  const height=input(row,"Рост, см","number",p.height_cm);height.step=".1";
+  const weight=input(row,"Вес, кг","number",p.weight_kg);
+  const activity=selectField(row,"Активность",[["unspecified","Не указана"],["inactive","Малоподвижный"],["low_active","Низкая"],["active","Активный"],["very_active","Очень активный"]],p.activity_level||"unspecified");
+  const goal=selectField(row,"Цель",[["unspecified","Не указана"],["maintain","Поддержание веса"],["lose_weight","Снижение веса"],["gain_weight","Набор веса"]],p.goal||"unspecified");
+  const confirmation=element("label","Подтверждаю: обычное питание взрослого от 19 лет для поддержания веса, без особого медицинского контекста, беременности или кормления.");
+  const check=element("input");check.type="checkbox";check.checked=!!p.context_confirmed;
+  confirmation.prepend(check);row.append(confirmation);
+  let confirm=null;
+  check.onchange=()=>{confirm=check.checked;};
+  const goals=Array.from({length:4},(_,i)=>input(row,["Ккал","Белки, г","Жиры, г","Углеводы, г"][i],"number",p.goals?.[i]));
+  function modeFields(){
+    confirmation.hidden=mode.value!=="reference";
+    goals.forEach(x=>{x.parentElement.hidden=mode.value!=="manual";x.disabled=mode.value!=="manual";});
+  }
+  function invalidate(){check.checked=false;confirm=false;}
+  for(const x of [born,sex,goal])x.onchange=invalidate;
+  mode.onchange=()=>{invalidate();modeFields();};modeFields();
+  const avoid=input(row,"Исключить","text",p.avoid);
+  const like=input(row,"Предпочитаю","text",p.like);
+  const allergies=input(row,"Аллергия","text",p.allergies);
+  if(p.reference_message)row.append(element("small",p.reference_message));
+  row._pc1=()=>({member_id:p.member_id||null,member_token:p.member_token||null,name:name.value.trim(),
+    servings:serving.value,mode:mode.value,goals:goals.map(x=>x.value||null),avoid:avoid.value.trim(),
+    like:like.value.trim(),allergies:allergies.value.trim(),birth_date:born.value||null,sex:sex.value||null,
+    height_cm:height.value||null,weight_kg:weight.value||null,activity_level:activity.value||"unspecified",
+    goal:goal.value||"unspecified",confirm});
+  link.onchange=()=>{
+    const selected=(state.canonical_members||[]).find(m=>m.member_id===link.value);
+    const local=row._pc1(), next={...local,...(selected||{member_id:null,member_token:null,name:"",birth_date:null,sex:null,height_cm:null,weight_kg:null,activity_level:"unspecified",goal:"unspecified"}),context_confirmed:false};
+    row.replaceWith(personV2(next));dirty();
+  };
+  row.append(button("Убрать",()=>{row.remove();dirty();},"light"));
+  return row;
+}
+function enableV2(){
+  const previous=family();v2Editing=true;
+  $("people").replaceChildren(...previous.people.map(p=>personV2({...p,mode:"reference"})));
+  $("reference-mode").hidden=true;$("reference-note").hidden=true;dirty();
+}
+$("reference-mode").onclick=()=>run(enableV2);
 function family() {
+  if(v2Editing){
+    const people=Array.from($("people").children,row=>row._pc1());
+    if(!people.length)throw Error("Добавьте участника.");
+    return {schema_version:2,people,start:$("start").value,batch_grams:+$("batch").value||null,batch_share:$("share").value||null};
+  }
   const people = Array.from($("people").children, row=>{
     const v = Array.from(row.querySelectorAll("input"), x=>x.value.trim());
     return {name:v[0], servings:v[1], goals:v.slice(2,6).map(x=>x||null),
@@ -78,6 +141,14 @@ $("setup").onsubmit = e=>{
   e.preventDefault();
   run(async()=>{
     tab=0;
+    if(v2Editing){
+      if(settingsDirty||!state.family||state.schema_version!==2){
+        await request("commit",{schema_version:2,action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
+        await load();
+      }
+      if(state.held_week)return;
+      await preview();$("settings").open=false;return;
+    }
     if (settingsDirty || !state.family) {
       const updated=await request("commit",{action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
       state.revision=updated.revision;
@@ -88,7 +159,8 @@ $("setup").onsubmit = e=>{
     await preview(); $("settings").open=false;});
 };
 async function preview(plan) {
-  const r = await request("preview",{family:family(),plan});
+  const data=state.schema_version===2?{schema_version:2,revision:state.revision,plan:plan?candidate(plan):null}:{family:family(),plan};
+  const r = await request("preview",data);
   if (r.revision !== state.revision) throw Error("Данные изменились. Обновите страницу.");
   state = r; settingsDirty=false; saved=false; render();
 }
@@ -98,9 +170,11 @@ async function edit(fn) {
   try { await preview(p); }
   catch(e) { render(); throw e; }
 }
+function candidate(p){return {schema_version:2,token:p.token,meals:p.meals};}
 async function commit(action, data={}) {
   if (settingsDirty) throw Error("Сначала составьте неделю.");
-  if (!saved && action!=="save") throw Error("Сначала сохраните неделю.");
+  if (!saved && action!=="save" && !(state.schema_version===2&&action==="stock")) throw Error("Сначала сохраните неделю.");
+  if(state.schema_version===2&&action==="save")data={schema_version:2,plan:candidate(data.plan)};
   await request("commit",{action,revision:state.revision,key:crypto.randomUUID(),...data});
   await load();
   $("status").textContent = {save:"Неделя сохранена",buy:"Покупки добавлены в остатки",
@@ -163,7 +237,18 @@ function renderMenu() {
     const box=element("div");
     box.append(element("b",a.name),element("div","≈ "+macros(r.days[tab][i])),
       element("small","За неделю ≈ "+macros(r.week[i])));
-    if (a.goals.some(x=>+x>0))box.append(
+    const target=p.targets?.[i];
+    if(target&&target.mode==="reference"){
+      const ranges=target.objectives.map((o,k)=>o?(o.lower===o.upper?fmt(o.lower):fmt(o.lower)+"–"+fmt(o.upper))+[" ккал"," Б"," Ж"," У"][k]:"—");
+      box.append(element("small","Расчётный ориентир на день · "+ranges.join(" · ")),
+        element("small","Отклонение за день · "+macros(r.day_delta[tab][i])),
+        element("small","Отклонение за неделю · "+macros(r.week_delta[i])));
+      if(target.reference){
+        const source=element("details");source.append(element("summary","Методика и дата"),element("p","Оценка на "+target.reference.as_of_date+". Не медицинское назначение."));
+        for(const [j,ref] of target.reference.sources.entries())if(/^https:\/\//.test(ref.url)){const a=element("a",["Энергия — NASEM, 2023","Диапазоны — DRI","Клетчатка — DRI","Энергетические коэффициенты"][j]||"Источник");a.href=ref.url;a.target="_blank";a.rel="noopener noreferrer";source.append(a,element("br"));}
+        box.append(source);
+      }
+    }else if (a.goals.some(x=>+x>0))box.append(
       element("small","Ориентир на день · "+macros(a.goals)),
       element("small","Отклонение за день · "+macros(r.day_delta[tab][i])),
       element("small","Отклонение за неделю · "+macros(r.week_delta[i])));
@@ -252,7 +337,39 @@ function renderShopping(){
   $("closeReason").textContent=r.close_issue||"";
   $("close").disabled=!saved||!!r.close_issue;
 }
+function renderRecovery(){
+  const root=$("held-week");root.replaceChildren();
+  root.hidden=!(state.schema_version===2&&(state.held_week||state.historical_plan&&!state.plan));
+  if(root.hidden)return;
+  if(state.historical_plan){
+    const old=state.historical_plan, history=element("details");
+    history.append(element("summary","Сохранённая история с "+old.start),element("p","Исторический план, не рекомендация к приготовлению."));
+    for(let i=0;i<7;i++)history.append(element("p","День "+(i+1)+": "+old.meals.slice(i*3,i*3+3).flat().map(x=>cards[x.id]?.title||"Сохранённая карточка").join(", ")));
+    root.append(history);
+  }
+  if(!state.held_week){if(state.settled_held)root.append(element("p","Прерванная неделя завершена. Остатки сверены."));return;}
+  const h=state.held_week;
+  root.append(element("h2","Прерванная неделя"),element("p",state.warning),element("p","Укажите только фактический неучтённый расход или пересчитанный остаток. Будущие блюда не списываются."));
+  const controls=h.lots.map(lot=>{
+    const row=element("article"), title=element("b",lot.name+" · "+fmt(lot.quantity)+" "+units[lot.unit]);row.append(title,element("small",[lot.basis,lot.purchased_on,lot.expires].filter(Boolean).join(" · ")));
+    const kind=selectField(row,"Сверка",[["","Не проверено"],["unchanged","Без изменения"],["consumption","Неучтённый фактический расход"],["count","Пересчитанный остаток"]],"");
+    const amount=input(row,"Количество, "+units[lot.unit],"number","");amount.disabled=true;
+    kind.onchange=()=>{amount.disabled=!(kind.value==="consumption"||kind.value==="count");if(amount.disabled)amount.value="";};root.append(row);
+    return {lot,kind,amount};
+  });
+  async function settle(all){
+    if(settingsDirty)throw Error("Сохраните настройки или обновите страницу.");
+    const lots=all?[]:controls.map(({lot,kind,amount})=>{
+      if(!kind.value||(!amount.disabled&&!amount.value))throw Error("Сверьте все партии.");
+      return {lot_id:lot.lot_id,unit:lot.unit,kind:kind.value,amount:amount.disabled?null:amount.value};});
+    if(!confirm(all?"Подтверждаете, что все остатки уже сверены и изменений не требуется?":"Подтверждаете указанный фактический расход и остатки?"))return;
+    await request("commit",{schema_version:2,action:"settle_held_week",key:crypto.randomUUID(),revision:state.revision,settlement:{schema_version:2,open_revision:h.open_revision,plan_digest:h.plan_digest,pantry_token:h.pantry_token,all_unchanged:all,lots}});
+    await load();
+  }
+  root.append(button("Завершить прерванную неделю и сверить остатки",()=>settle(false)),button("Все остатки уже сверены, изменений нет",()=>settle(true),"light"));
+}
 function render(){
+  renderRecovery();
   $("workspace").hidden=!state.plan||settingsDirty;
   $("lots").replaceChildren(...state.inventory.map(x=>element("div",
     x.name+" · "+purchase(x)+" · "+fmt(x.quantity)+" "+units[x.unit]+(x.purchased_on?" · куплено "+x.purchased_on:"")+(x.expires?" · до "+x.expires:""),"row")));
@@ -278,8 +395,11 @@ function catalog(){
 $("search").oninput=catalog;
 $("catalogue").ontoggle=()=>{if ($("catalogue").open) catalog();};
 async function load(){
-  state=await request("state");cards=state.cards;saved=true;settingsDirty=false;
+  state=await request("state");cards=state.cards;saved=true;settingsDirty=false;v2Editing=state.schema_version===2;
+  $("reference-mode").hidden=v2Editing;$("reference-mode").disabled=!state.upgrade_allowed;
+  $("reference-note").hidden=v2Editing;
   if(state.warning)$("status").textContent=state.warning;
+  else if(state.stale_reference)$("status").textContent="Ориентиры сохранённой недели отличаются от текущих настроек. Составьте неделю заново для обновления.";
   $("batch").value=state.family?.batch_grams??"";
   $("share").value=state.family?.batch_share??"";
   $("tech").hidden=!state.technology.length;

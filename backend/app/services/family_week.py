@@ -12,6 +12,7 @@ import re
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.family_catalogue import key, number, table
+from app.services.family_reference_targets import Objectives
 
 
 class Request(BaseModel):
@@ -224,7 +225,14 @@ def eligible(cards, family):
     return allowed
 
 
-def solve(cards, family):
+def _check_objectives(family, objectives):
+    if objectives is not None and (len(objectives) != len(family.people)
+                                   or any(len(row) != 4 for row in objectives)):
+        raise Problem("Уточните ориентиры питания.")
+
+
+def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None):
+    _check_objectives(family, objectives)
     if family.start > date(9999, 12, 17):
         raise Problem("Выберите более раннюю дату.")
     scores = eligible(cards, family)
@@ -250,10 +258,17 @@ def solve(cards, family):
     # Keep each person's goals and use exactly the rounded portions shown in the plan.
     goals = []
     for i, person in enumerate(family.people):
-        for k, target in enumerate(person.goals):
+        targets = person.goals if objectives is None else objectives[i]
+        for k, target in enumerate(targets):
             if target is None or target == 0:
                 continue
-            if target < 0 or target / person.servings > 1000000:
+            # A point objective must keep the original normalized-per-dish
+            # arithmetic, not just its algebraically equivalent absolute loss.
+            # Decimal rounding and ties are observable in the selected menu.
+            if objectives is not None and target.lower == target.upper:
+                target = target.lower
+            bound = target if isinstance(target, D) else target.upper
+            if bound < 0 or bound / person.servings > 1000000:
                 raise Problem("Уточните ориентиры питания.")
             goals.append((i, k, target))
     portions, ratios = {}, {}
@@ -262,7 +277,7 @@ def solve(cards, family):
             c = cards[cid]
             portions[cid] = [(p.servings * multiplier(c)).quantize(D(".001")) for p in family.people]
             ratios[cid] = tuple(None if c["macros"][k] is None else
-                                D(c["macros"][k]) * portions[cid][i] / target
+                                D(c["macros"][k]) * portions[cid][i] / (target if isinstance(target, D) else D(1))
                                 for i, k, target in goals)
 
     used = Counter()
@@ -335,9 +350,11 @@ def solve(cards, family):
                             unknown += 1
                             continue
                         total = rest[j] + value
-                        errors += (total - 1)**2
+                        target = goals[j][2]
+                        errors += (total - 1)**2 if isinstance(target, D) else target.loss(total)
                         if accumulated[j] is not None:
-                            errors += ((accumulated[j] + total)/(day+1) - 1)**2
+                            average = (accumulated[j] + total)/(day+1)
+                            errors += (average - 1)**2 if isinstance(target, D) else target.loss(average)
                     return unknown, errors, rotation(cid)
 
                 cid = min(choices, key=loss)
@@ -368,7 +385,8 @@ def pantry_amount(value, *, whole=False):
     return D(ceil(value * scale)) / scale
 
 
-def calculate(cards, plan, inventory, today):
+def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ...] | None = None):
+    _check_objectives(plan, objectives)
     if plan.start > date(9999, 12, 17):
         raise Problem("Выберите более раннюю дату.")
     allowed = eligible(cards, plan)
@@ -456,6 +474,12 @@ def calculate(cards, plan, inventory, today):
         close_issue = "Остались покупки или неуказанные количества. Уточните блюда."
 
     def deviations(values, count):
+        if objectives is not None:
+            return [[(value - target.lower * count if target.lower == target.upper
+                      else target.distance(value, count))
+                     if target is not None and value is not None else None
+                     for value, target in zip(row, bounds)]
+                    for row, bounds in zip(values, objectives)]
         return [[value - target*count if target and value is not None else None
                  for value, target in zip(row, p.goals)] for row, p in zip(values, plan.people)]
 
