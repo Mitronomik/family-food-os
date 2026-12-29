@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -e './backend[test]' openpyxl playwright pypdf
-      - run: python -m pytest -qs backend/app/tests/test_family_week.py backend/app/tests/test_family_reference_targets.py backend/app/tests/test_family_pc1.py backend/app/tests/test_family_pc2.py -x
+      - run: python -m pytest -qs backend/app/tests/test_family_week.py backend/app/tests/test_family_reference_targets.py backend/app/tests/test_family_pc1.py backend/app/tests/test_family_pc2.py backend/app/tests/test_family_pc2_review.py -x
       - run: python -m playwright install --with-deps chromium
       - run: python scripts/package_family_week.py "$RUNNER_TEMP/FamilyFoodOS"
       - name: Test the actual package in Chromium

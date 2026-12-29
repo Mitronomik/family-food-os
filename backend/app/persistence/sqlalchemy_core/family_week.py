@@ -284,6 +284,16 @@ class Store:
             payload = cmd.model_dump(mode="json")
             if not isinstance(cmd, (CommandV2, CommandV3)) and cmd.purchased_on is None:
                 payload.pop("purchased_on")
+            if isinstance(cmd, CommandV3):
+                # The new explicit confirmation is material only when true.
+                # Preserve the historical digest of an ordinary v3 command.
+                rows = (payload["family"]["people"] if cmd.action == "profile" else [])
+                requests = [r["schedule"] for r in rows]
+                if cmd.action == "schedule":
+                    requests.extend(payload["schedule"]["people"].values())
+                for schedule in requests:
+                    if schedule.get("confirm_eat_out") is False:
+                        schedule.pop("confirm_eat_out")
             fingerprint = digest(payload)
             receipt = query(db, "SELECT * FROM family_receipt WHERE request_key=:k",
                             k=cmd.key.hex).first()

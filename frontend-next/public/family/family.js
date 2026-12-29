@@ -77,6 +77,12 @@ function scheduleEditor(row,p){
   const kinds=[["","Выберите расписание"],...(prior?[["current","Принятое расписание"]]:[]),...programs.map(x=>[x.id,x.title]),["custom","Своё расписание"]];
   const kind=selectField(root,"Расписание",kinds,prior?"current":"");
   const days=element("div");root.append(days);row.append(root);
+  let confirmFixed=null;
+  if(prior?.fixed_review_required || prior?.eat_out.length){
+    if(prior.fixed_review_required)root.append(element("p","Расписание изменилось. Прежние отметки «Вне дома» не перенесены. Проверьте приёмы: подтверждение принятого расписания означает сброс старых отметок. Чтобы отметить питание вне дома заново, выберите «Своё расписание»."));
+    const label=element("label","Подтверждаю питание вне дома для нового расписания");
+    confirmFixed=element("input");confirmFixed.type="checkbox";label.prepend(confirmFixed);root.append(label);
+  }
   function changed(){if(openDated()){scheduleDirty=true;$("status").textContent="Сохраните расписание для следующей недели.";}else dirty();}
   root.addEventListener("input",e=>{e.stopPropagation();changed();});
   root.addEventListener("change",e=>{e.stopPropagation();changed();});
@@ -94,7 +100,7 @@ function scheduleEditor(row,p){
   function populate(data=stored()){
     days.replaceChildren();
     if(kind.value==="current"){
-      if(prior)prior.weekdays.forEach((day,i)=>days.append(element("small",weekdays[i]+": "+day.map(o=>mealRoles[o.role]+" "+fmt(+o.share*100)+"%").join(" · "))));
+      if(prior)prior.weekdays.forEach((day,i)=>days.append(element("small",weekdays[i]+": "+day.map((o,j)=>mealRoles[o.role]+" "+fmt(+o.share*100)+"%"+(prior.eat_out.some(x=>x.weekday===i+1&&x.position===j+1)?" · вне дома":"")).join(" · "))));
     }else if(kind.value==="custom"){
       const copy=button("Повторить понедельник во все дни",()=>{const first=days.querySelector("details")._day();populate(Array.from({length:7},()=>first));changed();},"light");
       days.append(copy,...data.map((d,i)=>dayRow(i,d)));
@@ -103,7 +109,8 @@ function scheduleEditor(row,p){
   kind.onchange=()=>populate();populate();
   row._schedule=()=>{
     if(!kind.value)throw Error("Выберите расписание каждого участника.");
-    const base={expected_token:prior?.token??null,eat_out:[]};
+    if(confirmFixed&&(prior.fixed_review_required||kind.value!=="current")&&!confirmFixed.checked)throw Error("Подтвердите питание вне дома для изменившегося расписания участника.");
+    const base={expected_token:prior?.token??null,eat_out:[],confirm_eat_out:!!confirmFixed?.checked};
     if(kind.value==="current")return {...base,kind:"current",eat_out:prior.eat_out};
     if(kind.value!=="custom")return {...base,kind:"program",program_version_id:kind.value};
     const groups=Array.from(days.querySelectorAll(":scope > details"),x=>x._day());
@@ -338,7 +345,8 @@ function renderMenu() {
       p.people.forEach((a,i)=>{
         if(dated&&!participants.includes(p.schedule.member_ids[i]))return;
         const x=input(controls,a.name+(c.batch?" · партий":""),"number",d.sizes[i],true);
-        x.onchange=()=>run(()=>edit(next=>{next.meals[index][k].sizes[i]=x.value;}));
+        if(dated&&p.serving_mode==="automatic")x.disabled=true;
+        else x.onchange=()=>run(()=>edit(next=>{next.meals[index][k].sizes[i]=x.value;}));
       });
       const replace=button("Заменить",()=>{
         const panel=element("div"), filter=input(panel,"Найти блюдо","search","");
@@ -365,10 +373,18 @@ function renderMenu() {
         })),button("Отмена",render,"light"));
         replace.replaceWith(panel); filter.focus();
       },"light");
-      row.append(replace);
-      if (p.meals[index].length>1&&(!dated||k>0)) row.append(button("Убрать",()=>edit(next=>next.meals[index].splice(k,1)),"light"));
+      if(!dated||p.serving_mode==="manual")row.append(replace);
+      if (p.meals[index].length>1&&(!dated||p.serving_mode==="manual"&&k>0)) row.append(button("Убрать",()=>edit(next=>next.meals[index].splice(k,1)),"light"));
       box.append(row,controls);
     });
+    if(dated&&participants.length&&p.serving_mode==="automatic"){
+      box.append(element("small","Предложенные количества по проверенному основанию; не медицинская норма. Подтвердите всю неделю при сохранении."));
+      const options=state.joint_alternatives?.[index]||[];
+      if(options.length>1){
+        const select=selectField(box,"Подтверждённое сочетание",options.map((meal,i)=>[String(i),meal.map(c=>cards[c.id].title+" · "+c.sizes.join(" / ")).join(" + ")]),"0");
+        box.append(button("Применить сочетание",()=>edit(next=>{next.meals[index]=structuredClone(options[+select.value]);}),"light"));
+      }
+    }
     if(dated&&participants.length&&p.serving_mode==="manual"){
       const structure={BREAKFAST:["breakfast","drink"],LUNCH:["main","side","soup"],DINNER:["main","side","salad"]}[e.role]||[];
       const used=p.meals[index].map(x=>cards[x.id].role), optional=allowed.filter(c=>structure.slice(1).includes(c.role)&&!used.includes(c.role)&&!c.batch);

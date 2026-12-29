@@ -419,6 +419,60 @@ def pc2_scenario(page, url, app):
     print("PC2 browser: canonical programme, custom 3/2, explicit manual fallback, save/reload/shopping PASS")
 
 
+def pc2_desktop_scenario(page, url):
+    """The actual v3 family workspace, with deferred schedule and next week."""
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    assert page.viewport_size == {"width": 1440, "height": 900}
+    page.goto(url)
+    expect(page.locator("#period")).to_have_text("Неделя с 20.01.2027")
+    expect(page.locator("#menu article")).to_have_count(3)
+    if page.locator("#settings").get_attribute("open") is None:
+        page.locator("#settings summary").first.click()
+    editor = page.locator("#people .person .schedule-editor").first
+    editor.locator("summary").first.click()
+    editor.get_by_label("Расписание", exact=True).select_option("custom")
+    monday = editor.locator("details").first
+    monday.locator("summary").click()
+    monday.get_by_text("Убрать приём", exact=True).nth(1).click()
+    editor.get_by_text("Повторить понедельник во все дни", exact=True).click()
+    page.locator("#save-schedule").click()
+    expect(page.locator("#status")).to_have_text("Расписание сохранено для следующей недели.")
+    expect(page.locator("#schedule-notice")).to_be_visible()
+    expect(page.locator("#menu article")).to_have_count(3)
+    page.get_by_text("Завершить текущую неделю досрочно", exact=True).click()
+    expect(page.get_by_text("Завершить прерванную неделю и сверить остатки", exact=True)).to_be_visible()
+    page.get_by_text("Отменить досрочное завершение", exact=True).click()
+    expect(page.locator("#period")).to_have_text("Неделя с 20.01.2027")
+    page.get_by_text("Покупки", exact=True).click()
+    if page.locator("#buy").is_enabled():
+        page.locator("#buy").click()
+        expect(page.locator("#buy")).to_be_disabled()
+    WeekClock.offset = 34  # 26 January, last day of the saved PC2 week.
+    page.reload()
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#close")).to_be_enabled()
+    page.locator("#close").click()
+    expect(page.locator("#start")).to_have_value("2027-01-27")
+    started = perf_counter()
+    with page.expect_response("**/family-api/preview") as result:
+        page.locator("#generate").click()
+    assert result.value.ok, result.value.text()
+    plan = result.value.json()["plan"]
+    assert plan["schema_version"] == 3 and plan["serving_mode"] == "manual"
+    assert all(e["role"] != "LUNCH" for e in plan["schedule"]["events"])
+    expect(page.locator("#menu article")).to_have_count(2)
+    print("PC2 desktop manual dated generation ms", round((perf_counter()-started)*1000,1))
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    page.reload()
+    expect(page.locator("#period")).to_have_text("Неделя с 27.01.2027")
+    expect(page.locator("#menu article")).to_have_count(2)
+    assert not errors, errors
+    print("PC2 desktop: deferred schedule, cancel settlement, purchases/normal close/next week PASS")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         src = os.getenv("FAMILY_TEST_SOURCES")
@@ -439,6 +493,7 @@ if __name__ == "__main__":
                 pc1_scenario(browser.new_page(viewport={"width": 390, "height": 844}), url, app)
                 pc1_desktop_scenario(browser.new_page(viewport={"width": 1440, "height": 900}), url)
                 pc2_scenario(browser.new_page(viewport={"width": 390, "height": 844}), url, app)
+                pc2_desktop_scenario(browser.new_page(viewport={"width": 1440, "height": 900}), url)
             browser.close()
         finally:
             server.should_exit = True

@@ -44,6 +44,7 @@ class ScheduleInput(Request):
     weekdays: list[list[OpportunityInput]] | None = Field(default=None, min_length=7, max_length=7)
     program_version_id: UUID4 | None = None
     eat_out: list[FixedPosition] = Field(default_factory=list, max_length=42)
+    confirm_eat_out: StrictBool = False
 
     @model_validator(mode="after")
     def shape(self):
@@ -120,6 +121,8 @@ class ScheduleUpdate(V3):
 
 def compile_profile_schedule(profile, household_id, selections, objectives):
     fixed = set()
+    if profile.refs.selection_ids != {d.selection.member_id: d.selection.id for d in selections}:
+        raise ValueError("Fixed assignments must use their exact accepted selection.")
     for detail in selections:
         mid = detail.selection.member_id
         configured = {(p.weekday, p.position) for p in profile.refs.eat_out.get(mid, [])}
@@ -143,6 +146,8 @@ class WeekSnapshotV3(V3):
     schedule: DatedSchedule
     meals: list[list[Choice]] = Field(max_length=1260)
     catalogue_pin: str = Field(min_length=64,max_length=64)
+    offer_pin: str | None = Field(default=None,min_length=64,max_length=64)
+    solver_version: Literal["local-dated-finite-v1", "local-dated-finite-v2"] = "local-dated-finite-v1"
     trace: dict
 
     @model_validator(mode="after")
@@ -172,16 +177,19 @@ class WeekSnapshotV3(V3):
         return DatedPlan(**family.model_dump(), schedule=self.schedule, meals=self.meals)
 
     def token(self):
-        return v3_token(self.profile,self.members,self.schedule,self.catalogue_pin)
+        return v3_token(self.profile,self.members,self.schedule,self.catalogue_pin,self.offer_pin,self.solver_version)
 
     def display(self):
         return dict(self.projection().model_dump(mode="json"),schema_version=3,serving_mode=self.profile.serving_mode,
                     token=self.token(),targets=[m.model_dump(mode="json")["selection"] for m in self.members],trace=self.trace)
 
 
-def v3_token(profile,members,schedule,catalogue_pin):
-    return digest([profile.effective().model_dump(mode="json"),[m.model_dump(mode="json") for m in members],
-                   schedule.model_dump(mode="json"),catalogue_pin,"local-dated-finite-v1"])
+def v3_token(profile,members,schedule,catalogue_pin,offer_pin=None,solver_version="local-dated-finite-v2"):
+    fields = [profile.effective().model_dump(mode="json"),[m.model_dump(mode="json") for m in members],
+              schedule.model_dump(mode="json"),catalogue_pin,solver_version]
+    if offer_pin is not None:
+        fields.append(offer_pin)
+    return digest(fields)
 
 
 class CandidateV3(V3):

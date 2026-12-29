@@ -22,7 +22,8 @@ from app.persistence.sqlalchemy_core.household_uow import SqlAlchemyHouseholdRea
 from app.persistence.sqlalchemy_core.meal_pattern_uow import SqlAlchemyMealPatternCatalogueReadScope
 from app.persistence.sqlalchemy_core.uow import SqlAlchemyReadOnlyScope
 from app.services.family_events import EventError, compile_schedule
-from app.services.family_joint_selection import QuantityOffer, validate_dated_meals
+from app.services.family_catalogue import digest
+from app.services.family_joint_selection import JointMealOffer, JointOfferSet, QuantityOffer, validate_dated_meals
 from app.services.family_reference_targets import Objective
 from app.services.family_week import Choice, Family, DatedPlan, Problem, calculate, solve
 from app.services.meal_plans import MealPlanService
@@ -121,7 +122,12 @@ def test_finite_amounts_and_optional_component_against_exhaustive_oracle():
     cards = {"a":card("a","breakfast",400), "b":card("b","breakfast",500), "c":card("c","drink",100)}
     primary = (QuantityOffer("a",(D(1),D(1)),"TEST"), QuantityOffer("b",(D(1),D(".8")),"TEST"))
     extra = QuantityOffer("c",(D(1),D(0)),"TEST")
-    offers = {e.key:(*primary,extra) for e in schedule.events}
+    joint = []
+    for first, optional in product(primary, (None, extra)):
+        components = tuple(o for o in (first, optional) if o is not None)
+        authority = dict(test_only=True, combination=[(o.card_id, o.sizes) for o in components])
+        joint.append(JointMealOffer(components, digest(authority), authority))
+    offers = JointOfferSet("TEST_ONLY", {e.key: tuple(joint) for e in schedule.events}, "TEST_ONLY")
     r = solve(cards, family(2), schedule=schedule, objectives=obj, offers=offers)
     actual = [[(c.id,tuple(c.sizes)) for c in meal] for meal in r.plan.meals]
     def score(p, optional):
@@ -140,7 +146,7 @@ def test_finite_amounts_and_optional_component_against_exhaustive_oracle():
     with pytest.raises(Problem, match="подтверждённые варианты"):
         validate_dated_meals(cards,r.plan,offers)
     with pytest.raises(Problem, match="вариантов количеств"):
-        solve(cards,family(2),schedule=schedule,objectives=obj,offers={})
+        solve(cards,family(2),schedule=schedule,objectives=obj,offers=JointOfferSet("TEST_ONLY", {}, "TEST_ONLY"))
 
 
 def test_real_canonical_selections_and_existing_local_calculation(tmp_path, monkeypatch):

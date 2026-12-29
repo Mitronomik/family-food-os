@@ -5,15 +5,16 @@ alternatives. No amount is obtained by dividing calories by recipe energy. The
 manual mode uses existing user-selected serving factors, not automatic evidence.
 """
 
+import json
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal as D
 from itertools import product
 from math import prod
 from typing import Mapping
 
 from app.domain.meal_patterns import MealRole
-from app.services.family_catalogue import key
+from app.services.family_catalogue import digest, dump, key
 from app.services.family_events import DatedSchedule
 from app.services.family_reference_targets import Objective
 from app.services.family_week import Choice, DatedPlan, Problem, eligible, totals
@@ -25,7 +26,7 @@ STRUCTURES = {
     MealRole.LUNCH: ("main", "side", "soup"),
     MealRole.DINNER: ("main", "side", "salad"),
 }
-SOLVER_VERSION = "local-dated-finite-v1"
+SOLVER_VERSION = "local-dated-finite-v2"
 MAX_EVENT_COMBINATIONS = 512
 SHORTLIST = 7
 PASSES = 2
@@ -48,6 +49,44 @@ class QuantityOffer:
     card_id: str
     sizes: tuple[D, ...]
     evidence_pin: str
+
+
+@dataclass(frozen=True)
+class JointMealOffer:
+    components: tuple[QuantityOffer, ...]
+    evidence_pin: str
+    authority: dict
+
+    def signature(self):
+        return tuple((o.card_id, o.sizes) for o in self.components)
+
+
+@dataclass(frozen=True)
+class JointOfferSet:
+    """One server-resolved set of complete event alternatives and its version."""
+    policy: str
+    events: Mapping
+    authority_pin: str
+
+    def pin(self):
+        return digest([self.policy, self.authority_pin,
+                       [(str(k[0]), k[1], k[2], [asdict(o) for o in sorted(v, key=lambda x: x.evidence_pin)])
+                        for k, v in sorted(self.events.items())]])
+
+    def selected_receipts(self, plan):
+        pins = []
+        for event, meal in zip(plan.schedule.events, plan.meals, strict=True):
+            if not event.cooking_members and not meal:
+                pins.append(None)
+                continue
+            signature = tuple((c.id, tuple(c.sizes)) for c in meal)
+            matched = [o for o in self.events.get(event.key, ())
+                       if o.authority and o.evidence_pin == digest(o.authority) and all(c.evidence_pin for c in o.components)
+                       and o.signature() == signature]
+            if not matched or any(c.supplied for c in meal):
+                raise Problem("Количество или сочетание не входит в подтверждённые варианты.")
+            pins.append(json.loads(dump(asdict(min(matched, key=lambda o: o.evidence_pin)))))
+        return pins
 
 
 @dataclass(frozen=True)
@@ -121,13 +160,13 @@ def validate_dated_meals(cards, plan, offers=None):
     if any(p.allergies for p in plan.people):
         # Preserve the conservative accepted local allergy boundary.
         eligible({}, plan)
+    if offers is not None:
+        if not isinstance(offers, JointOfferSet):
+            raise Problem("Требуются подтверждённые сочетания блюд и количеств.")
+        offers.selected_receipts(plan)
     allowed = {}
     for event, meal in zip(schedule.events, plan.meals, strict=True):
         _shape(cards, event, meal, schedule)
-        if offers is not None:
-            offered = {(o.card_id, o.sizes) for o in offers.get(event.key, ()) if o.evidence_pin}
-            if any((x.id, tuple(x.sizes)) not in offered or x.supplied for x in meal):
-                raise Problem("Количество не входит в подтверждённые варианты.")
         for choice in meal:
             indices = tuple(i for i, q in enumerate(choice.sizes) if q)
             if indices not in allowed:
@@ -208,7 +247,7 @@ def _day_loss(values, prior, schedule, objectives, day):
     return _loss(pairs)
 
 
-def _combinations(cards, pools, event, schedule):
+def _combinations(cards, pools, event, schedule, preference):
     """Exhaustive when small, deterministic shortlist otherwise; disclose limit."""
     options = [list(pool) if i == 0 else [None, *pool] for i, pool in enumerate(pools)]
     domain = prod(len(x) for x in options)
@@ -219,7 +258,7 @@ def _combinations(cards, pools, event, schedule):
         for i, pool in enumerate(options):
             ranked = sorted((x for x in pool if x is not None), key=lambda o: (
                 _event_loss([_component_values(cards[o.card_id], o.sizes)], event, schedule.member_ids),
-                o.card_id, o.sizes, o.evidence_pin))
+                -preference(o), o.card_id, o.sizes, o.evidence_pin))
             options[i] = ranked[:SHORTLIST] if i == 0 else [None, *ranked[:SHORTLIST-1]]
     combos = []
     for combo in product(*options):
@@ -232,7 +271,7 @@ def _combinations(cards, pools, event, schedule):
 
 
 def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
-                 offers: Mapping | None = None):
+                 offers: JointOfferSet | None = None):
     """Existing solve() dispatch. `offers=None` is explicit local manual mode.
 
     Automatic callers supply a finite server-owned admitted set; an empty set
@@ -240,12 +279,15 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
     """
     if schedule.start != family.start or len(schedule.member_ids) != len(family.people):
         raise Problem("Расписание и семья не совпадают.")
+    if offers is not None and not isinstance(offers, JointOfferSet):
+        raise Problem("Требуются подтверждённые сочетания блюд и количеств.")
     if objectives is None:
         objectives = tuple(tuple(Objective(x, x) if x is not None and x > 0 else None for x in p.goals)
                            for p in family.people)
     if any(p.allergies for p in family.people):
         eligible({}, family)
     allowed = {}
+    preferences = {}
     alternatives = []
     domains, limited_events, evaluated = [], 0, 0
     for event in schedule.events:
@@ -257,6 +299,47 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
         structure = STRUCTURES.get(event.role)
         if not structure:
             raise SelectionProblem("MISSING_EVIDENCE", "Для этого приёма пока нет подтверждённой структуры.")
+        # Automatic offers are qualified whole menus. Do not mix components
+        # from different approved batches or compatibility decisions.
+        if offers is not None:
+            admitted = []
+            for joint in offers.events.get(event.key, ()):
+                choices = [Choice(id=o.card_id, sizes=list(o.sizes)) for o in joint.components]
+                try:
+                    _shape(cards, event, choices, schedule)
+                except Problem:
+                    continue
+                if not joint.authority or joint.evidence_pin != digest(joint.authority) or not all(o.evidence_pin for o in joint.components):
+                    continue
+                valid = True
+                for o in joint.components:
+                    card = cards[o.card_id]
+                    if card.get("historical") or any(x["buy"] is None for x in card["lines"]):
+                        valid = False
+                        break
+                    actual = tuple(i for i, q in enumerate(o.sizes) if q)
+                    if actual not in allowed:
+                        allowed[actual] = eligible(cards, _recipients(family, o.sizes))
+                    if o.card_id not in allowed[actual]:
+                        valid = False
+                        break
+                    preferences[o.card_id, o.sizes] = allowed[actual][o.card_id]
+                if valid:
+                    values = tuple(_component_values(cards[o.card_id], o.sizes) for o in joint.components)
+                    admitted.append((joint.components, values, _event_loss(values, event, schedule.member_ids)))
+            domain = len(admitted)
+            if not admitted:
+                raise SelectionProblem("MISSING_EVIDENCE", "Не хватает подтверждённых вариантов количеств и сочетаний. Выберите ручной режим.")
+            limited = domain > MAX_EVENT_COMBINATIONS
+            if limited:
+                admitted = sorted(admitted, key=lambda c: (*c[2],
+                    -sum(preferences[o.card_id, o.sizes] for o in c[0]),
+                    tuple((o.card_id, o.sizes, o.evidence_pin) for o in c[0])))[:MAX_EVENT_COMBINATIONS]
+            alternatives.append(admitted)
+            domains.append(domain)
+            limited_events += int(limited)
+            evaluated += len(admitted)
+            continue
         pools = defaultdict(list)
         if offers is None:
             if indices not in allowed:
@@ -265,8 +348,6 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
             source = (QuantityOffer(cid, sizes, "LOCAL_MANUAL") for cid in sorted(allowed[indices])
                       if not cards[cid].get("historical") and all(x["buy"] is not None for x in cards[cid]["lines"])
                       if (sizes := _manual_sizes(cards[cid], family, indices)) is not None)
-        else:
-            source = sorted(offers.get(event.key, ()), key=lambda o: (o.card_id, o.sizes, o.evidence_pin))
         seen = set()
         for offer in source:
             card = cards.get(offer.card_id)
@@ -281,11 +362,13 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
                 allowed[actual] = eligible(cards, _recipients(family, offer.sizes))
             if offer.card_id not in allowed[actual]:
                 continue
+            preferences[offer.card_id, offer.sizes] = allowed[actual][offer.card_id]
             identity = offer.card_id, offer.sizes
             if identity not in seen:
                 pools[card["role"]].append(offer)
                 seen.add(identity)
-        combos, domain, limited = _combinations(cards, [pools[r] for r in structure], event, schedule)
+        combos, domain, limited = _combinations(cards, [pools[r] for r in structure], event, schedule,
+                                                lambda o: preferences[o.card_id, o.sizes])
         domains.append(domain)
         limited_events += int(limited)
         evaluated += len(combos)
@@ -304,7 +387,8 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
     for day, indices in sorted(by_day.items()):
         def tie(candidate):
             chosen = candidate[0]
-            return (sum(used[key(cards[o.card_id]["title"])] for o in chosen), len(chosen),
+            return (sum(used[key(cards[o.card_id]["title"])] for o in chosen),
+                    -sum(preferences[o.card_id,o.sizes] for o in chosen), len(chosen),
                     tuple((o.card_id, o.sizes) for o in chosen))
         for i in indices:
             selected[i] = min(alternatives[i], key=lambda c: (*c[2], tie(c)))
