@@ -8,6 +8,7 @@ quantity. Only explicitly reviewed rules can produce an operational offer.
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from decimal import Decimal as D
+from functools import lru_cache
 from itertools import product
 from math import prod
 
@@ -81,6 +82,26 @@ NATIVE_PINS = {
     'chickpea-and-tuna-salad': ('0e51d17d547874e9a02fcb17ce83a000c0ba3d9dde7c7f1c0ee0e2bef4243c9c', 'cd29c9368dd016e5d884e35aa7bce5aa414733435504ea3d039fdf0c8cc3c68f', 2, 458),
     'SR28-11674-299': ('0348558bdf786c5aee603061c22e89d229eb9ba3fa0bef94ff7256764ac1b139', 'bfe8b448fe892fbeb28ea7ddd0a239967f5e262a0ebb3b251ace4127721ab87f', 1, 299),
     'SR28-11674-173': ('11c3352fe1c9d850a056e60e229999d5a401ed11507e25554accf64dc79a4e03', '97086647599be553fc261c94d1a044e42deb976b22eca3cdb4d6211b369c0b44', 1, 173),
+    'evesham-egg-muffins': ('c710426077a4eff00d305b960c7a177e78270954c21ac3954d2f078aa07a3b80', '0088230eb8560af928940ed7610f0e95b2b5f794d24fe718bd9ac0e82fcce8e6', 2, 275),
+    'bircher-muesli': ('2ce01f4dddcf221ce262144a32f887a21bd5b6d3d494343c743295efbb56ea2a', 'afc0151e18e819e93d21a0c9296bbb481a6692e60fce17187dcf1bbdfa49c228', 1, 330),
+    'microwave-mug-apple-and-cinnamon-fruity-porridge': ('3a9caf5c3cee6ba9b50e3d9280bea344876dee679b2c3c6b74cfa91e111ef9d1', 'c771602ceb8debd83b67010058fdb0ea89d7e9b46c7d58d7f4c806a35ce5c055', 1, 263),
+    'fruity-french-toast': ('212b301a9e46e73b42083b0bb8d9ddc8d6712a1ace6aa28a0eab9b0a11222207', '808c245092b7dee576b0c92d7d338933b34f4b81656524cb8a329cc0a67c59c5', 2, 237),
+    'baked-oats': ('5cb41727c3d94e82d18df944129b6d21ac0e1831de8eb9cbe191342c34699f1f', '3e22008cc4c491796cdfabac020dc3e6c094b9b887a427ee52d75f1e9fac10d5', 1, 135),
+    'peach-and-raspberry-smoothie': ('3515db977906d2197008c06256cb810e803786c7964cc3b0181be0e2d09f291d', '4e11908d99d0b6b37685def7742cd196034c9c3aa9150f8ac4385a83fc7b191b', 2, 288),
+    'vegetable-wrap': ('355a5351a992da88d5b99ad8385aae97c96f5fdacf90c8dfc967cbad72dbe590', 'b1ba597920b91552435e0594fe00b740de23539a961513b5241726c6ede4a918', 1, 266),
+    'ham-leek-and-parmesan-frittata': ('b609f10a35b17d15432ac3c0d71ee1f130ee26b6859c79b6f89a0c10b85dcc7f', 'ea8f93bda83f80b1d84ddedf9c66099fcecd17d2e11d30e53b7d6e0e34bb89e8', 1, 270),
+    'salmon-red-onion-and-sweet-pepper-wraps': ('cf93b5287d9f62231c7fc840e71909ae3de6ca85dd134a6340da6a18a007f53c', '092bacd9fb62606a20e8f2035825e0335a438280e35b3bed94c8ea0f3794d1d2', 2, 363),
+    'sweet-and-sour-pork': ('7c14ab98d819b7dfe989c34425c542279cc61afc47e930a3320453ab780add14', 'ef78e2c10f880209e37ece433ddef858a499046e374434282c41c012eacd498a', 2, 354),
+    'chinese-steamed-trout': ('5f0ef83228908cb58a11f97cdedd75794cafa8fa3ca1f11941e7fdc2fc0612ec', '3e775458b02516d2d63d6fca5b2259ae398528c4508b5c6a6d3f85849f613fbc', 2, 264),
+    'thai-style-noodles-with-gingered-pork': ('07c78629bd460c9d06c9551f31fd7fe15d54f5e2d99a1fddb61ebd375befc237', '9cffdb3197200a6ff218ffc550db7ca2ff09b51f7f1c5998f833e154f5a51c20', 2, 418),
+    'beef-chop-suey': ('cd1ba50b224543c2e7210bd23b434ef97b4d2ec2653a5981fbef7eb7fdb515a0', '32416167fc4142f0d9601dde92bfac1a780ff3e50ef0117b21e7a2d0465fe20d', 2, 555),
+    'tomato-and-tuna-pasta': ('b882570294d1dd610f2cd2468afed8e7fa770d5450a1ea6befc7de38b0258529', '9390340141372f0a979afa9f27093aa0dd2e2122a9d72968742fccd4d312c859', 2, 420),
+    'vietnamese-crunchy-peanut-salad': ('0a0f9d531bd80f0a2817e9b2e3d8c66040912825835710f5144818b83318938b', '3529584860ff037273b4cc393cc7ac10e287f1f6cbd3a50f9f10f3b23e9e1066', 2, 294),
+    'crisp-salmon-salad': ('51bd2f2d8b32197a01a033e17e72e8e670a3427240a6483a9186cb2ce04cf597', '60dfad81c0c7f055de9b5015aeb6529a85a51c312fa0beba27e955d5ccd409e0', 2, 338),
+    'corn-chowder-sweet-potato-croutons': ('ffa7cefb12ac89164e09a2e35c6274aa5b10f9facacc76cc06bc105a986ba28c', '80e28daa92098ff57c63ef932557c8c8837c7df43ff36413f580e6ef9de4dbcf', 2, 510),
+    'pizza-topped-chicken': ('ba09424987d2d5b63466f3459b12e8743d8c70827b39a50e1d5358569b71941b', '2c39ce2ca2aa31906c330931e06d20aba2678301170212933c108b9fbcbe9ef6', 1, 398),
+    'quick-chicken-korma': ('864f86eefa13e5182a96d40bf4df70e7c232d966eab774be96b9f99f900bbf8f', '87d81f13c7e42e078e559a010b1c4b1f5921c530f76b56db9d2f39051761eb32', 2, 334),
+    'turkey-and-chickpea-curry': ('261e7268c5c9ea9c7d0e4984320ac527c5db03abf543c0f82d883cc8ac632413', 'dc5ddc11e22d408bf3645f20cc9b81a33e618a41f6a60263f12816477e51f3c6', 2, 495),
 }
 
 
@@ -115,15 +136,30 @@ def _native_classes():
     squash = ("quinoa-stuffed-butternut-squash",)
     potato = ("SR28-11674-173", "SR28-11674-299")
     side = optional(*potato)
-    soup = optional("mint-pea-and-creme-fraiche-soup")
+    soup = optional("mint-pea-and-creme-fraiche-soup", "corn-chowder-sweet-potato-croutons")
     salad = optional("chickpea-and-tuna-salad", "chicken-and-soya-bean-salad")
+    substantial = tuple(option(ref, "11") for ref in
+                        ("vietnamese-crunchy-peanut-salad", "crisp-salmon-salad"))
+    drink = optional("apple-and-muesli-smoothie", "peach-and-raspberry-smoothie")
+    individual = (*lunch, "vegetable-wrap", "ham-leek-and-parmesan-frittata", "pizza-topped-chicken")
+    ordinary = (*individual, *stuffed, "salmon-red-onion-and-sweet-pepper-wraps",
+                "sweet-and-sour-pork", "chinese-steamed-trout")
+    filled = (*burrito, *squash, "thai-style-noodles-with-gingered-pork",
+              "beef-chop-suey", "tomato-and-tuna-pasta")
+    # Keep original references on unchanged combinations for pinned weeks.
     return (
-        group("BREAKFAST", "SAVOURY_FRUIT", breakfast, optional("apple-and-muesli-smoothie")),
-        group("LUNCH", "INDIVIDUAL_LUNCH", lunch, (None, *(option(p, "1") for p in potato)), mask="1"),
-        group("LUNCH", "SAVOURY_LUNCH", (*lunch, *stuffed), side, soup),
+        group("BREAKFAST", "SAVOURY_FRUIT", (*breakfast, "evesham-egg-muffins"), drink),
+        group("BREAKFAST", "GRAIN_FRUIT", ("bircher-muesli", "baked-oats", "fruity-french-toast",
+              "microwave-mug-apple-and-cinnamon-fruity-porridge"), drink),
+        group("LUNCH", "INDIVIDUAL_LUNCH", individual, (None, *(option(p, "1") for p in potato)), mask="1"),
+        group("LUNCH", "SAVOURY_LUNCH", ordinary, side, soup),
         group("LUNCH", "RICE_WRAP", burrito, (None,), soup),
+        group("LUNCH", "GRAIN_LUNCH", filled[1:], (None,), soup),
         group("DINNER", "PEPPERS", stuffed, side, salad),
-        group("DINNER", "FILLED_MAINS", (*burrito, *squash), (None,), salad),
+        group("DINNER", "CURRY", ("quick-chicken-korma", "turkey-and-chickpea-curry"), side, salad),
+        group("DINNER", "SAVOURY_DINNER", tuple(r for r in ordinary if r not in stuffed), side, salad),
+        group("DINNER", "SUBSTANTIAL_SALAD", ordinary, (None,), substantial),
+        group("DINNER", "FILLED_MAINS", filled, (None,), salad),
     )
 
 
@@ -155,8 +191,13 @@ def compile_decision_classes(classes):
     return tuple(result[k] for k in sorted(result))
 
 
+@lru_cache(maxsize=4)
+def _compiled(classes):
+    return compile_decision_classes(classes)
+
+
 def reviewed_decisions():
-    return (*APPROVED_LOCAL_DECISIONS, *compile_decision_classes(APPROVED_LOCAL_CLASSES))
+    return (*APPROVED_LOCAL_DECISIONS, *_compiled(tuple(APPROVED_LOCAL_CLASSES)))
 
 
 def _technical_holds(card):
@@ -273,6 +314,7 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
             checked[key] = offer
         return checked[key]
 
+    prepared = [(rule, asdict(rule)) for rule in decisions]
     records = {}
     for event in schedule.events:
         indices = tuple(schedule.cooking_indices(event))
@@ -280,7 +322,7 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
         if not indices:
             records[event.key] = ()
             continue
-        for rule in decisions:
+        for rule, payload in prepared:
             if (rule.role != event.role.value or not rule.decision_ref
                     or not rule.compatibility_evidence or not rule.components
                     or rule.context != "ADULT_MAINTENANCE_CONTEXT_V1"
@@ -308,10 +350,10 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
                 continue
             scope = [(str(schedule.member_ids[i]), members[i].selection.confirmation.basis)
                      for i in indices]
-            authority = dict(policy=POLICY, decision=asdict(rule), day=str(event.day),
+            authority = dict(policy=POLICY, decision=payload, day=str(event.day),
                              role=event.role.value, occurrence=event.occurrence, recipients=scope)
             qualified.append(JointMealOffer(components, digest(authority), authority))
         records[event.key] = tuple(sorted({o.evidence_pin: o for o in qualified}.values(),
                                           key=lambda x: x.evidence_pin))
     # Scope and policy changes invalidate fresh candidates even when the pool is empty.
-    return JointOfferSet(POLICY, records, digest([asdict(x) for x in decisions]))
+    return JointOfferSet(POLICY, records, digest([payload for _, payload in prepared]))

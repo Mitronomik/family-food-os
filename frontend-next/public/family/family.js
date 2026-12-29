@@ -10,7 +10,8 @@ const nutrition = c => {
   if(c.macros.every(x=>x==null))return "КБЖУ готового блюда неизвестны";
   return (c.macro_basis.includes("estimated")?"Оценка готового блюда · ":"По карте · ")+macros(c.macros);
 };
-const display = c => [c.title, c.variant, c.source, c.ref, c.historical?"из сохранённой недели":""].filter(Boolean).join(" · ");
+const variantLabel = value => (value || "").replace(/-garnish$/, " · с гарниром");
+const display = c => [c.title, variantLabel(c.variant), c.source, c.ref, c.historical?"из сохранённой недели":""].filter(Boolean).join(" · ");
 const element = (tag, text, cls) => {
   const x = document.createElement(tag);
   if (text != null) x.textContent = text;
@@ -275,7 +276,7 @@ function detail(c,d) {
     for(const x of c.panels) {
       const kind={input:"Сырьё, вне итогов",published:"Готовое блюдо по карте",estimated:"Оценка готового блюда"}[x.kind];
       panels.append(element("p",kind+" · "+macros(x.values)),
-        element("small",[x.source,x.ref,x.variant,x.edition].filter(Boolean).join(" · ")));
+        element("small",[x.source,x.ref,variantLabel(x.variant),x.edition].filter(Boolean).join(" · ")));
     }
     root.append(panels);
   }
@@ -342,7 +343,7 @@ function renderMenu() {
     r.dishes.filter(d=>d.index===index).forEach((d,k)=>{
       const c=cards[d.id], row=element("div",null,"row");
       const label=element("span");
-      label.append(element("small",roles[c.role]+" · "+c.source+" "+c.variant),
+      label.append(element("small",roles[c.role]+" · "+c.source+" "+variantLabel(c.variant)),
         element("br"),button(c.title,()=>detail(c,d),"link"),element("br"),
         element("small",nutrition(c)+(c.batch?" на закладку":" на порцию")));
       row.append(label);

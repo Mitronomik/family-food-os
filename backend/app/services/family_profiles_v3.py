@@ -147,7 +147,7 @@ class WeekSnapshotV3(V3):
     meals: list[list[Choice]] = Field(max_length=1260)
     catalogue_pin: str = Field(min_length=64,max_length=64)
     offer_pin: str | None = Field(default=None,min_length=64,max_length=64)
-    solver_version: Literal["local-dated-finite-v1", "local-dated-finite-v2"] = "local-dated-finite-v1"
+    solver_version: Literal["local-dated-finite-v1", "local-dated-finite-v2", "local-dated-finite-v3"] = "local-dated-finite-v1"
     trace: dict
 
     @model_validator(mode="after")
@@ -184,7 +184,7 @@ class WeekSnapshotV3(V3):
                     token=self.token(),targets=[m.model_dump(mode="json")["selection"] for m in self.members],trace=self.trace)
 
 
-def v3_token(profile,members,schedule,catalogue_pin,offer_pin=None,solver_version="local-dated-finite-v2"):
+def v3_token(profile,members,schedule,catalogue_pin,offer_pin=None,solver_version="local-dated-finite-v3"):
     fields = [profile.effective().model_dump(mode="json"),[m.model_dump(mode="json") for m in members],
               schedule.model_dump(mode="json"),catalogue_pin,solver_version]
     if offer_pin is not None:

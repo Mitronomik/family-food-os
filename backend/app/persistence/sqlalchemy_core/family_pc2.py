@@ -368,10 +368,9 @@ class V3Session(V2Session):
             for i, event in enumerate(snapshot.schedule.events):
                 choices = []
                 for joint in offers.events.get(event.key, ()):
-                    if all(o.card_id in self.available and o.card_id in eligible(
-                            {o.card_id:self.cards[o.card_id]},
-                            plan.model_copy(update={"people":[p for p,q in zip(plan.people,o.sizes,strict=True) if q]}))
-                           for o in joint.components):
+                    # resolve_local_offers checked exclusions per actual recipient
+                    # against this same snapshot, including optional components.
+                    if all(o.card_id in self.available for o in joint.components):
                         choices.append([dict(id=o.card_id,sizes=[str(x) for x in o.sizes],supplied={})
                                         for o in joint.components])
                 alternatives.append(choices)

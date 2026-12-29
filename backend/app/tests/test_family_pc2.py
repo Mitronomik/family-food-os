@@ -440,3 +440,57 @@ def test_local_calendar_order_reuses_frozen_planner_without_shifting_weekdays(we
                       days={5: ((R, ".6"), (L, ".4")), 7: ((R, ".5"),)})
     with pytest.raises(EventError, match="INCOMPATIBLE_SLOT_ORDER"):
         compile_schedule(start, h, (a, b), (x, conflict), obj)
+
+
+@pytest.mark.parametrize("full,unavoidable", [(True, False), (False, False), (False, True)])
+def test_joint_day_energy_guard_and_soft_intervals(full, unavoidable):
+    """Two-way exhaustive counterexamples. A small gain cannot cost B 900 kcal."""
+    h, a, b = uuid4(), uuid4(), uuid4()
+    share = ".5" if full else ".25"
+    selections = tuple(detail(h, m, roles=(B, R), shares=(share, share)) for m in (a, b))
+    goals = tuple(Objective(D(x), D(y)) for x, y in ((2000, 2000), (50, 100), (5, 20), (40, 80)))
+    obj = (goals, goals)
+    schedule = compile_schedule(START, h, (a, b), selections, obj)
+    cards = {
+        "usual": card("usual", "breakfast", 1000 if full else 500, "24.9"),
+        "other": card("other", "breakfast", 1900 if full else 500, "25"),
+        "main": card("main", "main", 1000 if full else 500, "25"),
+    }
+
+    def option(cid, x="1", y="1"):
+        component = QuantityOffer(cid, (D(x), D(y)), "TEST")
+        evidence = dict(test_only=cid, sizes=component.sizes)
+        return JointMealOffer((component,), digest(evidence), evidence)
+
+    choices = (option("usual"), option("other")) if full else (
+        option("usual", "1.002"), option("other", "1", "1.65" if unavoidable else "2.8"))
+    # An unavoidable excess for A must not fund B's avoidable 325 kcal error.
+    dinner = option("main", "2" if unavoidable else "1")
+    results = []
+    for order in (choices, choices[::-1]):
+        offers = JointOfferSet("TEST_ONLY", {
+            e.key: order if e.role == B else (dinner,) for e in schedule.events
+        }, "TEST_ONLY")
+        r = solve(cards, family(2), schedule=schedule, objectives=obj, offers=offers)
+        assert not r.trace["joint_days"]["omitted"]
+        assert all(m[0].id == "usual" for e, m in zip(schedule.events, r.plan.meals, strict=True) if e.role == B)
+        values, _ = calculate(cards, r.plan, [], START, objectives=obj)
+        assert values["week_delta"][1][0] == 0
+        assert values["week_delta"][0][0] == (0 if full else 3507 if unavoidable else 7)
+        assert values["week_delta"][0][1] == (D("-0.7") if full else None)
+        results.append(r)
+    assert results[0] == results[1]
+
+
+def test_day_interval_index_and_frontier_against_exhaustive_oracle():
+    from app.services.family_joint_selection import _interval_index, _pareto_pairs
+
+    values = [D(x) for x in ("4.1", "1", "3", "3", "3.01", "0")]
+    index = _interval_index(values)
+    for lower, upper in product(values, repeat=2):
+        if lower <= upper:
+            assert index(lower, upper) == sum(1 << i for i, x in enumerate(values) if lower <= x <= upper)
+    pairs = [(x, y) for x, y in product(values, repeat=2) if x + y >= 4]
+    expected = {i for i, (x, y) in enumerate(pairs)
+                if not any(a <= x and b <= y and (a, b) != (x, y) for a, b in pairs)}
+    assert {i for _, i in _pareto_pairs((v, i) for i, v in enumerate(pairs))} == expected

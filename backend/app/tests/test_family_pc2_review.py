@@ -511,7 +511,7 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     assert coverage["covered_events"] == coverage["required_events"] == 21
     assert not coverage["missing_events"]
     cards = view["cards"]
-    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == 12
+    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == len(authority.NATIVE_PINS) == 32
     with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
         session = session_for(scope.adapter_connection)
         settings, members, dated, objectives = session._snapshot_inputs()
@@ -534,6 +534,13 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     trace = plan["trace"]
     assert plan["serving_mode"] == "automatic" and trace["origin"] == "GENERATED"
     assert len(trace["selected_offers"]) == 21 and not trace["limited_events"]
+    stats = trace["joint_days"]
+    assert trace["version"] == "local-dated-finite-v3"
+    assert len(stats["frontier_widths"]) == 7 and all(stats["frontier_widths"])
+    assert stats["limited_days"] == 7 and trace["search"] == "BOUNDED_LOCAL"
+    assert trace["event_domains"] == [35, 12 if mixed else 183, 391] * 7
+    assert stats["evaluated"] + stats["omitted"] == 7 * 35 * (12 if mixed else 183) * 391
+    print("Joint day search", stats)
     assert facts(path) == before
     assert not result["unknown"]
     demand = Counter()
@@ -561,6 +568,25 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     print("PUBLIC_RUNTIME", "3/2" if mixed else "3/3", "event domains", trace["event_domains"],
           "PC1", baseline["week_delta"], "PC2", result["week_delta"], "day", result["day_delta"][0],
           "shopping", len(demand), "mains", Counter(cards[m[0]["id"]]["ref"] for m in plan["meals"]))
+    days = {}
+    for event, meal in zip(plan["schedule"]["events"], plan["meals"], strict=True):
+        days.setdefault(event["day"], []).append(cards[meal[0]["id"]]["ref"])
+    triples = list(map(tuple, days.values()))
+    print("Dated primary choices", triples)
+    print("Component frequency", Counter(cards[c["id"]]["ref"] for m in plan["meals"] for c in m))
+    assert all(lunch != dinner for _, lunch, dinner in triples)
+    assert len(set(triples)) == 7
+    if not mixed:
+        assert len({b for b, _, _ in triples}) >= 3
+        assert len({m for _, *mains in triples for m in mains}) >= 6
+        assert all(set(today).isdisjoint(previous) for today, previous in zip(triples[1:], triples[:-1]))
+        assert all(D(x) == 0 for day in [*result["day_delta"], result["week_delta"]]
+                   for member in day for x in member[1:])
+        # Prior public PC2 on the same complete schedule before the pool grew.
+        for member, old_gap in zip(result["week_delta"], ("1084.09", "854.70"), strict=True):
+            assert abs(D(member[0])) < D(old_gap)
+    else:
+        assert all(row[1:] == [None] * 3 for day in result["day_delta"] for row in day)
     if not mixed:
         assert any(D(c["sizes"][0]) != D(c["sizes"][1]) for m in plan["meals"] for c in m)
         for i in range(2):
@@ -571,6 +597,19 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
         assert all(row[1:] == [None] * 3 for row in result["week_delta"])
     write(api, "save", plan=candidate(data))
     assert state(api)["plan"]["trace"]["selected_offers"] == trace["selected_offers"]
+    from app.services.family_profiles_v3 import WeekSnapshotV3
+    with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
+        snapshot = session_for(scope.adapter_connection).open_week
+        fields = [snapshot.profile.effective().model_dump(mode="json"),
+                  [m.model_dump(mode="json") for m in snapshot.members],
+                  snapshot.schedule.model_dump(mode="json"), snapshot.catalogue_pin]
+        old = snapshot.model_dump(mode="json", exclude={"solver_version"})
+        for version in ("local-dated-finite-v1", "local-dated-finite-v2"):
+            if version.endswith("v2"):
+                old["solver_version"] = version
+            restored = WeekSnapshotV3.model_validate(old)
+            assert restored.token() == digest([*fields, version, snapshot.offer_pin])
+            assert restored.token() != snapshot.token() == plan["token"]
     write(api, "buy", version=None)
     assert all(not D(x["buy"]) for x in state(api)["result"]["shopping"])
     clock.offset = 6
