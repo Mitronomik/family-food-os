@@ -13,6 +13,9 @@ def package(target):
         "data/seed/food_ingredients/ingredients.csv", "data/seed/food_ingredients/nutrition.csv",
         "data/seed/ru_normative_recipe_corpus/mr_2_4_0162_19.bundle.json",
         "data/seed/recipes/recipes.json", "docs/family-food/family-week.md",
+        "data/seed/meal_patterns/programs.json",
+        "data/curation/pr7-support-meal-pattern-catalogue/evidence.json",
+        "data/curation/planner-energy-allocation-v04/programs.json",
     ]
     paths.extend("data/curation/" + name for name in (
         "pr6-nutrient-vector-a","nutrient-registry-v2",

@@ -352,6 +352,73 @@ def pc1_desktop_scenario(page, url):
     print("PC1 desktop: 1440x900, saved manual mode, explicit reference re-entry, generate/save/reload/shopping PASS")
 
 
+def pc2_scenario(page, url, app):
+    """Dated manual fallback and actual participant scopes after PC1 close."""
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.goto(url)
+    page.get_by_text("Покупки", exact=True).click()
+    if page.locator("#buy").is_enabled():
+        page.locator("#buy").click()
+        expect(page.locator("#buy")).to_be_disabled()
+    WeekClock.offset = 27  # 19 January, last day of the saved PC1 week.
+    page.reload()
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#close")).to_be_enabled()
+    page.locator("#close").click()
+    expect(page.locator("#start")).to_have_value("2027-01-20")
+    page.locator("#dated-mode").click()
+    rows = page.locator("#people .person")
+    first = rows.first.locator(".schedule-editor")
+    first.locator("summary").first.click()
+    first.get_by_label("Расписание", exact=True).select_option(label="Три основных приёма пищи")
+    page.locator("#person").click()
+    second = rows.last
+    second.get_by_label("Имя", exact=True).fill("Synthetic PC2")
+    second.get_by_label("Дата рождения").fill("1987-01-04")
+    second.get_by_label("Пол для расчёта").select_option("male")
+    second.get_by_label("Рост, см").fill("180")
+    second.get_by_label("Вес, кг").fill("80")
+    second.get_by_label("Активность", exact=True).select_option("inactive")
+    second.get_by_label("Цель", exact=True).select_option("maintain")
+    second.get_by_role("checkbox").check()
+    custom = second.locator(".schedule-editor")
+    custom.locator("summary").first.click()
+    custom.get_by_label("Расписание", exact=True).select_option("custom")
+    monday = custom.locator("details").first
+    monday.locator("summary").click()
+    monday.get_by_label("Доля энергии (0–1)").first.fill("0.4")
+    monday.get_by_text("+ Приём пищи", exact=True).click()
+    monday.get_by_label("Доля энергии (0–1)").last.fill("0.5")
+    custom.get_by_text("Повторить понедельник во все дни", exact=True).click()
+    page.locator("#serving-mode").select_option("automatic")
+    with page.expect_response("**/family-api/preview") as denied:
+        page.locator("#generate").click()
+    assert denied.value.status == 409, denied.value.text()
+    expect(page.locator("#status")).to_contain_text("подтверждённых вариантов количеств")
+    page.locator("#serving-mode").select_option("manual")
+    started = perf_counter()
+    with page.expect_response("**/family-api/preview") as result:
+        page.locator("#generate").click()
+    assert result.value.ok, result.value.text()
+    plan = result.value.json()["plan"]
+    assert plan["schema_version"] == 3 and plan["serving_mode"] == "manual"
+    assert all(t["mode"] == "reference" for t in plan["targets"])
+    assert all(Decimal(c["sizes"][1]) == 0 for e, meal in zip(plan["schedule"]["events"], plan["meals"], strict=True) if e["role"] == "LUNCH" for c in meal)
+    expect(page.locator("#menu article")).to_have_count(3)
+    print("PC2 manual dated generation ms", round((perf_counter()-started)*1000,1))
+    page.locator("#save").click()
+    expect(page.locator("#status")).to_have_text("Неделя сохранена")
+    page.reload()
+    expect(page.locator("#period")).to_have_text("Неделя с 20.01.2027")
+    expect(page.locator("#menu article")).to_have_count(3)
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#list .row").first).to_be_visible()
+    assert not errors, errors
+    print("PC2 browser: canonical programme, custom 3/2, explicit manual fallback, save/reload/shopping PASS")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp, socket.socket() as sock, sync_playwright() as pw:
         src = os.getenv("FAMILY_TEST_SOURCES")
@@ -371,6 +438,7 @@ if __name__ == "__main__":
                 scenario(browser.new_page(viewport={"width": 390, "height": 844}), url)
                 pc1_scenario(browser.new_page(viewport={"width": 390, "height": 844}), url, app)
                 pc1_desktop_scenario(browser.new_page(viewport={"width": 1440, "height": 900}), url)
+                pc2_scenario(browser.new_page(viewport={"width": 390, "height": 844}), url, app)
             browser.close()
         finally:
             server.should_exit = True

@@ -24,7 +24,11 @@ function button(text, fn, cls) {
   return b;
 }
 function option(label, value) { return new Option(label, value); }
-let cards, state, saved, tab = 0, busy = false, settingsDirty = false, v2Editing = false;
+const mealRoles={BREAKFAST:"Завтрак",LUNCH:"Обед",DINNER:"Ужин",SNACK:"Перекус",PRE_WORKOUT:"До тренировки",POST_WORKOUT:"После тренировки",OTHER:"Другой приём"};
+const weekdays=["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота","Воскресенье"];
+let cards, state, saved, tab = 0, busy = false, settingsDirty = false, v2Editing = false, v3Editing = false, scheduleDirty = false, earlySettlement = false;
+const openDated = () => state.schema_version===3 && !state.closed && state.historical_plan?.schema_version===3;
+function calendarDay(start,offset){const day=new Date(start+"T12:00:00Z");day.setUTCDate(day.getUTCDate()+offset);return day.toISOString().slice(0,10);}
 async function run(fn) {
   if (busy) return;
   busy = true;
@@ -65,6 +69,48 @@ function selectField(parent,title,values,value) {
   x.setAttribute("aria-label",title);
   x.replaceChildren(...values.map(([key,label])=>option(label,key)));
   x.value=value??""; label.append(x); parent.append(label); return x;
+}
+function scheduleEditor(row,p){
+  const prior=p.schedule??state.canonical_schedules?.[p.member_id]??null;
+  const programs=state.schedule_programs||[], root=element("details",null,"schedule-editor");
+  root.append(element("summary","Расписание участника"));
+  const kinds=[["","Выберите расписание"],...(prior?[["current","Принятое расписание"]]:[]),...programs.map(x=>[x.id,x.title]),["custom","Своё расписание"]];
+  const kind=selectField(root,"Расписание",kinds,prior?"current":"");
+  const days=element("div");root.append(days);row.append(root);
+  function changed(){if(openDated()){scheduleDirty=true;$("status").textContent="Сохраните расписание для следующей недели.";}else dirty();}
+  root.addEventListener("input",e=>{e.stopPropagation();changed();});
+  root.addEventListener("change",e=>{e.stopPropagation();changed();});
+  const stored=()=>prior?prior.weekdays.map((day,i)=>day.map((o,j)=>({...o,out:prior.eat_out.some(x=>x.weekday===i+1&&x.position===j+1)}))):Array.from({length:7},()=>[{role:"BREAKFAST",share:"",out:false}]);
+  function dayRow(day,data){
+    const group=element("details");group.append(element("summary",weekdays[day]));
+    const entries=element("div");group.append(entries);
+    function add(o){const item=element("div",null,"bar");const role=selectField(item,"Приём пищи",Object.entries(mealRoles),o.role);const share=input(item,"Доля энергии (0–1)","number",o.share);share.step="any";share.min="0";share.max="1";
+      const outside=element("label","Вне дома"), check=element("input");check.type="checkbox";check.checked=!!o.out;outside.prepend(check);item.append(outside);
+      item._op=()=>({role:role.value,share:share.value,out:check.checked});
+      item.append(button("Убрать приём",()=>{item.remove();changed();},"light"));entries.append(item);}
+    data.forEach(add);group.append(button("+ Приём пищи",()=>{if(entries.children.length<6){add({role:"DINNER",share:""});changed();}},"light"));
+    group._day=()=>Array.from(entries.children,x=>x._op());return group;
+  }
+  function populate(data=stored()){
+    days.replaceChildren();
+    if(kind.value==="current"){
+      if(prior)prior.weekdays.forEach((day,i)=>days.append(element("small",weekdays[i]+": "+day.map(o=>mealRoles[o.role]+" "+fmt(+o.share*100)+"%").join(" · "))));
+    }else if(kind.value==="custom"){
+      const copy=button("Повторить понедельник во все дни",()=>{const first=days.querySelector("details")._day();populate(Array.from({length:7},()=>first));changed();},"light");
+      days.append(copy,...data.map((d,i)=>dayRow(i,d)));
+    }else {const program=programs.find(x=>x.id===kind.value);if(program)days.append(element("p",program.opportunities.map(o=>mealRoles[o.role]+" "+fmt(+o.share*100)+"%").join(" · ")+". Применяется после подтверждения."));}
+  }
+  kind.onchange=()=>populate();populate();
+  row._schedule=()=>{
+    if(!kind.value)throw Error("Выберите расписание каждого участника.");
+    const base={expected_token:prior?.token??null,eat_out:[]};
+    if(kind.value==="current")return {...base,kind:"current",eat_out:prior.eat_out};
+    if(kind.value!=="custom")return {...base,kind:"program",program_version_id:kind.value};
+    const groups=Array.from(days.querySelectorAll(":scope > details"),x=>x._day());
+    if(groups.some(g=>!g.length||g.length>6||g.some(o=>!o.share||+o.share<=0||+o.share>1)||g.reduce((a,o)=>a+Math.round(+o.share*1000000),0)>1000000))throw Error("Укажите от одного до шести приёмов в день и положительные доли, суммарно не более 1.");
+    const eat_out=[];groups.forEach((g,i)=>g.forEach((o,j)=>{if(o.out)eat_out.push({weekday:i+1,position:j+1});}));
+    return {...base,kind:"custom",weekdays:groups.map(g=>g.map(({role,share})=>({role,share}))),eat_out};
+  };
 }
 function personV2(p={}) {
   const row=element("div",null,"person");
@@ -107,7 +153,9 @@ function personV2(p={}) {
     const local=row._pc1(), next={...local,...(selected||{member_id:null,member_token:null,name:"",birth_date:null,sex:null,height_cm:null,weight_kg:null,activity_level:"unspecified",goal:"unspecified"}),context_confirmed:false};
     row.replaceWith(personV2(next));dirty();
   };
-  row.append(button("Убрать",()=>{row.remove();dirty();},"light"));
+  if(v3Editing)scheduleEditor(row,p);
+  if(v3Editing&&openDated())link.disabled=true;
+  if(!v3Editing||!openDated())row.append(button("Убрать",()=>{row.remove();dirty();},"light"));
   return row;
 }
 function enableV2(){
@@ -116,11 +164,24 @@ function enableV2(){
   $("reference-mode").hidden=true;$("reference-note").hidden=true;dirty();
 }
 $("reference-mode").onclick=()=>run(enableV2);
+$("dated-mode").onclick=()=>run(()=>{
+  if(settingsDirty)throw Error("Сначала сохраните текущий профиль.");
+  if(!state.dated_upgrade_allowed)throw Error("Сначала завершите текущую неделю.");
+  v3Editing=true;v2Editing=true;$("dated-settings").hidden=false;$("dated-mode").hidden=true;
+  $("people").replaceChildren(...(state.family?.people||[]).map(personV2));
+  if(!$("people").children.length)person();dirty();
+});
+$("save-schedule").onclick=()=>run(async()=>{
+  if(settingsDirty||!saved)throw Error("Сохраните другие изменения или обновите страницу.");
+  const people={};for(const row of $("people").children)people[row._pc1().member_id]=row._schedule();
+  await request("commit",{schema_version:3,action:"schedule",key:crypto.randomUUID(),revision:state.revision,schedule:{schema_version:3,people}});
+  await load();$("status").textContent="Расписание сохранено для следующей недели.";
+});
 function family() {
   if(v2Editing){
-    const people=Array.from($("people").children,row=>row._pc1());
+    const people=Array.from($("people").children,row=>v3Editing?{...row._pc1(),schedule:row._schedule()}:row._pc1());
     if(!people.length)throw Error("Добавьте участника.");
-    return {schema_version:2,people,start:$("start").value,batch_grams:+$("batch").value||null,batch_share:$("share").value||null};
+    return {schema_version:v3Editing?3:2,people,start:$("start").value,batch_grams:+$("batch").value||null,batch_share:$("share").value||null,...(v3Editing?{serving_mode:$("serving-mode").value}:{})};
   }
   const people = Array.from($("people").children, row=>{
     const v = Array.from(row.querySelectorAll("input"), x=>x.value.trim());
@@ -142,8 +203,10 @@ $("setup").onsubmit = e=>{
   run(async()=>{
     tab=0;
     if(v2Editing){
-      if(settingsDirty||!state.family||state.schema_version!==2){
-        await request("commit",{schema_version:2,action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
+      if(scheduleDirty)throw Error("Сохраните расписание отдельно для следующей недели.");
+      const version=v3Editing?3:2;
+      if(settingsDirty||!state.family||state.schema_version!==version){
+        await request("commit",{schema_version:version,action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
         await load();
       }
       if(state.held_week)return;
@@ -159,10 +222,10 @@ $("setup").onsubmit = e=>{
     await preview(); $("settings").open=false;});
 };
 async function preview(plan) {
-  const data=state.schema_version===2?{schema_version:2,revision:state.revision,plan:plan?candidate(plan):null}:{family:family(),plan};
+  const data=state.schema_version>=2?{schema_version:state.schema_version,revision:state.revision,plan:plan?candidate(plan):null}:{family:family(),plan};
   const r = await request("preview",data);
   if (r.revision !== state.revision) throw Error("Данные изменились. Обновите страницу.");
-  state = r; settingsDirty=false; saved=false; render();
+  state = {...state,...r}; settingsDirty=false; saved=false; render();
 }
 async function edit(fn) {
   const p = structuredClone(state.plan);
@@ -170,11 +233,11 @@ async function edit(fn) {
   try { await preview(p); }
   catch(e) { render(); throw e; }
 }
-function candidate(p){return {schema_version:2,token:p.token,meals:p.meals};}
+function candidate(p){return {schema_version:p.schema_version,token:p.token,meals:p.meals};}
 async function commit(action, data={}) {
   if (settingsDirty) throw Error("Сначала составьте неделю.");
-  if (!saved && action!=="save" && !(state.schema_version===2&&action==="stock")) throw Error("Сначала сохраните неделю.");
-  if(state.schema_version===2&&action==="save")data={schema_version:2,plan:candidate(data.plan)};
+  if (!saved && action!=="save" && !(state.schema_version>=2&&action==="stock")) throw Error("Сначала сохраните неделю.");
+  if(state.schema_version>=2&&action==="save")data={schema_version:state.schema_version,plan:candidate(data.plan)};
   await request("commit",{action,revision:state.revision,key:crypto.randomUUID(),...data});
   await load();
   $("status").textContent = {save:"Неделя сохранена",buy:"Покупки добавлены в остатки",
@@ -252,14 +315,18 @@ function renderMenu() {
       element("small","Ориентир на день · "+macros(a.goals)),
       element("small","Отклонение за день · "+macros(r.day_delta[tab][i])),
       element("small","Отклонение за неделю · "+macros(r.week_delta[i])));
+    if(p.schema_version===3){const a=r.allocations[tab*p.people.length+i];box.append(element("small","Дома по плану: "+fmt(a.planned_energy)+" ккал · вне дома: "+fmt(a.fixed_energy)+" · вне плана: "+fmt(a.outside_energy)));if(+a.planned_share!==1)box.append(element("small","БЖУ показаны только для запланированной части дня; сравнение с полной нормой не выполняется."));}
     if (r.days[tab][i].some(x=>x==null))box.append(element("p","Часть показателей неизвестна. Проверьте блюда и порции."));
     summary.append(box);
   });
   root.replaceChildren(summary);
-  const allowed=state.allowed.map(id=>cards[id]).filter(c=>!c.historical).sort((a,b)=>a.title.localeCompare(b.title,"ru"));
-  ["Завтрак","Обед","Ужин"].forEach((title,j)=>{
-    const index=tab*3+j, box=element("article");
+  const dated=p.schema_version===3;
+  const events=dated?p.schedule.events.map((e,index)=>({e,index,title:mealRoles[e.role]+(e.occurrence>1?" · "+e.occurrence:"")})).filter(x=>x.e.day===calendarDay(p.start,tab)):["Завтрак","Обед","Ужин"].map((title,j)=>({title,index:tab*3+j,e:null}));
+  events.forEach(({title,index,e})=>{
+    const box=element("article"), allowed=(dated?state.allowed_by_event[index]:state.allowed).map(id=>cards[id]).filter(c=>!c.historical).sort((a,b)=>a.title.localeCompare(b.title,"ru"));
     box.append(element("h2",title));
+    const participants=dated?e.attendees.filter(a=>a.source==="COOK_RECIPE").map(a=>a.member_id):[];
+    if(dated)box.append(...e.attendees.map(a=>element("small",p.people[p.schedule.member_ids.indexOf(a.member_id)].name+" · "+(a.source==="EAT_OUT"?"вне дома, состав неизвестен":"дома · ориентир "+fmt(a.energy_target)+" ккал"))));
     r.dishes.filter(d=>d.index===index).forEach((d,k)=>{
       const c=cards[d.id], row=element("div",null,"row");
       const label=element("span");
@@ -269,6 +336,7 @@ function renderMenu() {
       row.append(label);
       const controls=element("div",null,"portions");
       p.people.forEach((a,i)=>{
+        if(dated&&!participants.includes(p.schedule.member_ids[i]))return;
         const x=input(controls,a.name+(c.batch?" · партий":""),"number",d.sizes[i],true);
         x.onchange=()=>run(()=>edit(next=>{next.meals[index][k].sizes[i]=x.value;}));
       });
@@ -278,7 +346,7 @@ function renderMenu() {
         select.setAttribute("aria-label","Блюдо");
         function populate(){
           const q=filter.value.toLowerCase();
-          select.replaceChildren(...allowed.filter(a=>a.id!==d.id && [display(a),...a.aliases.flat()].join(" ").toLowerCase().includes(q))
+          select.replaceChildren(...allowed.filter(a=>a.id!==d.id && (!dated||a.role===c.role) && [display(a),...a.aliases.flat()].join(" ").toLowerCase().includes(q))
             .sort((a,b)=>Number(b.role===c.role)-Number(a.role===c.role))
             .map(a=>option(roles[a.role]+" · "+display(a)+(a.batch?" · вся закладка":""),a.id)));
         }
@@ -290,17 +358,25 @@ function renderMenu() {
             const scale=chosen.output && p.batch_grams?p.batch_grams/chosen.output:null;
             const requested=scale || +p.batch_share || Number(prompt("Введите долю исходной партии на одну базовую порцию. Выход, г — "+fmt(chosen.output)));
             if (!requested) throw Error("Без указанной доли партии прежнее блюдо сохранено.");
-            entry.sizes=p.people.map(a=>(+a.servings*requested).toFixed(3));
-          } else if (c.batch) entry.sizes=p.people.map(a=>a.servings);
+            entry.sizes=p.people.map((a,i)=>dated&&!participants.includes(p.schedule.member_ids[i])?"0":(+a.servings*requested).toFixed(3));
+          } else if (c.batch) entry.sizes=p.people.map((a,i)=>dated&&!participants.includes(p.schedule.member_ids[i])?"0":a.servings);
           entry.id=select.value;
           entry.supplied={};
         })),button("Отмена",render,"light"));
         replace.replaceWith(panel); filter.focus();
       },"light");
       row.append(replace);
-      if (p.meals[index].length>1) row.append(button("Убрать",()=>edit(next=>next.meals[index].splice(k,1)),"light"));
+      if (p.meals[index].length>1&&(!dated||k>0)) row.append(button("Убрать",()=>edit(next=>next.meals[index].splice(k,1)),"light"));
       box.append(row,controls);
     });
+    if(dated&&participants.length&&p.serving_mode==="manual"){
+      const structure={BREAKFAST:["breakfast","drink"],LUNCH:["main","side","soup"],DINNER:["main","side","salad"]}[e.role]||[];
+      const used=p.meals[index].map(x=>cards[x.id].role), optional=allowed.filter(c=>structure.slice(1).includes(c.role)&&!used.includes(c.role)&&!c.batch);
+      if(optional.length)box.append(button("+ Дополнение",()=>{
+        const panel=element("div"), select=selectField(panel,"Дополнительное блюдо",optional.map(c=>[c.id,display(c)]),optional[0].id);
+        panel.append(button("Добавить",()=>edit(next=>{next.meals[index].push({id:select.value,sizes:p.people.map((a,i)=>participants.includes(p.schedule.member_ids[i])?a.servings:"0"),supplied:{}});next.meals[index].sort((a,b)=>structure.indexOf(cards[a.id].role)-structure.indexOf(cards[b.id].role));})),button("Отмена",render,"light"));box.append(panel);
+      },"light"));
+    }
     root.append(box);
   });
 }
@@ -309,7 +385,7 @@ function renderShopping(){
   root.replaceChildren();
   r.unknown.forEach(([dish,food,slot,k,i])=>{
     const row=element("div",null,"row"), c=cards[state.plan.meals[slot][k].id];
-    row.append(element("span","День "+(1+Math.floor(slot/3))+" · "+dish+" · "+food));
+    row.append(element("span",(state.schema_version===3?state.plan.schedule.events[slot].day:"День "+(1+Math.floor(slot/3)))+" · "+dish+" · "+food));
     const x=input(row,"На исходную закладку, "+units[c.lines[i].unit],"number","");
     x.min=".001";
     row.append(button("Уточнить",()=>edit(p=>{p.meals[slot][k].supplied[i]=x.value;}),"light"));
@@ -339,17 +415,17 @@ function renderShopping(){
 }
 function renderRecovery(){
   const root=$("held-week");root.replaceChildren();
-  root.hidden=!(state.schema_version===2&&(state.held_week||state.historical_plan&&!state.plan));
+  root.hidden=!(state.schema_version>=2&&(state.held_week||earlySettlement&&state.schedule_settlement||state.historical_plan&&!state.plan));
   if(root.hidden)return;
   if(state.historical_plan){
     const old=state.historical_plan, history=element("details");
     history.append(element("summary","Сохранённая история с "+old.start),element("p","Исторический план, не рекомендация к приготовлению."));
-    for(let i=0;i<7;i++)history.append(element("p","День "+(i+1)+": "+old.meals.slice(i*3,i*3+3).flat().map(x=>cards[x.id]?.title||"Сохранённая карточка").join(", ")));
+    for(let i=0;i<7;i++)history.append(element("p","День "+(i+1)+": "+(old.schema_version===3?old.meals.filter((_,j)=>old.schedule.events[j].day===calendarDay(old.start,i)):old.meals.slice(i*3,i*3+3)).flat().map(x=>cards[x.id]?.title||"Сохранённая карточка").join(", ")));
     root.append(history);
   }
-  if(!state.held_week){if(state.settled_held)root.append(element("p","Прерванная неделя завершена. Остатки сверены."));return;}
-  const h=state.held_week;
-  root.append(element("h2","Прерванная неделя"),element("p",state.warning),element("p","Укажите только фактический неучтённый расход или пересчитанный остаток. Будущие блюда не списываются."));
+  if(!state.held_week&&!(earlySettlement&&state.schedule_settlement)){if(state.settled_held)root.append(element("p","Прерванная неделя завершена. Остатки сверены."));return;}
+  const h=state.held_week||state.schedule_settlement;
+  root.append(element("h2","Прерванная неделя"),element("p",state.warning||"Текущая неделя завершится досрочно. Новое расписание применяется со следующей даты начала недели."),element("p","Укажите только фактический неучтённый расход или пересчитанный остаток. Будущие блюда не списываются."));
   const controls=h.lots.map(lot=>{
     const row=element("article"), title=element("b",lot.name+" · "+fmt(lot.quantity)+" "+units[lot.unit]);row.append(title,element("small",[lot.basis,lot.purchased_on,lot.expires].filter(Boolean).join(" · ")));
     const kind=selectField(row,"Сверка",[["","Не проверено"],["unchanged","Без изменения"],["consumption","Неучтённый фактический расход"],["count","Пересчитанный остаток"]],"");
@@ -363,12 +439,15 @@ function renderRecovery(){
       if(!kind.value||(!amount.disabled&&!amount.value))throw Error("Сверьте все партии.");
       return {lot_id:lot.lot_id,unit:lot.unit,kind:kind.value,amount:amount.disabled?null:amount.value};});
     if(!confirm(all?"Подтверждаете, что все остатки уже сверены и изменений не требуется?":"Подтверждаете указанный фактический расход и остатки?"))return;
-    await request("commit",{schema_version:2,action:"settle_held_week",key:crypto.randomUUID(),revision:state.revision,settlement:{schema_version:2,open_revision:h.open_revision,plan_digest:h.plan_digest,pantry_token:h.pantry_token,all_unchanged:all,lots}});
+    const version=state.schema_version;
+    await request("commit",{schema_version:version,action:"settle_held_week",key:crypto.randomUUID(),revision:state.revision,settlement:{schema_version:version,open_revision:h.open_revision,plan_digest:h.plan_digest,pantry_token:h.pantry_token,all_unchanged:all,lots,...(version===3?{intent:state.held_week?"held":"schedule_change",confirm:true,...(state.held_week?{}:{future_token:h.future_token})}:{})}});
     await load();
   }
   root.append(button("Завершить прерванную неделю и сверить остатки",()=>settle(false)),button("Все остатки уже сверены, изменений нет",()=>settle(true),"light"));
 }
 function render(){
+  const notice=$("schedule-notice");notice.replaceChildren();notice.hidden=!state.schedule_pending;
+  if(!notice.hidden){notice.append(element("p","Расписание изменено для следующей недели. Текущие блюда и покупки сохранены."));if(state.schedule_settlement&&!state.held_week&&saved&&!settingsDirty)notice.append(button(earlySettlement?"Отменить досрочное завершение":"Завершить текущую неделю досрочно",()=>{earlySettlement=!earlySettlement;render();},"light"));}
   renderRecovery();
   $("workspace").hidden=!state.plan||settingsDirty;
   $("lots").replaceChildren(...state.inventory.map(x=>element("div",
@@ -395,7 +474,11 @@ function catalog(){
 $("search").oninput=catalog;
 $("catalogue").ontoggle=()=>{if ($("catalogue").open) catalog();};
 async function load(){
-  state=await request("state");cards=state.cards;saved=true;settingsDirty=false;v2Editing=state.schema_version===2;
+  state=await request("state");cards=state.cards;saved=true;settingsDirty=false;scheduleDirty=false;earlySettlement=false;v2Editing=state.schema_version>=2;v3Editing=state.schema_version===3;
+  $("dated-mode").hidden=!(state.schema_version===2&&state.dated_upgrade_allowed);
+  $("dated-settings").hidden=!v3Editing;$("serving-mode").value=state.family?.serving_mode||"manual";
+  $("save-schedule").hidden=!openDated();$("person").disabled=openDated();
+  $("amount-status").textContent=v3Editing&&state.automatic_quantity_status==="MISSING_EVIDENCE"?"Автоматические количества пока не подтверждены. Можно сохранить индивидуальные ориентиры и использовать ручные порции.":"";
   $("reference-mode").hidden=v2Editing;$("reference-mode").disabled=!state.upgrade_allowed;
   $("reference-note").hidden=v2Editing;
   if(state.warning)$("status").textContent=state.warning;

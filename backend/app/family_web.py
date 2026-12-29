@@ -23,6 +23,10 @@ from app.services.family_catalogue import Catalogue, dump
 from app.services.family_week import Family, Plan, Problem, Request as Input
 from app.services.family_sources import load_local
 from app.services.family_profiles import CommandV2, PreviewV2
+from app.services.family_profiles_v3 import CommandV3, PreviewV3
+from app.seed.meal_patterns import load_seed_entries
+from app.seed.planner_energy_allocation_v04 import load_planner_energy_allocation_seeds
+from app.persistence.sqlalchemy_core.meal_pattern_composition import create_meal_pattern_catalogue_service
 
 
 class Preview(Input):
@@ -52,6 +56,10 @@ def build(path: Path, sources: Path | None = None):
     path.parent.mkdir(parents=True, exist_ok=True)
     apply_migrations(config, family_week=True)
     engine = create_sqlite_engine(config)
+    # Reuse the published, reviewed canonical programme versions, not UI defaults.
+    patterns = create_meal_pattern_catalogue_service(engine)
+    patterns.reconcile_seed(load_seed_entries())
+    patterns.reconcile_target_versions(load_planner_energy_allocation_seeds())
     catalogue = Catalogue(REPOSITORY_ROOT / "data")
     catalogue.mr()
     catalogue.seeds()
@@ -88,7 +96,7 @@ def build(path: Path, sources: Path | None = None):
 
     @app.exception_handler(Problem)
     async def problem(request, exc):
-        return JSONResponse({"error": str(exc)}, 409)
+        return JSONResponse({"error": str(exc), **({"code": exc.code} if hasattr(exc, "code") else {})}, 409)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
@@ -125,7 +133,7 @@ def build(path: Path, sources: Path | None = None):
         return jsonable_encoder(result, custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
-    def preview(body: Preview | PreviewV2):
+    def preview(body: Preview | PreviewV2 | PreviewV3):
         if isinstance(body, Preview) and body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start
                           or body.family.batch_grams != body.plan.batch_grams
                           or body.family.batch_share != body.plan.batch_share):
@@ -133,7 +141,7 @@ def build(path: Path, sources: Path | None = None):
         return jsonable_encoder(store.read(body), custom_encoder={Decimal: str})
 
     @app.post("/family-api/commit")
-    def commit(body: Command | CommandV2):
+    def commit(body: Command | CommandV2 | CommandV3):
         return store.write(body)
 
     app.mount("/family", StaticFiles(directory=REPOSITORY_ROOT / "frontend-next/public/family",
