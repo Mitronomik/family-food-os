@@ -128,9 +128,7 @@ class V3Session(V2Session):
             members = {m.member.id: m for m in self.resolve()}
             current = tuple(members[mid] for mid in self.open_week.schedule.member_ids)
             offers = resolve_local_offers(self.cards, self.open_week.schedule, current, self.open_week.projection())
-            receipts = offers.selected_receipts(self.open_week.projection())
-            if receipts != self.open_week.trace.get("selected_offers"):
-                return "AUTOMATIC_OFFER_UNAVAILABLE"
+            offers.verify_selected_receipts(self.open_week.projection(), self.open_week.trace.get("selected_offers"))
         except (Problem, ValueError, KeyError, MealPlanPersistenceError, HouseholdPersistenceError, OperationalError):
             return "AUTOMATIC_OFFER_UNAVAILABLE"
         return None

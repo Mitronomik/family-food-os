@@ -73,21 +73,31 @@ class JointOfferSet:
                        [(str(k[0]), k[1], k[2], [asdict(o) for o in sorted(v, key=lambda x: x.evidence_pin)])
                         for k, v in sorted(self.events.items())]])
 
-    def selected_receipts(self, plan):
-        pins = []
-        for event, meal in zip(plan.schedule.events, plan.meals, strict=True):
-            if not event.cooking_members and not meal:
-                pins.append(None)
-                continue
-            signature = tuple((c.id, tuple(c.sizes)) for c in meal)
-            matched = [o for o in self.events.get(event.key, ())
-                       if o.authority and o.evidence_pin == digest(o.authority) and all(c.evidence_pin for c in o.components)
-                       and o.signature() == signature]
-            if not matched or any(c.supplied for c in meal):
-                raise Problem("Количество или сочетание не входит в подтверждённые варианты.")
-            pins.append(json.loads(dump(asdict(min(matched, key=lambda o: o.evidence_pin)))))
-        return pins
+    def _matching_receipts(self, event, meal):
+        """Only exact, current whole-event decisions can authorize assignments."""
+        if not event.cooking_members and not meal:
+            return [None]
+        signature = tuple((c.id, tuple(c.sizes)) for c in meal)
+        matched = [o for o in self.events.get(event.key, ())
+                   if o.authority and o.evidence_pin == digest(o.authority)
+                   and all(c.evidence_pin for c in o.components)
+                   and o.signature() == signature]
+        if not matched or any(c.supplied for c in meal):
+            raise Problem("Количество или сочетание не входит в подтверждённые варианты.")
+        return [json.loads(dump(asdict(o))) for o in sorted(matched, key=lambda o: o.evidence_pin)]
 
+    def selected_receipts(self, plan):
+        """Choose evidence deterministically only for a new assignment."""
+        return [self._matching_receipts(event, meal)[0]
+                for event, meal in zip(plan.schedule.events, plan.meals, strict=True)]
+
+    def verify_selected_receipts(self, plan, receipts):
+        """Check the exact saved evidence; an equivalent new offer is not a revocation."""
+        if not isinstance(receipts, list) or len(receipts) != len(plan.schedule.events):
+            raise Problem("Основания сохранённых количеств недоступны.")
+        for event, meal, receipt in zip(plan.schedule.events, plan.meals, receipts, strict=True):
+            if receipt not in self._matching_receipts(event, meal):
+                raise Problem("Основание сохранённого количества или сочетания недоступно.")
 
 @dataclass(frozen=True)
 class DatedSelection:

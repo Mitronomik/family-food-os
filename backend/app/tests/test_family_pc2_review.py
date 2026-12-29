@@ -5,7 +5,7 @@ operational decisions are not evidence of physical or production admission.
 """
 
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal as D
 import sqlite3
@@ -399,3 +399,49 @@ def test_settlement_freshness_rollback_and_competing_terminal_writes(api_db,monk
     assert api.post("/family-api/commit",json={**successful,"revision":state(api)["revision"],"key":str(uuid4())}).status_code==409
     assert facts(path)==after
     assert state(api)["family"]["start"]=="2027-01-13"
+
+
+def test_saved_permission_survives_equivalent_offer_expansion(api_db, monkeypatch):
+    api, path, clock = api_db
+    write(api, "profile", family=profile(api, [adult(), adult(name="Synthetic B", sex="female",
+          height_cm="165", weight_kg="60")], "automatic"))
+    rules = _test_rules(state(api)["cards"])
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS", rules)
+    response = preview(api)
+    assert response.is_success, response.text
+    plan = candidate(response.json())
+    save, receipt = write(api, "save", plan=plan)
+    saved = state(api)["plan"]["trace"]["selected_offers"]
+    first = saved[0]
+    original = next(rule for rule in rules
+                    if digest(asdict(rule)) == digest(first["authority"]["decision"]))
+    # The new equivalent authorization sorts before the saved one; the old
+    # implementation would reselect it and incorrectly hold the whole week.
+    for i in range(1000):
+        extra = replace(original, decision_ref=f"TEST_ONLY_EQUIVALENT_{i}")
+        if digest(dict(first["authority"], decision=asdict(extra))) < first["evidence_pin"]:
+            break
+    else:
+        pytest.fail("Expected a smaller equivalent permission pin.")
+    before = facts(path)
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS", (*rules, extra))
+    view = state(api)
+    assert "held_week" not in view
+    assert view["plan"]["trace"]["selected_offers"] == saved
+    assert facts(path) == before
+    assert api.post("/family-api/commit", json=save).json() == receipt
+    write(api, "buy", version=None)
+    # Revocation of the saved permission still holds, even if a different
+    # authorization would permit the same meals in a fresh generation.
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS",
+                        tuple(rule for rule in (*rules, extra) if rule != original))
+    before = facts(path)
+    assert state(api)["held_week"]["reason"] == "AUTOMATIC_OFFER_UNAVAILABLE"
+    assert api.post("/family-api/commit", json=cmd(api, "buy", version=None)).status_code == 409
+    assert facts(path) == before
+    # Restoration reopens the exact saved permission, not an alternative.
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS", (*rules, extra))
+    assert state(api)["plan"]["trace"]["selected_offers"] == saved
+    clock.offset = 6
+    write(api, "close", version=None)
+    assert state(api)["family"]["start"] == "2027-01-13"
