@@ -12,7 +12,7 @@ from itertools import product
 from math import prod
 
 from app.services.family_catalogue import digest
-from app.services.family_week import eligible
+from app.services.family_week import eligible, whole_preparations
 from app.services.family_joint_selection import (
     JointMealOffer, JointOfferSet, QuantityOffer, STRUCTURES,
 )
@@ -26,7 +26,7 @@ class ComponentDecision:
     source: str
     ref: str
     card_pin: str
-    # First supported basis: one declared output for one base serving.
+    # Published output per serving, independently of ingredient batch size.
     output_g: D
     factors: tuple[D, ...]
     member_grams: tuple[D, ...]
@@ -66,7 +66,69 @@ class MealDecisionClass:
 # the need to enumerate each compatible combination in a separate code change.
 # Neither an empty class registry nor numeric coverage grants new authority.
 APPROVED_LOCAL_DECISIONS: tuple[MealDecision, ...] = ()
-APPROVED_LOCAL_CLASSES: tuple[MealDecisionClass, ...] = ()
+# Source revision, complete installed card digest, original party size, grams per serving.
+# An edited source must be reviewed again. Never derive these pins from the live database.
+NATIVE_PINS = {
+    'breakfast-eggs-avocado-and-black-beans': ('070d37dc5941ee43313c40f8e0a72af52bc10b49c697e3e9678bca399e3c3e74', 'a5a45e37fe2e0b8f77d032ffba5a49e26bef8f3fd26102e83341906c9b194882', 2, 322),
+    'welsh-leek-rarebit': ('a0d60b8e760448915468a5e69cdfc225b932297ea9d96b0d3239bf6116f96ce6', '629fec44219768d7373c91f1d7bf32236ede45d820fcd2e5950af5cf474a8fa3', 2, 164),
+    'apple-and-muesli-smoothie': ('72fb1cba2933fc609673593c9ac6e581bf26333b5cb1f1b8d72bdeb015d06c53', 'bd95c6b2c2a21c027607f581b67eec7eae5752b3eeea5622214c7f7d6e589c0c', 1, 345),
+    'chicken-and-spinach-burritos': ('05b1a8827bd30721a0d5175d4eb3522f47ed91f82ebba9322da151dccf376a37', '81eac70fc3c5020c1a7986dd83e229b0cee051392a6e899e7c6ecf0a94d93bcd', 2, 360),
+    'spiced-mince-and-lentil-stuffed-peppers': ('9c9de86caa7078698aea9af5ede2d7de1ba2cab13ced8c0656325ffb262771e9', '5962bd00d9532f9843b8a4c428408ddb8122272a7f4a89fae833ca80c9ee3200', 2, 418),
+    'quinoa-stuffed-butternut-squash': ('11d9caa8d0d1133dd3ffcb6690ceebb33b8ce40bba8307822ccf62ff0be733c4', 'c82ed29db1a5c0a8f6347b9f2de0c93bfdfe581f9c16a763e40c81e2c73915dd', 2, 414),
+    'open-sardine-sandwich-chilli': ('ebf5d9927ee2ab80a52e756019a41bda9c727049db7575ece989f52875811061', '1504765ccb7ef04cbb74d046a66c6e8626acb33621479da5354ea75c4f3a07c9', 1, 190),
+    'chicken-and-soya-bean-salad': ('df1ca93cf6b1e1749c632427a5fc26504f45b70c11d880003b72d54923cbfdac', 'baf44bbdce8b11b5f2a10493d379706b5143273193e6da6e67488ea8ed23af6b', 1, 452),
+    'mint-pea-and-creme-fraiche-soup': ('e5016c6f344c6f92621e93d5f68035ec2477ce5e96d23c473494c5ba15cb67e6', '9720212aa7a912e4980ffdabb0f93e3079a2831a09e42b887ed8eefb9096555a', 2, 499),
+    'chickpea-and-tuna-salad': ('85c877ab6b8b0ab27af830a7c34400d1c5080ec6a5a42f5e19c58f4d0e3aa9aa', '82355f0fcca296166d78ff6558522b6c439bdd926aaf494c24970913cb9b38be', 2, 458),
+    'SR28-11674-299': ('0348558bdf786c5aee603061c22e89d229eb9ba3fa0bef94ff7256764ac1b139', 'bfe8b448fe892fbeb28ea7ddd0a239967f5e262a0ebb3b251ace4127721ab87f', 1, 299),
+    'SR28-11674-173': ('11c3352fe1c9d850a056e60e229999d5a401ed11507e25554accf64dc79a4e03', '97086647599be553fc261c94d1a044e42deb976b22eca3cdb4d6211b369c0b44', 1, 173),
+}
+
+
+def _native_classes():
+    """Only whole, independent preparations or one unscaled two-way partition."""
+    from app.services.family_native_cards import DUK, USDA
+
+    def option(ref, mask):
+        cid, pin, count, grams = NATIVE_PINS[ref]
+        factors = tuple(map(D, mask))
+        portions = sum(factors, D(0))
+        if not portions or portions % count or any(x not in (0, 1) for x in factors):
+            raise ValueError("Incomplete native preparation")
+        return ComponentDecision(
+            cid, USDA if ref.startswith("SR28-") else DUK, ref, pin, D(grams), factors,
+            tuple(x * grams for x in factors), portions, portions * grams,
+            "PC2_NATIVE_V1/" + ref, f"WHOLE_BATCHES:{int(portions) // count}:SERVES:{count}",
+        )
+
+    def optional(*refs):
+        return (None, *(option(ref, mask) for ref in refs
+                        for mask in ("10", "01", "11") if mask.count("1") % NATIVE_PINS[ref][2] == 0))
+
+    def group(role, scope, mains, *extras, mask="11"):
+        return MealDecisionClass(role, (tuple(option(ref, mask) for ref in mains), *extras),
+                                 "PC2_NATIVE_V1/" + scope, "LOCAL_NATIVE_" + scope + "_V1")
+
+    breakfast = ("breakfast-eggs-avocado-and-black-beans", "welsh-leek-rarebit")
+    lunch = ("open-sardine-sandwich-chilli",)
+    stuffed = ("spiced-mince-and-lentil-stuffed-peppers",)
+    burrito = ("chicken-and-spinach-burritos",)
+    squash = ("quinoa-stuffed-butternut-squash",)
+    potato = ("SR28-11674-173", "SR28-11674-299")
+    side = optional(*potato)
+    soup = optional("mint-pea-and-creme-fraiche-soup")
+    salad = optional("chickpea-and-tuna-salad", "chicken-and-soya-bean-salad")
+    return (
+        group("BREAKFAST", "SAVOURY_FRUIT", breakfast, optional("apple-and-muesli-smoothie")),
+        group("LUNCH", "INDIVIDUAL_LUNCH", lunch, (None, *(option(p, "1") for p in potato)), mask="1"),
+        group("LUNCH", "SAVOURY_LUNCH", (*lunch, *stuffed), side, soup),
+        group("LUNCH", "RICE_WRAP", burrito, (None,), soup),
+        group("DINNER", "PEPPERS", stuffed, side, salad),
+        group("DINNER", "FILLED_MAINS", (*burrito, *squash), (None,), salad),
+    )
+
+
+APPROVED_LOCAL_CLASSES = _native_classes()
+
 MAX_CLASS_COMBINATIONS = 4096
 
 
@@ -102,7 +164,9 @@ def _technical_holds(card):
     issues = []
     if card.get("historical"):
         issues.append("HISTORICAL_REVISION")
-    if card["batch"] or D(card["base"]) != 1:
+    pin = NATIVE_PINS.get(card["ref"])
+    if card["batch"] or (D(card["base"]) != 1 and not (
+            pin and card["id"] == pin[0] and digest(card) == pin[1] and D(card["base"]) == pin[2])):
         issues.append("UNSUPPORTED_AMOUNT_BASIS")
     if not card["steps"] or not card["lines"]:
         issues.append("MISSING_PROCESS_OR_COMPOSITION")
@@ -174,6 +238,13 @@ def _component(decision, cards, indices, count):
             or sum(decision.factors, D(0)) != decision.batch_factor
             or sum(decision.member_grams, D(0)) != decision.batch_output_g):
         return None
+    if c.get("native_partition"):
+        pin = NATIVE_PINS.get(c["ref"])
+        base = D(c["base"])
+        if (not pin or pin[0] != c["id"] or pin[1] != decision.card_pin
+                or not whole_preparations(c, decision.factors)
+                or decision.scale_evidence != f"WHOLE_BATCHES:{int(decision.batch_factor / base)}:SERVES:{int(base)}"):
+            return None
     sizes = [D(0)] * count
     for i, size in zip(indices, decision.factors, strict=True):
         sizes[i] = size
@@ -186,9 +257,25 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
     inputs, never sourced from a Preview/Save request or mutable card metadata.
     """
     decisions = reviewed_decisions() if decisions is None else tuple(decisions)
+    # Only reuse validation inside this immutable household/card snapshot.
+    # Dated evidence and the actual participants remain part of each receipt.
+    checked = {}
+
+    def qualify(part, indices):
+        key = (part, indices)
+        if key not in checked:
+            offer = _component(part, cards, indices, len(schedule.member_ids))
+            if offer:
+                recipients = [p for p, q in zip(family.people, offer.sizes, strict=True) if q]
+                if offer.card_id not in eligible({offer.card_id: cards[offer.card_id]},
+                                                 family.model_copy(update={"people": recipients})):
+                    offer = None
+            checked[key] = offer
+        return checked[key]
+
     records = {}
     for event in schedule.events:
-        indices = schedule.cooking_indices(event)
+        indices = tuple(schedule.cooking_indices(event))
         qualified = []
         if not indices:
             records[event.key] = ()
@@ -207,7 +294,7 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
                    or members[i].selection.reference is None
                    or members[i].selection.reference.age_years < 19 for i in indices):
                 continue
-            components = tuple(_component(d, cards, indices, len(schedule.member_ids))
+            components = tuple(qualify(d, indices)
                                for d in rule.components)
             if any(x is None for x in components):
                 continue
@@ -218,11 +305,6 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
                     or roles != tuple(sorted(roles, key=structure.index))
                     or any(not components[0].sizes[i] for i in indices)
                     or ("side" in roles and "-garnish" in cards[components[0].card_id]["variant"])):
-                continue
-            if any(o.card_id not in eligible(
-                    {o.card_id: cards[o.card_id]},
-                    family.model_copy(update={"people": [p for p, q in zip(family.people, o.sizes, strict=True) if q]}))
-                   for o in components):
                 continue
             scope = [(str(schedule.member_ids[i]), members[i].selection.confirmation.basis)
                      for i in indices]

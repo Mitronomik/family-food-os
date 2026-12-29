@@ -393,10 +393,34 @@ def pc2_scenario(page, url, app):
     monday.get_by_label("Доля энергии (0–1)").last.fill("0.5")
     custom.get_by_text("Повторить понедельник во все дни", exact=True).click()
     page.locator("#serving-mode").select_option("automatic")
+    rows.first.get_by_label("Исключить").fill("яйцо")
     with page.expect_response("**/family-api/preview") as denied:
         page.locator("#generate").click()
     assert denied.value.status == 409, denied.value.text()
     expect(page.locator("#status")).to_contain_text("подтверждённых вариантов количеств")
+    rows.first.get_by_label("Исключить").fill("")
+    started = perf_counter()
+    with page.expect_response("**/family-api/preview") as actual:
+        page.locator("#generate").click()
+    assert actual.value.ok, actual.value.text()
+    automatic = actual.value.json()["plan"]
+    assert automatic["serving_mode"] == "automatic" and len(automatic["trace"]["selected_offers"]) == 21
+    expect(page.locator("#menu article")).to_have_count(3)
+    expect(page.locator("#menu")).to_contain_text("Порции по исходным картам")
+    print("PC2 automatic 3/2 generation ms", round((perf_counter()-started)*1000,1))
+    assert all(Decimal(c["sizes"][1]) == 0 for e, meal in
+               zip(automatic["schedule"]["events"], automatic["meals"], strict=True)
+               if e["role"] == "LUNCH" for c in meal)
+    breakfast = page.locator("#menu article").first
+    choice = breakfast.get_by_label("Подтверждённое сочетание")
+    replacement = "1" if choice.input_value() == "0" else "0"
+    choice.select_option(replacement)
+    with page.expect_response("**/family-api/preview") as edited:
+        breakfast.get_by_text("Применить сочетание", exact=True).click()
+    assert edited.value.ok, edited.value.text()
+    assert edited.value.json()["plan"]["meals"][0] != automatic["meals"][0]
+    expect(choice).to_have_value(replacement)
+    page.locator("#settings summary").first.click()
     page.locator("#serving-mode").select_option("manual")
     started = perf_counter()
     with page.expect_response("**/family-api/preview") as result:
@@ -464,13 +488,21 @@ def pc2_desktop_scenario(page, url):
     assert all(e["role"] != "LUNCH" for e in plan["schedule"]["events"])
     expect(page.locator("#menu article")).to_have_count(2)
     print("PC2 desktop manual dated generation ms", round((perf_counter()-started)*1000,1))
+    page.locator("#settings summary").first.click()
+    page.locator("#serving-mode").select_option("automatic")
+    with page.expect_response("**/family-api/preview") as generated:
+        page.locator("#generate").click()
+    assert generated.value.ok, generated.value.text()
+    assert len(generated.value.json()["plan"]["trace"]["selected_offers"]) == 14
+    expect(page.locator("#menu")).to_contain_text("Порции по исходным картам")
     page.locator("#save").click()
     expect(page.locator("#status")).to_have_text("Неделя сохранена")
     page.reload()
     expect(page.locator("#period")).to_have_text("Неделя с 27.01.2027")
     expect(page.locator("#menu article")).to_have_count(2)
     assert not errors, errors
-    print("PC2 desktop: deferred schedule, cancel settlement, purchases/normal close/next week PASS")
+    expect(page.locator("#menu")).to_contain_text("Порции по исходным картам")
+    print("PC2 desktop: automatic save/reload, deferred schedule, cancel settlement, purchases/normal close/next week PASS")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,8 @@ def load_local(c, sources):
     assembly(c,index)
     original_cards(c,sources,index)
     audit(c,index)
+    from app.services.family_native_cards import install_native_cards
+    install_native_cards(c)
     if not c.technology:
         c.stats["FoodOS v8"]["skipped"]["каталог"] = "Нет локального CSV с технологическими профилями"
 

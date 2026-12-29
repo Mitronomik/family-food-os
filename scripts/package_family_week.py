@@ -18,7 +18,7 @@ def package(target):
         "data/curation/planner-energy-allocation-v04/programs.json",
     ]
     paths.extend("data/curation/" + name for name in (
-        "pr6-nutrient-vector-a","nutrient-registry-v2",
+        "pr6-nutrient-vector-a","nutrient-registry-v2","pc2-native-v1/cards.json",
         "recipe-assembly-a-r1/quantity-authority.json","recipe-assembly-a-r1/candidate-funnel.json",
         "recipe-assembly-a-r4-n50200/quantity-authority.json",
         "r1g-catalogue-capacity-expansion/prepared-publication-specs.json",

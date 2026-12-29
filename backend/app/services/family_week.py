@@ -224,6 +224,10 @@ def eligible(cards, family):
     likes = {word for p in family.people for word in tokens(p.like)}
     allowed = {}
     for cid, c in cards.items():
+        # No verified nested composition / canonical exclusion coverage in
+        # this local edition. A missing keyword cannot establish safety.
+        if requested and c.get("native_partition"):
+            continue
         text = searchable(c) if banned or likes else ""
         if banned and (any(w.search(text) for w in banned) or any(
                 excluded(x) or re.search("смесь|соус|майонез|колбас|бульон|полуфабрикат|фарш готов|спред|приправ|заправк|маргарин|масло салатное|сосиск|ветчин|колбас|сырок|консерв", key(x["name"]))
@@ -231,6 +235,15 @@ def eligible(cards, family):
             continue
         allowed[cid] = sum(w in text for w in likes)
     return allowed
+
+
+def whole_preparations(card, sizes):
+    """Native recipes permit complete batches, including in manual edits."""
+    if not card.get("native_partition"):
+        return True
+    sizes = tuple(sizes)
+    return (any(sizes) and all(q in (0, 1) for q in sizes)
+            and sum(sizes) % D(card["base"]) == 0)
 
 
 def _check_objectives(family, objectives):
@@ -261,6 +274,8 @@ def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None,
     for cid in scores:
         c = cards[cid]
         if c.get("historical"):
+            continue
+        if not whole_preparations(c, (p.servings for p in family.people)):
             continue
         if multiplier(c) is None:
             continue
@@ -425,6 +440,8 @@ def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ..
             ) or not sum(choice.sizes):
                 raise Problem("Уточните порции каждого участника.")
             c = cards[choice.id]
+            if not whole_preparations(c, choice.sizes):
+                raise Problem("Для этой карты нужна целая закладка и по одной порции на участника.")
             # Keep the exact ratio for inventory. Rounded thirds can otherwise
             # leave a tiny nonzero deficit after the full purchase was applied.
             share = Fraction(sum(choice.sizes)) / Fraction(D(c["base"]))

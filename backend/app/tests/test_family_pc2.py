@@ -271,7 +271,9 @@ def _v3_family(api,people,mode="manual"):
     return dict(schema_version=3,start=_state(api).get("family",{}).get("start",START.isoformat()),people=people,serving_mode=mode)
 
 
-def test_v3_manual_reference_and_monotonic_upgrade(v3_api):
+def test_v3_manual_reference_and_monotonic_upgrade(v3_api, monkeypatch):
+    # Reproduce a missing evidence registry independently of installed editions.
+    monkeypatch.setattr("app.services.family_amount_offers.APPROVED_LOCAL_CLASSES", ())
     api,path,_=v3_api
     first=_profile_member()
     second=_profile_member(sex="female",height_cm="165",weight_kg="60",servings=".75",schedule=_schedule((B,R),(".4",".6")))

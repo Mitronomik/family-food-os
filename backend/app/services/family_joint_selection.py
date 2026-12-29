@@ -17,7 +17,7 @@ from app.domain.meal_patterns import MealRole
 from app.services.family_catalogue import digest, dump, key
 from app.services.family_events import DatedSchedule
 from app.services.family_reference_targets import Objective
-from app.services.family_week import Choice, DatedPlan, Problem, eligible, totals
+from app.services.family_week import Choice, DatedPlan, Problem, eligible, totals, whole_preparations
 
 # Existing local structures, not new nutritional laws. No snack or ready-food
 # admission from a guessed label. Optional components may be omitted.
@@ -205,6 +205,8 @@ def _manual_sizes(card, family, indices):
         return None
     sizes = tuple((p.servings*multiplier).quantize(D(".001")) if i in indices else D(0)
                   for i, p in enumerate(family.people))
+    if not whole_preparations(card, sizes):
+        return None
     return sizes if _valid_sizes(sizes, len(family.people)) and all(sizes[i] for i in indices) else None
 
 

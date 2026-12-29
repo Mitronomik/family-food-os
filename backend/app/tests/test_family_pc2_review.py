@@ -1,4 +1,4 @@
-"""PC2 review regressions. All quantity decisions in tests are synthetic authority.
+"""PC2 review regressions. Public runtime scenarios use the real local amount registry.
 
 The API tests use the real public catalogue and disposable SQLite. Test-only
 operational decisions are not evidence of physical or production admission.
@@ -153,7 +153,7 @@ def _test_rules(cards):
             grams=tuple(x*out for x in f)
             parts.append(authority.ComponentDecision(c["id"],c["source"],c["ref"],digest(c),out,f,grams,sum(f),sum(grams),"TEST_ONLY_SOURCE","TEST_ONLY_SCALE"))
         return authority.MealDecision(role,tuple(parts),"TEST_ONLY_COMBINATION","TEST_ONLY_NOT_PRODUCTION")
-    complete=[c for c in cards.values() if not c["batch"] and D(c["base"])==1 and c["steps"] and c["output"] and D(c["output"])>0
+    complete=[c for c in cards.values() if not c.get("native_partition") and not c["batch"] and D(c["base"])==1 and c["steps"] and c["output"] and D(c["output"])>0
               and c["macros"][0] is not None and c["macro_basis"][0]=="published"
               and c["lines"] and all(x["buy"] is not None and x["qty"] is not None and not x.get("opaque") for x in c["lines"])]
     # Two distinct recipes and two optional drinks for the mixing attack.
@@ -167,6 +167,7 @@ def _test_rules(cards):
 
 def test_automatic_combination_pins_trace_and_revocation(api_db,monkeypatch):
     api,path,clock=api_db
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", ())
     write(api,"profile",family=profile(api,[adult(),adult(name="Synthetic B",sex="female",height_cm="165",weight_kg="60")],"automatic"))
     before=facts(path)
     assert preview(api).status_code==409 and facts(path)==before
@@ -318,6 +319,7 @@ def test_equal_scope_comparison_fixture_not_production_evidence(api_db,monkeypat
 
     api,path,_=api_db
     full=schedule(shares=(".3",".4",".3"))
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", ())
     write(api,"profile",family=profile(api,[adult(schedule=full),adult(name="Synthetic B",sex="female",height_cm="165",weight_kg="60",schedule=full)],"automatic"))
     before=facts(path)
     with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
@@ -403,6 +405,7 @@ def test_settlement_freshness_rollback_and_competing_terminal_writes(api_db,monk
 
 def test_saved_permission_survives_equivalent_offer_expansion(api_db, monkeypatch):
     api, path, clock = api_db
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", ())
     write(api, "profile", family=profile(api, [adult(), adult(name="Synthetic B", sex="female",
           height_cm="165", weight_kg="60")], "automatic"))
     rules = _test_rules(state(api)["cards"])
@@ -488,60 +491,117 @@ def test_reviewed_classes_compile_only_explicit_alternatives(api_db, monkeypatch
     assert preview(api).status_code == 409
 
 
-def test_public_runtime_comparison_without_injected_authority(api_db):
-    """Report the actual runtime domain, not the engineered comparison pool."""
+@pytest.mark.parametrize("mixed", [False, True], ids=["full_home", "three_vs_two"])
+def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
+    """Use the installed public catalogue. Only the household and clock are fixtures."""
+    from collections import Counter
     from app.persistence.sqlalchemy_core.family_pc1 import session_for
     from app.services.family_profiles import project_family
     from app.services.family_week import calculate
 
-    api, path, _ = api_db
+    api, path, clock = api_db
     full = schedule(shares=(".3", ".4", ".3"))
-    write(api, "profile", family=profile(api, [adult(schedule=full), adult(name="Synthetic B",
-          sex="female", height_cm="165", weight_kg="60", schedule=full)], "automatic"))
+    first = schedule() if mixed else full
+    second = schedule(roles=(B, R), shares=(".4", ".5")) if mixed else full
+    write(api, "profile", family=profile(api, [adult(schedule=first), adult(name="Synthetic B",
+          sex="female", height_cm="165", weight_kg="60", schedule=second)], "automatic"))
     before = facts(path)
     view = state(api)
     coverage = view["offer_coverage"]
-    assert coverage["required_events"] == 21
-    assert coverage["covered_events"] + len(coverage["missing_events"]) == 21
+    assert coverage["covered_events"] == coverage["required_events"] == 21
+    assert not coverage["missing_events"]
+    cards = view["cards"]
+    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == 12
     with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
         session = session_for(scope.adapter_connection)
         settings, members, dated, objectives = session._snapshot_inputs()
         legacy = solve(session.cards, project_family(settings, members), objectives=objectives)
         baseline, _ = calculate(session.cards, legacy, session.inventory(), session.today, objectives=objectives)
         assert len(legacy.meals) == len(dated.events) == 21
-        assert all(a.full_day for a in dated.allocations)
-    result = preview(api)
-    metrics = {"pc1_weekly_signed": [str(row[0]) for row in baseline["week_delta"]],
-               "coverage": coverage, "pc2_http": result.status_code}
-    if coverage["missing_events"]:
-        assert result.status_code == 409
-        assert view["automatic_quantity_status"] == "MISSING_EVIDENCE"
-        metrics["pc2"] = None
-    else:
-        assert result.is_success, result.text
-        metrics["pc2_weekly_signed"] = [str(row[0]) for row in result.json()["result"]["week_delta"]]
-    print("PUBLIC_RUNTIME comparison", metrics)
-    print("PUBLIC_RUNTIME source audit", view["amount_audit"]["classes"])
+        assert all(a.full_day == (not mixed) for a in dated.allocations)
+        if not mixed:
+            for i in range(2):
+                assert dated.planned_week_energy(i) == objectives[i][0].lower * 7
+            original = {key: c for key, c in session.cards.items() if not c.get("native_partition")}
+            pc1 = solve(original, project_family(settings, members), objectives=objectives)
+            historical, _ = calculate(original, pc1, session.inventory(), session.today, objectives=objectives)
+            print("PC1 pre-extension", len(original), historical["week_delta"])
+        assert all(all(x > 0 for x in meal[0].sizes) for meal in legacy.meals)
+    response = preview(api)
+    assert response.is_success, response.text
+    data = response.json()
+    plan, result = data["plan"], data["result"]
+    trace = plan["trace"]
+    assert plan["serving_mode"] == "automatic" and trace["origin"] == "GENERATED"
+    assert len(trace["selected_offers"]) == 21 and not trace["limited_events"]
     assert facts(path) == before
+    assert not result["unknown"]
+    demand = Counter()
+    for event, meal in zip(plan["schedule"]["events"], plan["meals"], strict=True):
+        absent = mixed and event["role"] == "LUNCH"
+        assert list(map(D, meal[0]["sizes"])) == [1, int(not absent)]
+        for choice in meal:
+            c = cards[choice["id"]]
+            sizes = list(map(D, choice["sizes"]))
+            assert set(sizes) <= {0, 1} and (not absent or not sizes[1])
+            batches = sum(sizes) / D(c["base"])
+            assert c["native_partition"] and batches in (1, 2)
+            for line in c["lines"]:
+                demand[line["stock"]] += batches * D(line["buy"])
+    assert demand == {x["stock"]: D(x["need"]) for x in result["shopping"]}
+    assert sum(x is not None for day in result["day_delta"] for row in day for x in row) == (14 if mixed else 56)
+    for label, totals in (("PC1 full only", baseline), ("PC2", result)):
+        print(label, "weekly totals", totals["week"], "shopping rows", len(totals["shopping"]),
+              "components", len(totals["dishes"]), "participant counts",
+              [sum(bool(D(c["sizes"][i])) for c in totals["dishes"]) for i in range(2)],
+              "daily signed kcal", [[str(row[0]) for row in day] for day in totals["day_delta"]],
+              "evaluated", sum(x is not None for day in totals["day_delta"] for row in day for x in row))
+    print("public preparation groups", sum(sum(map(D, d["sizes"])) / D(cards[d["id"]]["base"])
+                                           for d in result["dishes"]))
+    print("PUBLIC_RUNTIME", "3/2" if mixed else "3/3", "event domains", trace["event_domains"],
+          "PC1", baseline["week_delta"], "PC2", result["week_delta"], "day", result["day_delta"][0],
+          "shopping", len(demand), "mains", Counter(cards[m[0]["id"]]["ref"] for m in plan["meals"]))
+    if not mixed:
+        assert any(D(c["sizes"][0]) != D(c["sizes"][1]) for m in plan["meals"] for c in m)
+        for i in range(2):
+            assert abs(D(result["week_delta"][i][0])) < abs(baseline["week_delta"][i][0])
+            assert sum(abs(D(day[i][0])) for day in result["day_delta"]) < sum(
+                abs(day[i][0]) for day in baseline["day_delta"])
+    else:
+        assert all(row[1:] == [None] * 3 for row in result["week_delta"])
+    write(api, "save", plan=candidate(data))
+    assert state(api)["plan"]["trace"]["selected_offers"] == trace["selected_offers"]
+    write(api, "buy", version=None)
+    assert all(not D(x["buy"]) for x in state(api)["result"]["shopping"])
+    clock.offset = 6
+    write(api, "close", version=None)
+    assert state(api)["family"]["start"] == "2027-01-13"
+    assert preview(api).is_success
 
 
-def test_public_runtime_heterogeneous_coverage(api_db):
-    api, path, _ = api_db
-    write(api, "profile", family=profile(api, [adult(), adult(name="Synthetic B", sex="female",
-          height_cm="165", weight_kg="60", schedule=schedule(roles=(B, R), shares=(".4", ".5")))],
-          "automatic"))
-    before = facts(path)
-    view = state(api)
-    coverage = view["offer_coverage"]
-    assert coverage["required_events"] == 21
-    assert coverage["covered_events"] + len(coverage["missing_events"]) == 21
-    for event in coverage["missing_events"]:
-        assert len(event["member_ids"]) == (1 if event["role"] == "LUNCH" else 2)
-    result = preview(api)
-    if coverage["missing_events"]:
-        assert result.status_code == 409
-    else:
-        assert result.is_success, result.text
-    print("PUBLIC_RUNTIME heterogeneous", coverage["covered_events"], coverage["required_events"],
-          "HTTP", result.status_code)
-    assert facts(path) == before
+def test_native_amounts_fail_closed_on_drift_exclusions_and_partial_batches(api_db):
+    from app.services.family_week import eligible, whole_preparations, Person
+
+    api, _, _ = api_db
+    cards = {key: c for key, c in state(api)["cards"].items() if c.get("native_partition")}
+    assert len(cards) == len(authority.NATIVE_PINS)
+    for name in ("молочные", "пшеница", "глютен"):
+        family = Family(start=START, people=[Person(name="A", servings=1, goals=[None] * 4, avoid=name)])
+        assert not eligible(cards, family)
+    seen = set()
+    for rule in authority.reviewed_decisions():
+        for part in rule.components:
+            card = cards[part.card_id]
+            indices = tuple(range(len(part.factors)))
+            assert authority._component(part, cards, indices, len(indices))
+            seen.add(part.ref)
+            assert not authority._component(part, {part.card_id: dict(card, output="1")}, indices, len(indices))
+            assert not authority._component(part, {part.card_id: dict(card, historical=True)}, indices, len(indices))
+            assert not whole_preparations(card, [D(".5"), D(".5")])
+            if D(card["base"]) == 2:
+                assert not whole_preparations(card, [D(1), D(0)])
+                partial = replace(part, factors=(D(1), D(0)), member_grams=(part.output_g, D(0)),
+                                  batch_factor=D(1), batch_output_g=part.output_g,
+                                  scale_evidence="WHOLE_BATCHES:1:SERVES:2")
+                assert not authority._component(partial, cards, indices, len(indices))
+    assert seen == set(authority.NATIVE_PINS)

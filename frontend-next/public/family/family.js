@@ -262,6 +262,11 @@ function detail(c,d) {
   const root = $("detail");
   root.replaceChildren(element("h2",c.title),element("small",display(c)),
     element("p",(c.batch?"На закладку":"На порцию")+" · "+fmt(c.output)+" г · "+nutrition(c)));
+  if(c.native_partition){
+    root.append(element("p","Исходная закладка на "+fmt(c.base)+" порц. · "+c.carb_scope));
+    if(d && d.sizes.filter(Number).length>+c.base)
+      root.append(element("p","Количество указано суммарно. Готовьте каждую закладку отдельно."));
+  }
   if(c.macro_basis.includes("conflict"))
     root.append(element("p","Декларации расходятся. Спорные показатели исключены из итогов."));
   if(c.panels.length){
@@ -278,7 +283,7 @@ function detail(c,d) {
   c.lines.forEach((x,i)=>{
     const amount = d ? d.quantities[i] : x.qty;
     root.append(element("div",x.name+" · "+fmt(amount)+" "+units[x.unit],"row"));
-    if(x.note) root.append(element("small",x.note));
+    if(x.note) root.append(element("small",(c.native_partition?"На одну исходную закладку · ":"")+x.note));
     if(d && x.buy==null && amount!=null) root.append(element("small"," · количество указано семьёй"));
   });
   if (d) d.nutrients.forEach((v,i)=>root.append(element("p",state.plan.people[i].name+" · "+macros(v))));
@@ -295,7 +300,7 @@ function detail(c,d) {
     root.append(source);
   }
   if (/^https?:\/\//.test(c.url)) {
-    const link=element("a","Исходная карта ↗");
+    const link=element("a",c.source==="Diabetes UK"?"Diabetes UK ↗":"Исходная карта ↗");
     link.target="_blank";link.rel="noopener noreferrer";link.href=c.url;root.append(link);
   }
   $("recipe").showModal(); $("recipe").scrollTop=0;
@@ -345,7 +350,10 @@ function renderMenu() {
       p.people.forEach((a,i)=>{
         if(dated&&!participants.includes(p.schedule.member_ids[i]))return;
         const x=input(controls,a.name+(c.batch?" · партий":""),"number",d.sizes[i],true);
-        if(dated&&p.serving_mode==="automatic")x.disabled=true;
+        if(dated&&p.serving_mode==="automatic"){
+          x.disabled=true;
+          if(c.native_partition && +d.sizes[i])controls.append(element("small",a.name+" · "+fmt(c.output)+" г по карте"));
+        }
         else x.onchange=()=>run(()=>edit(next=>{next.meals[index][k].sizes[i]=x.value;}));
       });
       const replace=button("Заменить",()=>{
@@ -378,10 +386,14 @@ function renderMenu() {
       box.append(row,controls);
     });
     if(dated&&participants.length&&p.serving_mode==="automatic"){
-      box.append(element("small","Предложенные количества по проверенному основанию; не медицинская норма. Подтвердите всю неделю при сохранении."));
+      box.append(element("small","Порции по исходным картам. Индивидуальная пригодность не проверена. Подтвердите количества при сохранении недели."));
       const options=state.joint_alternatives?.[index]||[];
       if(options.length>1){
-        const select=selectField(box,"Подтверждённое сочетание",options.map((meal,i)=>[String(i),meal.map(c=>cards[c.id].title+" · "+c.sizes.join(" / ")).join(" + ")]),"0");
+        const current=options.findIndex(meal=>meal.length===p.meals[index].length && meal.every((c,j)=>{
+          const savedChoice=p.meals[index][j];
+          return c.id===savedChoice.id && c.sizes.every((x,i)=>+x===+savedChoice.sizes[i]);
+        }));
+        const select=selectField(box,"Подтверждённое сочетание",options.map((meal,i)=>[String(i),meal.map(c=>cards[c.id].title+" · "+c.sizes.join(" / ")).join(" + ")]),String(current));
         box.append(button("Применить сочетание",()=>edit(next=>{next.meals[index]=structuredClone(options[+select.value]);}),"light"));
       }
     }
@@ -494,7 +506,7 @@ async function load(){
   $("dated-mode").hidden=!(state.schema_version===2&&state.dated_upgrade_allowed);
   $("dated-settings").hidden=!v3Editing;$("serving-mode").value=state.family?.serving_mode||"manual";
   $("save-schedule").hidden=!openDated();$("person").disabled=openDated();
-  $("amount-status").textContent=v3Editing&&state.automatic_quantity_status==="MISSING_EVIDENCE"?"Автоматические количества пока не подтверждены. Можно сохранить индивидуальные ориентиры и использовать ручные порции.":"";
+  $("amount-status").textContent=v3Editing&&state.family?.serving_mode==="automatic"&&state.automatic_quantity_status==="MISSING_EVIDENCE"?"Автоматические количества пока не подтверждены. Можно сохранить индивидуальные ориентиры и использовать ручные порции.":"";
   $("reference-mode").hidden=v2Editing;$("reference-mode").disabled=!state.upgrade_allowed;
   $("reference-note").hidden=v2Editing;
   if(state.warning)$("status").textContent=state.warning;
