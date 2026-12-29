@@ -6,7 +6,6 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable
 from dataclasses import asdict, dataclass, is_dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -458,10 +457,8 @@ def _failure(
     )
 
 
-def order_member_slots(
-    week_start: date,
-    selections: dict[UUID, MemberMealPatternSelectionDetail],
-    weekday_for_date: Callable[[date], int],
+def _ordered_slots_v05(
+    request: PlannerRequest,
     slots: dict[tuple[date, MealRole, int], set[UUID]],
     slot_order: dict[tuple[date, MealRole, int], int],
 ) -> tuple[tuple[date, MealRole, int], ...] | None:
@@ -469,15 +466,15 @@ def order_member_slots(
 
     ordered: list[tuple[date, MealRole, int]] = []
     for offset in range(7):
-        local_date = week_start + timedelta(days=offset)
+        local_date = request.week_start + timedelta(days=offset)
         day_keys = tuple(key for key in slots if key[0] == local_date)
         successors = {key: set() for key in day_keys}
         indegree = {key: 0 for key in day_keys}
 
-        for member_id in sorted(selections, key=lambda ident: ident.hex):
+        for member in sorted(request.members, key=lambda item: item.member_id.hex):
             seen: Counter[MealRole] = Counter()
             sequence: list[tuple[date, MealRole, int]] = []
-            for role in selections[member_id].roles_for_weekday(weekday_for_date(local_date)):
+            for role in member.selection.roles_for_weekday(offset + 1):
                 seen[role] += 1
                 key = (local_date, role, seen[role])
                 if key not in successors:
@@ -510,22 +507,6 @@ def order_member_slots(
         ordered.extend(day_order)
 
     return tuple(ordered)
-
-
-def _ordered_slots_v05(
-    request: PlannerRequest,
-    slots: dict[tuple[date, MealRole, int], set[UUID]],
-    slot_order: dict[tuple[date, MealRole, int], int],
-) -> tuple[tuple[date, MealRole, int], ...] | None:
-    # Strict historical planner accepts Monday starts; retain its original
-    # offset-to-weekday mapping and deterministic tie order.
-    return order_member_slots(
-        request.week_start,
-        {m.member_id: m.selection for m in request.members},
-        lambda day: (day - request.week_start).days + 1,
-        slots,
-        slot_order,
-    )
 
 
 def generate_week(

@@ -397,3 +397,38 @@ def test_native_fns_audit_not_automatic_authority(v3_api):
     assert report["admitted"]==0 and report["status"]=="MISSING_EVIDENCE"
     assert sum(report["roles"].values())==report["cards"]
     assert _preview(api).status_code==409
+
+
+@pytest.mark.parametrize("weekday_offset", range(7))
+def test_local_calendar_order_reuses_frozen_planner_without_shifting_weekdays(weekday_offset):
+    """The Monday-relative ordering adapter is only a coordinate transform."""
+    start = date(2026, 12, 28) + timedelta(days=weekday_offset)
+    h, a, b = uuid4(), uuid4(), uuid4()
+    x = detail(h, a, days={3: ((B, ".2"), (B, ".3"), (R, ".5")),
+                           5: ((L, ".4"), (R, ".5")), 7: ((R, ".6"),)})
+    y = detail(h, b, roles=(B, R), shares=(".4", ".6"),
+               days={5: ((R, ".6"),), 7: ((R, ".5"),)})
+    obj = (objectives(2000), objectives(1800))
+    schedule = compile_schedule(start, h, (a, b), (x, y), obj)
+    expected = {3: [(B, 1, (a, b)), (B, 2, (a,)), (R, 1, (a, b))],
+                5: [(L, 1, (a,)), (R, 1, (a, b))], 7: [(R, 1, (a, b))]}
+    for i in range(7):
+        day = start + timedelta(days=i)
+        wanted = expected.get(day.isoweekday(), [(B, 1, (a, b)), (L, 1, (a,)), (R, 1, (a, b))])
+        actual = [(e.role, e.occurrence, tuple(t.member_id for t in e.attendees))
+                  for e in schedule.events if e.day == day]
+        assert actual == wanted
+        for index, selection in enumerate((x, y)):
+            total_share = sum((o.energy_share for o in selection.opportunities_for_weekday(day.isoweekday())), D(0))
+            allocation = schedule.day_allocation(day, index)
+            assert allocation.planned_share == total_share
+            assert allocation.planned_energy == obj[index][0].lower * total_share
+    days = [e.day for e in schedule.events]
+    assert days == sorted(days) and set(days) == {start + timedelta(days=i) for i in range(7)}
+    assert schedule.selections == (x, y)
+    # A conflict on Friday must be rejected even when Friday is in the
+    # following calendar week relative to the Monday ordering coordinates.
+    conflict = detail(h, b, roles=(B, R), shares=(".4", ".6"),
+                      days={5: ((R, ".6"), (L, ".4")), 7: ((R, ".5"),)})
+    with pytest.raises(EventError, match="INCOMPATIBLE_SLOT_ORDER"):
+        compile_schedule(start, h, (a, b), (x, conflict), obj)

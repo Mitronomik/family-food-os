@@ -15,7 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.meal_patterns import MealRole
 from app.domain.meal_plans import MemberMealPatternSelectionDetail
-from app.domain.planner import order_member_slots
+from app.domain.planner import (
+    MemberPlannerConstraints, PlannerRequest, _ordered_slots_v05,
+)
 from app.services.family_reference_targets import Objectives
 
 
@@ -92,6 +94,47 @@ class DatedSchedule(FrozenEventModel):
         return tuple(i for i, member in enumerate(self.member_ids) if member in event.cooking_members)
 
 
+def order_member_slots(start, household_id, selections, weekday_for_date, slots, slot_order):
+    """Adapt a local seven-day window to the pinned strict v0.5 ordering helper.
+
+    The helper's date coordinates are Monday-relative. Each actual date maps
+    bijectively to its ISO weekday in that coordinate week. Restore actual
+    dates and chronological day order afterwards, preserving the helper's
+    within-day order and cycle detection. Never generate a strict plan or
+    change canonical selections, targets, dates or the frozen source blob.
+    """
+    monday = start - timedelta(days=start.isoweekday() - 1)
+    actual_to_coordinate = {
+        start + timedelta(days=i): monday + timedelta(days=weekday_for_date(start + timedelta(days=i)) - 1)
+        for i in range(7)
+    }
+    coordinate_to_actual = {coordinate: actual for actual, coordinate in actual_to_coordinate.items()}
+    if len(coordinate_to_actual) != 7:
+        raise EventError("INVALID_SCHEDULE")
+
+    def coordinate_key(key):
+        day, role, occurrence = key
+        return actual_to_coordinate[day], role, occurrence
+
+    request = PlannerRequest(
+        household_id=household_id,
+        week_start=monday,
+        members=tuple(MemberPlannerConstraints(member_id=mid, selection=selection,
+                                               reference_energy_kcal=None)
+                      for mid, selection in selections.items()),
+        candidates=(),
+    )
+    ordered = _ordered_slots_v05(
+        request,
+        {coordinate_key(key): members for key, members in slots.items()},
+        {coordinate_key(key): position for key, position in slot_order.items()},
+    )
+    if ordered is None:
+        return None
+    restored = [(coordinate_to_actual[day], role, occurrence) for day, role, occurrence in ordered]
+    return tuple(sorted(restored, key=lambda key: key[0]))
+
+
 def compile_schedule(start: date, household_id: UUID, member_ids: tuple[UUID, ...],
                      selections: tuple[MemberMealPatternSelectionDetail, ...],
                      objectives: tuple[Objectives, ...], *, eat_out=frozenset()) -> DatedSchedule:
@@ -151,7 +194,7 @@ def compile_schedule(start: date, household_id: UUID, member_ids: tuple[UUID, ..
                 planned_energy=allocation(planned), fixed_energy=allocation(fixed), outside_energy=allocation(1-share)))
     if consumed_fixed != eat_out:
         raise EventError("INVALID_FIXED_EVENT")
-    ordered = order_member_slots(start, selected, date.isoweekday, slots, slot_order)
+    ordered = order_member_slots(start, household_id, selected, date.isoweekday, slots, slot_order)
     if ordered is None:
         raise EventError("INCOMPATIBLE_SLOT_ORDER")
     events = tuple(Event(day=day, role=role, occurrence=occurrence, attendees=tuple(attendees[day, role, occurrence]))
