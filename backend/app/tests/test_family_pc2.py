@@ -494,3 +494,69 @@ def test_day_interval_index_and_frontier_against_exhaustive_oracle():
     expected = {i for i, (x, y) in enumerate(pairs)
                 if not any(a <= x and b <= y and (a, b) != (x, y) for a, b in pairs)}
     assert {i for _, i in _pareto_pairs((v, i) for i, v in enumerate(pairs))} == expected
+
+
+@pytest.mark.parametrize("count,overrides,code,explanation,covered", [
+    (1, {}, "UNSUPPORTED_CONTEXT", "числа участников", 7),
+    (2, {"mode": "unscored", "confirm": None}, "UNSUPPORTED_CONTEXT", "ориентирами", 0),
+    (3, {}, "UNSUPPORTED_CONTEXT", "числа участников", 0),
+    (2, {"avoid": "яйцо"}, "MISSING_EVIDENCE", "подтверждённых вариантов количеств", 0),
+], ids=["one-adult", "unscored-recipient", "three-adults", "unverified-exclusions"])
+def test_automatic_rejection_explains_actual_qualification(v3_api, count, overrides, code, explanation, covered):
+    api, path, _ = v3_api
+    members = [_profile_member(name=f"Adult {i}") for i in range(count)]
+    members[-1].update(overrides)
+    _write(api, "profile", family=_v3_family(api, members, "automatic"))
+    before = _facts(path)
+    response = _preview(api)
+    assert response.status_code == 409
+    failure = response.json()
+    assert failure["code"] == code
+    assert explanation in failure["error"] and "ручн" in failure["error"]
+    view = _state(api)
+    assert view["automatic_quantity_status"] == code
+    assert view["automatic_quantity_message"] == failure["error"]
+    coverage = view["offer_coverage"]
+    assert coverage["covered_events"] == covered
+    assert len(coverage["missing_events"]) == 21 - covered
+    assert {row["code"] for row in coverage["missing_events"]} == {code}
+    if count == 1:  # Individual lunch is still supported. Do not blanket-ban solo events.
+        assert {row["role"] for row in coverage["missing_events"]} == {"BREAKFAST", "DINNER"}
+    assert _facts(path) == before
+
+
+def test_automatic_rejection_keeps_distinct_reasons_by_event(v3_api):
+    api, _, _ = v3_api
+    members = [
+        _profile_member(avoid="яйцо", schedule=_schedule((L, R), (".4", ".5"))),
+        _profile_member(name="B", mode="unscored", confirm=None, schedule=_schedule((R,), (".5",))),
+    ]
+    _write(api, "profile", family=_v3_family(api, members, "automatic"))
+    view = _state(api)
+    missing = view["offer_coverage"]["missing_events"]
+    assert [(row["role"], row["code"]) for row in missing] == [
+        ("LUNCH", "MISSING_EVIDENCE"), ("DINNER", "UNSUPPORTED_CONTEXT")
+    ] * 7
+    response = _preview(api)
+    assert response.status_code == 409
+    assert response.json()["code"] == view["automatic_quantity_status"] == "UNSUPPORTED_CONTEXT"
+    assert response.json()["error"] == missing[1]["message"]
+
+
+@pytest.mark.parametrize("overrides,code,explanation", [
+    ({"birth_date": "2010-01-03"}, "UNSUPPORTED_CONTEXT", "19 лет"),
+    ({"height_cm": None}, "MISSING_EVIDENCE", "рост"),
+], ids=["unsupported-age", "missing-height"])
+def test_automatic_reference_failure_before_schedule(v3_api, overrides, code, explanation):
+    api, path, _ = v3_api
+    members = [_profile_member(), _profile_member(name="B", **overrides)]
+    _write(api, "profile", family=_v3_family(api, members, "automatic"))
+    before = _facts(path)
+    response = _preview(api)
+    assert response.status_code == 409
+    failure = response.json()
+    view = _state(api)
+    assert failure["code"] == view["automatic_quantity_status"] == code
+    assert explanation in failure["error"]
+    assert view["automatic_quantity_message"] == failure["error"]
+    assert _facts(path) == before

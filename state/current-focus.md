@@ -1,4 +1,10 @@
-# Текущая задача · 29 декабря 2026
+# Текущая задача · 30 декабря 2026
+
+## 30 декабря 2026 · PC2-A · #430 review regressions
+
+[PR #430](https://github.com/Mitronomik/family-food-os/pull/430) follow-up to `c3ef019244976e24b7a720e3711c64339197b8f0`. These IDs refer to the latest review. Historical cards remain bound to event, position, supplied status and per-member ceilings. Reductions still obey preparation rules and an active replacement remains possible (P1-01). Open profiles are normalized by pinned member ID, including previously reordered settings on read, with pending schedules intact (P2-01). Profile and future schedule drafts survive either save order and buying preserves the schedule draft (P2-02). Preview and State distinguish unsupported participant contexts from missing evidence, with event-level explanations where a schedule resolves (P2-03). Exact receipt verification is unchanged (P2-04).
+
+Reproduced original SQLite failures for withdrawn assignments, reordered profiles and automatic qualification. Targeted regression tests passed locally. Node with live SQLite/API passed both draft orders and purchase. Run the Family week workflow for packaged Chromium, the full family suite and matched energy replay. Check the PR for exact-head results and review. No changes to data, solver objectives, schema, release or main. Repeated smoothies, potatoes and solo lunches, 1252 g meals and generation latency remain product follow-ups. Earlier entries are historical.
 
 ## 29 декабря 2026 · PC2-A · curated adult recipes and rotation
 

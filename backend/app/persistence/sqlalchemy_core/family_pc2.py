@@ -19,7 +19,9 @@ from app.persistence.sqlalchemy_core.meal_plan_repositories import SqlAlchemyMem
 from app.domain.meal_plans import MemberMealPatternSourceKind
 from app.services.family_catalogue import digest
 from app.services.family_events import EventError
-from app.services.family_joint_selection import SOLVER_VERSION, STRUCTURES, local_amount_audit, validate_dated_meals
+from app.services.family_joint_selection import (
+    SOLVER_VERSION, STRUCTURES, SelectionProblem, local_amount_audit, validate_dated_meals,
+)
 from app.services.family_amount_offers import audit_amount_candidates, resolve_local_offers
 from app.services.family_profiles import CommandV2, HistoryV2, ProfileV2, project_family
 from app.services.family_profiles_v3 import (
@@ -111,10 +113,24 @@ class V3Session(V2Session):
             raise Problem("Дата сохранённого расписания не совпадает с текущей неделей.")
         if self.current and self.current.pending and (not self.open_week or self.current.pending.effective_start != self.open_week.profile.start+timedelta(days=7)):
             raise Problem("Отложенное расписание недоступно.")
+        # Recover an already-staged permutation in memory without touching
+        # the immutable snapshot or committing on a read.
+        if self.current:
+            self.current = self._in_week_order(self.current)
         self.staged=bool(self.open_week and self.current and self.current.effective()!=self.open_week.profile)
         self.catalogue_pin=digest(sorted(self.available))
         self.amount_audit=local_amount_audit(self.cards)
         self.amount_audit["classes"]=audit_amount_candidates(self.cards)
+
+    def _in_week_order(self, profile):
+        """Keep amounts, member objectives and receipt recipients on the same axis."""
+        if not self.open_week:
+            return profile
+        ids = self.open_week.schedule.member_ids
+        people = {p.member_id: p for p in profile.people}
+        if len(profile.people) != len(ids) or set(people) != set(ids):
+            raise Problem("Состав открытой недели закреплён.")
+        return profile.model_copy(update={"people": [people[mid] for mid in ids]})
 
     def hold_reason(self):
         reason = super().hold_reason()
@@ -200,9 +216,9 @@ class V3Session(V2Session):
         original=self.current
         if original is None:
             self.current=self.legacy_current
-        if self.open_week and (set(p.member_id for p in payload.people)!=set(self.open_week.schedule.member_ids)
-                               or any(p.schedule.kind!="current" for p in payload.people)):
-            raise Problem("Измените расписание отдельно для следующей недели; состав открытой недели закреплён.")
+        payload = self._in_week_order(payload)
+        if self.open_week and any(p.schedule.kind != "current" for p in payload.people):
+            raise Problem("Измените расписание отдельно для следующей недели.")
         settings=self.prepare_member_settings(payload)
         refs, fixed={},{}
         prior_refs = (original.pending.refs if original.pending else original.refs) if original else None
@@ -278,8 +294,12 @@ class V3Session(V2Session):
     def _snapshot_inputs(self):
         members=self.resolve()
         for m in members:
-            if m.selection.status in REFERENCE_ERRORS:
-                raise Problem(REFERENCE_ERRORS[m.selection.status])
+            status = m.selection.status
+            if status in REFERENCE_ERRORS:
+                if self.current.serving_mode == "automatic":
+                    code = "MISSING_EVIDENCE" if status == "REFERENCE_UNAVAILABLE" else "UNSUPPORTED_CONTEXT"
+                    raise SelectionProblem(code, REFERENCE_ERRORS[status])
+                raise Problem(REFERENCE_ERRORS[status])
         if self.open_week:
             selections=self.open_week.schedule.selections
             refs=self.open_week.profile.refs
@@ -341,13 +361,28 @@ class V3Session(V2Session):
         calculate(self.cards,snapshot.projection(),self.inventory(),self.today,objectives=objectives)
         return snapshot
 
-    def validate_assignments(self,snapshot):
-        pinned={e.key:meal for e,meal in zip(self.open_week.schedule.events,self.open_week.meals,strict=True)} if self.open_week else {}
-        for event,meal in zip(snapshot.schedule.events,snapshot.meals,strict=True):
-            old=pinned.get(event.key,[])
-            for i,c in enumerate(meal):
-                if c.id not in self.available and (i>=len(old) or old[i].id!=c.id or c.id not in self.cards):
+    def validate_assignments(self, snapshot):
+        """A retired revision can only retain or reduce each saved recipient's share."""
+        week = self.open_week
+        pinned = {e.key: meal for e, meal in zip(week.schedule.events, week.meals, strict=True)} if week else {}
+        for event, meal in zip(snapshot.schedule.events, snapshot.meals, strict=True):
+            old = pinned.get(event.key, ())
+            for i, choice in enumerate(meal):
+                if choice.id in self.available:
+                    continue
+                if i >= len(old) or old[i].id != choice.id or choice.id not in self.cards:
                     raise Problem("Эта редакция блюда доступна только в сохранённой позиции открытой недели.")
+                saved = old[i]
+                if (len(saved.sizes) != len(week.schedule.member_ids)
+                        or len(choice.sizes) != len(snapshot.schedule.member_ids)):
+                    raise Problem("Уточните порции каждого участника.")
+                limits = dict(zip(week.schedule.member_ids, saved.sizes, strict=True))
+                if choice.supplied != saved.supplied or any(
+                    size > limits.get(mid, 0)
+                    for mid, size in zip(snapshot.schedule.member_ids, choice.sizes, strict=True)
+                ):
+                    raise Problem("Эта редакция блюда снята с публикации. Сохраните прежние порции "
+                                  "или замените блюдо доступным.")
 
     def present(self,state,snapshot):
         self.validate_assignments(snapshot)
@@ -410,10 +445,19 @@ class V3Session(V2Session):
                     covered_events=sum(bool(offers.events.get(e.key)) for e in needed),
                     combinations=sum(len(v) for v in offers.events.values()), policy=offers.policy,
                     missing_events=[dict(day=str(e.day), role=e.role.value, occurrence=e.occurrence,
+                                         code=offers.rejections[e.key].code,
+                                         message=offers.rejections[e.key].message,
                                          member_ids=[str(schedule.member_ids[i]) for i in schedule.cooking_indices(e)])
                                     for e in needed if not offers.events.get(e.key)])
-                if all(offers.events.get(e.key) for e in needed):
+                rejection = offers.first_rejection
+                if rejection is not None:
+                    state["automatic_quantity_status"] = rejection.code
+                    state["automatic_quantity_message"] = rejection.message
+                elif all(offers.events.get(e.key) for e in needed):
                     state["automatic_quantity_status"] = "OFFERS_AVAILABLE"
+            except SelectionProblem as exc:
+                state["automatic_quantity_status"] = exc.code
+                state["automatic_quantity_message"] = str(exc)
             except (Problem, ValueError, MealPlanPersistenceError):
                 pass
         if self.history:

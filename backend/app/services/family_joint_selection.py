@@ -8,7 +8,7 @@ manual mode uses existing user-selected serving factors, not automatic evidence.
 import json
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal as D
 from itertools import product
 from math import prod
@@ -63,11 +63,32 @@ class JointMealOffer:
 
 
 @dataclass(frozen=True)
+class OfferRejection:
+    code: str
+    message: str
+
+
+MISSING_OFFERS = OfferRejection(
+    "MISSING_EVIDENCE",
+    "Не хватает подтверждённых вариантов количеств и сочетаний. Выберите ручной режим.",
+)
+
+
+@dataclass(frozen=True)
 class JointOfferSet:
     """One server-resolved set of complete event alternatives and its version."""
     policy: str
     events: Mapping
     authority_pin: str
+    # Diagnostics for uncovered cooking events only, never authority or receipt data.
+    rejections: Mapping = field(default_factory=dict)
+
+    @property
+    def first_rejection(self) -> OfferRejection | None:
+        # A later unsupported event prevents the week even if a missing card
+        # on an earlier day is restored. Preserve schedule order within a reason.
+        return next((r for r in self.rejections.values() if r.code == "UNSUPPORTED_CONTEXT"),
+                    next(iter(self.rejections.values()), None))
 
     def pin(self):
         return digest([self.policy, self.authority_pin,
@@ -493,6 +514,8 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
                            for p in family.people)
     if any(p.allergies for p in family.people):
         eligible({}, family)
+    if offers is not None and (rejection := offers.first_rejection):
+        raise SelectionProblem(rejection.code, rejection.message)
     allowed = {}
     preferences = {}
     alternatives = []
@@ -536,7 +559,7 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
                     admitted.append((joint.components, values, _event_loss(values, event, schedule.member_ids)))
             domain = len(admitted)
             if not admitted:
-                raise SelectionProblem("MISSING_EVIDENCE", "Не хватает подтверждённых вариантов количеств и сочетаний. Выберите ручной режим.")
+                raise SelectionProblem(MISSING_OFFERS.code, MISSING_OFFERS.message)
             limited = domain > MAX_EVENT_COMBINATIONS
             if limited:
                 admitted = sorted(admitted, key=lambda c: (*c[2],

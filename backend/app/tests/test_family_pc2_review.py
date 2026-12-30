@@ -669,3 +669,124 @@ def test_manual_native_meal_rejects_duplicate_side_and_incomplete_batch(api_db):
         denied = preview(api, plan=plan)
         assert denied.status_code == 409 and "целая закладка" in denied.text
     assert facts(path) == before
+
+
+def _linked_person(row, **changes):
+    fields = ("name", "servings", "mode", "goals", "avoid", "like", "allergies", "member_id",
+              "member_token", "birth_date", "sex", "height_cm", "weight_kg", "activity_level", "goal")
+    return {**{k: row[k] for k in fields}, "schedule": current(row), **changes}
+
+
+def test_reinstalled_catalogue_cannot_expand_a_historical_assignment(api_db, monkeypatch):
+    from app import family_web
+    from app.services.family_catalogue import recipe_snapshot
+
+    api, path, _ = api_db
+    breakfast = schedule((B,), ("1",))
+    write(api, "profile", family=profile(api, [adult(schedule=breakfast),
+          adult(name="B", schedule=breakfast)]))
+    cards = state(api)["cards"]
+    refs = {c["ref"]: k for k, c in cards.items() if c.get("native_partition")}
+    ref = "apple-and-muesli-smoothie"
+    drink = refs[ref]
+    main = refs["welsh-leek-rarebit"]
+    # Also exercise a variable manual serving without the native 0/1 guard.
+    other = next(k for k, c in cards.items() if c["role"] == "drink"
+                 and not c.get("native_partition") and not c["batch"] and c["lines"]
+                 and all(line["buy"] is not None for line in c["lines"]))
+    first = candidate(preview(api).json())
+    first["meals"] = [[dict(id=main, sizes=["1", "1"])] for _ in range(7)]
+    first["meals"][0].append(dict(id=drink, sizes=["1", "0"]))
+    first["meals"][1].append(dict(id=other, sizes=["1", ".5"]))
+    save, receipt = write(api, "save", plan=first)
+    original = state(api)
+    load = family_web.load_local
+
+    def withdraw(catalogue, sources):
+        load(catalogue, sources)
+        catalogue.cards = {k: c for k, c in catalogue.cards.items() if recipe_snapshot(c)["id"] not in (drink, other)}
+
+    monkeypatch.setattr(family_web, "load_local", withdraw)
+    with TestClient(build(path), base_url="http://127.0.0.1", headers={"x-family-week": "1"}) as reopened:
+        view = state(reopened)
+        assert view["cards"][drink]["historical"] and drink not in view["allowed_by_event"][0]
+        assert view["result"]["week"] == original["result"]["week"]
+        pinned = candidate(view)
+        assert preview(reopened, plan=pinned).is_success
+        assert reopened.post("/family-api/commit", json=save).json() == receipt
+        before = facts(path)
+        # Neither the same total assigned to B, an extra 296 kcal, a larger
+        # factor, nor a move to an unpinned breakfast is authorized.
+        for sizes, index in ((["1", "1"], 0), (["0", "1"], 0), (["2", "0"], 0), (["1", "0"], 1)):
+            forged = deepcopy(pinned)
+            forged["meals"][0].pop()
+            forged["meals"][index].append(dict(id=drink, sizes=sizes))
+            response = preview(reopened, plan=forged)
+            assert response.status_code == 409 and "редакция" in response.json()["error"]
+            denied = reopened.post("/family-api/commit", json=cmd(reopened, "save", plan=forged))
+            assert denied.status_code == 409 and "редакция" in denied.json()["error"]
+            assert facts(path) == before
+        assert view["cards"][other]["historical"]
+        redistributed = deepcopy(pinned)
+        redistributed["meals"][1][1]["sizes"] = [".5", "1"]
+        assert preview(reopened, plan=redistributed).status_code == 409
+        assert reopened.post("/family-api/commit", json=cmd(reopened, "save", plan=redistributed)).status_code == 409
+        assert facts(path) == before
+        # The saved assignment remains buyable, and replacing it revokes
+        # the historical position even though the catalogue has not changed.
+        write(reopened, "buy", version=None)
+        assert state(reopened)["result"]["week"] == original["result"]["week"]
+        changed = deepcopy(pinned)
+        changed["meals"][0][1] = dict(id=refs["peach-and-raspberry-smoothie"], sizes=["1", "1"])
+        changed["meals"][1][1]["sizes"] = [".5", ".5"]
+        assert preview(reopened, plan=changed).is_success
+        write(reopened, "save", plan=changed)
+        assert preview(reopened, plan=pinned).status_code == 409
+        write(reopened, "buy", version=None)
+
+
+def test_open_automatic_profile_reorder_preserves_ids_and_pending_schedule(api_db):
+    import json
+
+    api, path, clock = api_db
+    breakfast = schedule((B,), ("1",))
+    write(api, "profile", family=profile(api, [adult(schedule=breakfast),
+          adult(name="B", sex="female", height_cm="165", weight_kg="60", schedule=breakfast)], "automatic"))
+    generated = preview(api)
+    assert generated.is_success, generated.text
+    write(api, "save", plan=candidate(generated.json()))
+    a, b = state(api)["family"]["people"]
+    write(api, "schedule", schedule=dict(schema_version=3, people={
+        b["member_id"]: schedule((B, R), (".4", ".6"), b["schedule"]["token"])}))
+    before = state(api)
+    old = facts(path)
+    a, b = before["family"]["people"]
+    command, receipt = write(api, "profile", family=profile(
+        api, [_linked_person(b), _linked_person(a)], "automatic"))
+    result = preview(api)
+    assert result.is_success, result.text
+    assert api.post("/family-api/commit", json=command).json() == receipt
+    after = state(api)
+    assert after["schedule_pending"] and after["family"]["people"] == [a, b]
+    assert after["plan"] == before["plan"]
+    assert result.json()["plan"]["trace"]["selected_offers"] == before["plan"]["trace"]["selected_offers"]
+    for table in ("family_history", "member_meal_pattern_selections", "household_members"):
+        assert old[table] == facts(path)[table]
+    # Simulate settings already stored by the earlier implementation. A read
+    # repairs only the projection, never the older receipt or persisted history.
+    with sqlite3.connect(path) as db:
+        raw = json.loads(db.execute("SELECT profile FROM family_space").fetchone()[0])
+        assert [p["member_id"] for p in raw["people"]] == [a["member_id"], b["member_id"]]
+        raw["people"].reverse()
+        db.execute("UPDATE family_space SET profile=?", (json.dumps(raw),))
+    legacy = facts(path)
+    assert state(api)["plan"] == before["plan"]
+    assert preview(api).json()["plan"]["meals"] == result.json()["plan"]["meals"]
+    assert facts(path) == legacy
+    write(api, "save", plan=candidate(result.json()))
+    write(api, "buy", version=None)
+    clock.offset = 6
+    write(api, "close", version=None)
+    next_week = state(api)["family"]["people"]
+    assert [row["member_id"] for row in next_week] == [a["member_id"], b["member_id"]]
+    assert [len(row["schedule"]["weekdays"][0]) for row in next_week] == [1, 2]

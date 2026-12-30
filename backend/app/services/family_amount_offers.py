@@ -15,7 +15,7 @@ from math import prod
 from app.services.family_catalogue import digest
 from app.services.family_week import eligible, whole_preparations
 from app.services.family_joint_selection import (
-    JointMealOffer, JointOfferSet, QuantityOffer, STRUCTURES,
+    JointMealOffer, JointOfferSet, MISSING_OFFERS, OfferRejection, QuantityOffer, STRUCTURES,
 )
 
 POLICY = "LOCAL_SOURCE_AMOUNT_OFFERS_V1"
@@ -315,26 +315,50 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
         return checked[key]
 
     prepared = [(rule, asdict(rule)) for rule in decisions]
-    records = {}
+    # Keep role/recipient scope distinct from evidence. A matching decision
+    # whose source, compatibility or amount pin fails is still in scope.
+    by_role = defaultdict(lambda: defaultdict(list))
+    for rule, payload in prepared:
+        if rule.context == "ADULT_MAINTENANCE_CONTEXT_V1" and rule.components:
+            by_role[rule.role][len(rule.components[0].factors)].append((rule, payload))
+
+    records, rejections = {}, {}
     for event in schedule.events:
         indices = tuple(schedule.cooking_indices(event))
-        qualified = []
+        records[event.key] = ()
         if not indices:
-            records[event.key] = ()
             continue
-        for rule, payload in prepared:
-            if (rule.role != event.role.value or not rule.decision_ref
-                    or not rule.compatibility_evidence or not rule.components
-                    or rule.context != "ADULT_MAINTENANCE_CONTEXT_V1"
-                    or event.role not in STRUCTURES):
-                continue
-            if any(members[i].member.id != schedule.member_ids[i]
-                   or not members[i].member.active
-                   or members[i].selection.status != "REFERENCE_ESTIMATE"
-                   or not members[i].selection.confirmation
-                   or not members[i].selection.confirmation.applies_to(members[i].member)
-                   or members[i].selection.reference is None
-                   or members[i].selection.reference.age_years < 19 for i in indices):
+        counts = by_role[event.role.value]
+        if event.role not in STRUCTURES:
+            rejections[event.key] = OfferRejection(
+                "UNSUPPORTED_CONTEXT",
+                "Автоматические порции для этого типа приёма пищи пока не поддерживаются.",
+            )
+            continue
+        if any(members[i].member.id != schedule.member_ids[i]
+               or not members[i].member.active
+               or members[i].selection.status != "REFERENCE_ESTIMATE"
+               or not members[i].selection.confirmation
+               or not members[i].selection.confirmation.applies_to(members[i].member)
+               or members[i].selection.reference is None
+               or members[i].selection.reference.age_years < 19 for i in indices):
+            rejections[event.key] = OfferRejection(
+                "UNSUPPORTED_CONTEXT",
+                "Автоматические порции доступны с 19 лет с подтверждёнными расчётными ориентирами "
+                "для поддержания веса у всех участников приёма пищи. Выберите ручные порции.",
+            )
+            continue
+        if counts and len(indices) not in counts:
+            rejections[event.key] = OfferRejection(
+                "UNSUPPORTED_CONTEXT",
+                "Для такого числа участников приёма пищи автоматические порции пока недоступны. "
+                "Выберите ручные порции.",
+            )
+            continue
+
+        qualified = []
+        for rule, payload in counts.get(len(indices), ()):
+            if not rule.decision_ref or not rule.compatibility_evidence:
                 continue
             components = tuple(qualify(d, indices)
                                for d in rule.components)
@@ -353,7 +377,9 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
             authority = dict(policy=POLICY, decision=payload, day=str(event.day),
                              role=event.role.value, occurrence=event.occurrence, recipients=scope)
             qualified.append(JointMealOffer(components, digest(authority), authority))
+        if not qualified:
+            rejections[event.key] = MISSING_OFFERS
         records[event.key] = tuple(sorted({o.evidence_pin: o for o in qualified}.values(),
                                           key=lambda x: x.evidence_pin))
     # Scope and policy changes invalidate fresh candidates even when the pool is empty.
-    return JointOfferSet(POLICY, records, digest([payload for _, payload in prepared]))
+    return JointOfferSet(POLICY, records, digest([payload for _, payload in prepared]), rejections)

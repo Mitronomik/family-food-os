@@ -33,10 +33,12 @@ function calendarDay(start,offset){const day=new Date(start+"T12:00:00Z");day.se
 async function run(fn) {
   if (busy) return;
   busy = true;
+  // Do not let a second settings edit race a pending open-week commit/reload.
+  if(v3Editing && openDated())$("setup").inert=true;
   $("status").textContent = "";
   try { await fn(); }
   catch(e) { $("status").textContent = e.message; }
-  finally { busy = false; }
+  finally { $("setup").inert=false; busy = false; }
 }
 async function request(path, data) {
   const r = await fetch("/family-api/"+path, {method:data?"POST":"GET",
@@ -108,7 +110,13 @@ function scheduleEditor(row,p){
     }else {const program=programs.find(x=>x.id===kind.value);if(program)days.append(element("p",program.opportunities.map(o=>mealRoles[o.role]+" "+fmt(+o.share*100)+"%").join(" · ")+". Применяется после подтверждения."));}
   }
   kind.onchange=()=>populate();populate();
-  row._schedule=()=>{
+  row._schedule=(acceptedOnly=false)=>{
+    // Open-week profile commits reference the accepted (possibly pending)
+    // selection. Never validate, confirm or publish the separate editor draft.
+    if(acceptedOnly){
+      if(!prior || prior.fixed_review_required)throw Error("Сначала подтвердите изменившееся расписание и питание вне дома.");
+      return {kind:"current",expected_token:prior.token,eat_out:prior.eat_out};
+    }
     if(!kind.value)throw Error("Выберите расписание каждого участника.");
     if(confirmFixed&&(prior.fixed_review_required||kind.value!=="current")&&!confirmFixed.checked)throw Error("Подтвердите питание вне дома для изменившегося расписания участника.");
     const base={expected_token:prior?.token??null,eat_out:[],confirm_eat_out:!!confirmFixed?.checked};
@@ -180,14 +188,19 @@ $("dated-mode").onclick=()=>run(()=>{
   if(!$("people").children.length)person();dirty();
 });
 $("save-schedule").onclick=()=>run(async()=>{
-  if(settingsDirty||!saved)throw Error("Сохраните другие изменения или обновите страницу.");
+  if(!openDated())throw Error("Обновите данные открытой недели.");
+  const draft=!saved&&!settingsDirty?state.plan:null;
   const people={};for(const row of $("people").children)people[row._pc1().member_id]=row._schedule();
   await request("commit",{schema_version:3,action:"schedule",key:crypto.randomUUID(),revision:state.revision,schedule:{schema_version:3,people}});
-  await load();$("status").textContent="Расписание сохранено для следующей недели.";
+  await load({keepSchedule:false,keepProfile:settingsDirty});
+  // A future-only change must not discard a preview of the current week.
+  if(draft&&!state.held_week)await preview(draft);
+  $("status").textContent="Расписание сохранено для следующей недели."+
+    (settingsDirty?" Изменения профиля ещё не сохранены.":"");
 });
 function family() {
   if(v2Editing){
-    const people=Array.from($("people").children,row=>v3Editing?{...row._pc1(),schedule:row._schedule()}:row._pc1());
+    const people=Array.from($("people").children,row=>v3Editing?{...row._pc1(),schedule:row._schedule(openDated())}:row._pc1());
     if(!people.length)throw Error("Добавьте участника.");
     return {schema_version:v3Editing?3:2,people,start:$("start").value,batch_grams:+$("batch").value||null,batch_share:$("share").value||null,...(v3Editing?{serving_mode:$("serving-mode").value}:{})};
   }
@@ -208,17 +221,22 @@ $("setup").oninput = dirty;
 $("person").onclick = ()=>{person();dirty();};
 $("setup").onsubmit = e=>{
   e.preventDefault();
+  // Future schedule inputs belong to their own action. A partially
+  // entered share must not prevent validation of the current profile.
+  if(openDated()&&Array.from($("setup").elements).some(
+      field=>!field.closest(".schedule-editor")&&!field.reportValidity()))return;
   run(async()=>{
     tab=0;
     if(v2Editing){
-      if(scheduleDirty)throw Error("Сохраните расписание отдельно для следующей недели.");
       const version=v3Editing?3:2;
       if(settingsDirty||!state.family||state.schema_version!==version){
         await request("commit",{schema_version:version,action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
         await load();
       }
       if(state.held_week)return;
-      await preview();$("settings").open=false;return;
+      await preview();$("settings").open=scheduleDirty;
+      if(scheduleDirty)$("status").textContent="Расписание следующей недели ещё не сохранено.";
+      return;
     }
     if (settingsDirty || !state.family) {
       const updated=await request("commit",{action:"profile",revision:state.revision,key:crypto.randomUUID(),family:family()});
@@ -244,6 +262,7 @@ async function edit(fn) {
 function candidate(p){return {schema_version:p.schema_version,token:p.token,meals:p.meals};}
 async function commit(action, data={}) {
   if (settingsDirty) throw Error("Сначала составьте неделю.");
+  if (scheduleDirty&&action==="close") throw Error("Перед завершением недели сохраните расписание.");
   if (!saved && action!=="save" && !(state.schema_version>=2&&action==="stock")) throw Error("Сначала сохраните неделю.");
   if(state.schema_version>=2&&action==="save")data={schema_version:state.schema_version,plan:candidate(data.plan)};
   await request("commit",{action,revision:state.revision,key:crypto.randomUUID(),...data});
@@ -464,7 +483,7 @@ function renderRecovery(){
     return {lot,kind,amount};
   });
   async function settle(all){
-    if(settingsDirty)throw Error("Сохраните настройки или обновите страницу.");
+    if(settingsDirty||scheduleDirty)throw Error("Сохраните настройки или обновите страницу.");
     const lots=all?[]:controls.map(({lot,kind,amount})=>{
       if(!kind.value||(!amount.disabled&&!amount.value))throw Error("Сверьте все партии.");
       return {lot_id:lot.lot_id,unit:lot.unit,kind:kind.value,amount:amount.disabled?null:amount.value};});
@@ -503,18 +522,34 @@ function catalog(){
 }
 $("search").oninput=catalog;
 $("catalogue").ontoggle=()=>{if ($("catalogue").open) catalog();};
-async function load(){
-  state=await request("state");cards=state.cards;saved=true;settingsDirty=false;scheduleDirty=false;earlySettlement=false;v2Editing=state.schema_version>=2;v3Editing=state.schema_version===3;
+async function load({keepSchedule=scheduleDirty,keepProfile=false}={}){
+  const next=await request("state");
+  // Move the unsubmitted controls by member ID. This retains incomplete
+  // inputs, custom days, confirmations and the original optimistic tokens.
+  const drafts=new Map();
+  if(keepSchedule||keepProfile){
+    for(const row of $("people").children)drafts.set(row._pc1().member_id,row);
+    const members=next.family?.people;
+    if(next.schema_version!==3||next.closed||!members||members.length!==drafts.size||
+        members.some(p=>!drafts.has(p.member_id)))throw Error("Состав семьи изменился. Обновите страницу.");
+  }
+  state=next;cards=state.cards;saved=true;settingsDirty=keepProfile;scheduleDirty=keepSchedule;earlySettlement=false;v2Editing=state.schema_version>=2;v3Editing=state.schema_version===3;
   $("dated-mode").hidden=!(state.schema_version===2&&state.dated_upgrade_allowed);
-  $("dated-settings").hidden=!v3Editing;$("serving-mode").value=state.family?.serving_mode||"manual";
+  $("dated-settings").hidden=!v3Editing;
+  $("generate").formNoValidate=openDated();
+  if(!keepProfile)$("serving-mode").value=state.family?.serving_mode||"manual";
   $("save-schedule").hidden=!openDated();$("person").disabled=openDated();
-  $("amount-status").textContent=v3Editing&&state.family?.serving_mode==="automatic"&&state.automatic_quantity_status==="MISSING_EVIDENCE"?"Автоматические количества пока не подтверждены. Можно сохранить индивидуальные ориентиры и использовать ручные порции.":"";
+  const unavailable=["UNSUPPORTED_CONTEXT","MISSING_EVIDENCE"].includes(state.automatic_quantity_status);
+  $("amount-status").textContent=v3Editing&&state.family?.serving_mode==="automatic"&&unavailable?
+    (state.automatic_quantity_message||"Автоматические количества пока не подтверждены. Можно сохранить индивидуальные ориентиры и использовать ручные порции."):"";
   $("reference-mode").hidden=v2Editing;$("reference-mode").disabled=!state.upgrade_allowed;
   $("reference-note").hidden=v2Editing;
   if(state.warning)$("status").textContent=state.warning;
   else if(state.stale_reference)$("status").textContent="Ориентиры сохранённой недели отличаются от текущих настроек. Составьте неделю заново для обновления.";
-  $("batch").value=state.family?.batch_grams??"";
-  $("share").value=state.family?.batch_share??"";
+  if(!keepProfile){
+    $("batch").value=state.family?.batch_grams??"";
+    $("share").value=state.family?.batch_share??"";
+  }
   $("tech").hidden=!state.technology.length;
   $("route").replaceChildren(...state.technology.map((r,i)=>option(
     [r.product_ru,r.method,r.input_basis+" → "+r.output_basis,r.technology_id].join(" · "),i)));
@@ -570,8 +605,22 @@ async function load(){
   $("start").value=state.family?.start||state.today;
   $("start").disabled=!!state.plan||state.closed||!!state.family;
   $("people").replaceChildren();
-  if(state.family) state.family.people.forEach(person);else person();
-  $("settings").open=!state.plan;
+  if(!state.family)person();
+  else for(const p of state.family.people){
+    const old=drafts.get(p.member_id);
+    if(!old){person(p);continue;}
+    if(keepProfile){
+      old.querySelector(".schedule-editor").remove();
+      scheduleEditor(old,p);
+      $("people").append(old);
+    }else{
+      const fresh=personV2(p);
+      fresh.querySelector(".schedule-editor").replaceWith(old.querySelector(".schedule-editor"));
+      fresh._schedule=old._schedule;
+      $("people").append(fresh);
+    }
+  }
+  $("settings").open=!state.plan||keepProfile||keepSchedule;
   $("catalogueTitle").textContent="Каталог · "+Object.keys(cards).length+" вариантов";
   const stocks=new Map();
   Object.values(cards).forEach(c=>c.lines.forEach(x=>stocks.set(x.stock,

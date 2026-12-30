@@ -443,6 +443,90 @@ def pc2_scenario(page, url, app):
     print("PC2 browser: canonical programme, custom 3/2, explicit manual fallback, save/reload/shopping PASS")
 
 
+def pc2_independent_drafts(page):
+    """Real v3 commits with concurrent profile and deferred schedule drafts."""
+    first = page.locator("#people .person").first
+    preference = first.get_by_label("Предпочитаю", exact=True)
+    editor = first.locator(".schedule-editor")
+    kind = editor.get_by_label("Расписание", exact=True)
+    monday = editor.locator("details").first
+    share = monday.get_by_label("Доля энергии (0–1)").first
+
+    def change_share(value):
+        if page.locator("#settings").get_attribute("open") is None:
+            page.locator("#settings summary").first.click()
+        editor.locator("summary").first.click()
+        kind.select_option("custom")
+        monday.locator("summary").click()
+        share.fill(value)
+
+    def save_week():
+        page.locator("#save").click()
+        expect(page.locator("#status")).to_have_text("Неделя сохранена")
+
+    # Schedule first. No staged preference may leak into the schedule request.
+    change_share("0.31")
+    previous = preference.input_value()
+    preference.fill("рис")
+    with page.expect_response("**/family-api/state") as scheduled:
+        page.locator("#save-schedule").click()
+    expect(page.locator("#status")).to_contain_text("Изменения профиля ещё не сохранены")
+    accepted = scheduled.value.json()["family"]["people"][0]
+    assert accepted["like"] == previous
+    assert Decimal(accepted["schedule"]["weekdays"][0][0]["share"]) == Decimal(".31")
+    expect(preference).to_have_value("рис")
+    expect(page.locator("#workspace")).to_be_hidden()
+    with page.expect_response("**/family-api/preview") as generated:
+        page.locator("#generate").click()
+    assert generated.value.ok, generated.value.text()
+    assert generated.value.json()["family"]["people"][0]["like"] == "рис"
+    expect(page.locator("#menu article")).to_have_count(3)
+    save_week()
+
+    # Profile first. Even an invalid share is independent of profile validation.
+    change_share("1.2")
+    preference.fill("курица")
+    with page.expect_response("**/family-api/preview") as profile:
+        page.locator("#generate").click()
+    assert profile.value.ok, profile.value.text()
+    expect(page.locator("#status")).to_contain_text("Расписание следующей недели ещё не сохранено")
+    expect(kind).to_have_value("custom")
+    expect(share).to_have_value("1.2")
+    candidate = profile.value.json()
+    person = candidate["family"]["people"][0]
+    assert person["like"] == "курица" and person["member_id"] == accepted["member_id"]
+    assert person["schedule"]["token"] == accepted["schedule"]["token"]
+    page.locator("#save-schedule").click()
+    expect(page.locator("#status")).to_contain_text("положительные доли")
+    share.fill("0.32")
+    with page.expect_response("**/family-api/preview") as refreshed:
+        page.locator("#save-schedule").click()
+    assert refreshed.value.ok, refreshed.value.text()
+    assert refreshed.value.json()["plan"]["meals"] == candidate["plan"]["meals"]
+    expect(page.locator("#status")).to_have_text("Расписание сохранено для следующей недели.")
+    expect(page.locator("#save")).to_be_enabled()
+    save_week()
+
+    # Buying the open week must not clear, or silently accept, another draft.
+    change_share("0.33")
+    page.get_by_text("Покупки", exact=True).click()
+    expect(page.locator("#buy")).to_be_enabled()
+    with page.expect_response("**/family-api/state") as purchased:
+        page.locator("#buy").click()
+    expect(page.locator("#status")).to_have_text("Покупки добавлены в остатки")
+    expect(share).to_have_value("0.33")
+    unchanged = purchased.value.json()["family"]["people"][0]["schedule"]
+    assert Decimal(unchanged["weekdays"][0][0]["share"]) == Decimal(".32")
+    with page.expect_response("**/family-api/state") as saved:
+        page.locator("#save-schedule").click()
+    expect(page.locator("#status")).to_have_text("Расписание сохранено для следующей недели.")
+    updated = saved.value.json()["family"]["people"][0]
+    assert updated["like"] == "курица" and updated["member_id"] == person["member_id"]
+    assert Decimal(updated["schedule"]["weekdays"][0][0]["share"]) == Decimal(".33")
+    expect(page.locator("#buy")).to_be_disabled()
+    print("PC2 independent drafts: schedule first, profile first, purchase, preserved preview PASS")
+
+
 def pc2_desktop_scenario(page, url):
     """The actual v3 family workspace, with deferred schedule and next week."""
     errors = []
@@ -469,10 +553,7 @@ def pc2_desktop_scenario(page, url):
     expect(page.get_by_text("Завершить прерванную неделю и сверить остатки", exact=True)).to_be_visible()
     page.get_by_text("Отменить досрочное завершение", exact=True).click()
     expect(page.locator("#period")).to_have_text("Неделя с 20.01.2027")
-    page.get_by_text("Покупки", exact=True).click()
-    if page.locator("#buy").is_enabled():
-        page.locator("#buy").click()
-        expect(page.locator("#buy")).to_be_disabled()
+    pc2_independent_drafts(page)
     WeekClock.offset = 34  # 26 January, last day of the saved PC2 week.
     page.reload()
     page.get_by_text("Покупки", exact=True).click()
