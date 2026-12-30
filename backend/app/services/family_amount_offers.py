@@ -5,6 +5,7 @@ Numeric completeness and native child/large-batch declarations do not admit a
 quantity. Only explicitly reviewed rules can produce an operational offer.
 """
 
+import json
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from decimal import Decimal as D
@@ -12,11 +13,17 @@ from functools import lru_cache
 from itertools import product
 from math import prod
 
-from app.services.family_catalogue import digest
-from app.services.family_week import eligible, whole_preparations
+from app.services.family_catalogue import digest, dump
+from app.services.family_joint_selection import AUTOMATIC_STRUCTURES as STRUCTURES
 from app.services.family_joint_selection import (
-    JointMealOffer, JointOfferSet, MISSING_OFFERS, OfferRejection, QuantityOffer, AUTOMATIC_STRUCTURES as STRUCTURES,
+    MISSING_OFFERS,
+    JointMealOffer,
+    JointOfferSet,
+    OfferEvidenceEncoder,
+    OfferRejection,
+    QuantityOffer,
 )
+from app.services.family_week import eligible, whole_preparations
 
 POLICY = "LOCAL_SOURCE_AMOUNT_OFFERS_V1"
 
@@ -385,7 +392,10 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
     def payload_for(rule):
         for part in rule.components:
             if id(part) not in parts:
-                parts[id(part)] = asdict(part)
+                # This copy is only for the JSON evidence. Convert Decimal to
+                # its exact text once, not for each occurrence of this rule.
+                # Qualification and calculations still use the original part.
+                parts[id(part)] = json.loads(dump(asdict(part)))
         return dict(vars(rule), components=tuple(parts[id(part)] for part in rule.components))
 
     prepared = [(rule, payload_for(rule)) for rule in decisions]
@@ -416,6 +426,7 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
                 continue
             yield components, payload
 
+    evidence = OfferEvidenceEncoder()
     menus = {}
     records, rejections = {}, {}
     for event in schedule.events:
@@ -457,10 +468,13 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
         if key not in menus:
             menus[key] = tuple(qualify_menus(*key))
         qualified = []
+        day = str(event.day)
         for components, payload in menus[key]:
-            authority = dict(policy=POLICY, decision=payload, day=str(event.day),
-                             role=event.role.value, occurrence=event.occurrence, recipients=scope)
-            qualified.append(JointMealOffer(components, digest(authority), authority))
+            authority = {
+                "policy": POLICY, "decision": payload, "day": day,
+                "role": event.role.value, "occurrence": event.occurrence, "recipients": scope,
+            }
+            qualified.append(JointMealOffer(components, evidence.pin(authority), authority))
         if not qualified:
             rejections[event.key] = MISSING_OFFERS
         records[event.key] = tuple(sorted({o.evidence_pin: o for o in qualified}.values(),

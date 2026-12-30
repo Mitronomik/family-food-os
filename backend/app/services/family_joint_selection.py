@@ -5,6 +5,7 @@ alternatives. No amount is obtained by dividing calories by recipe energy. The
 manual mode uses existing user-selected serving factors, not automatic evidence.
 """
 
+import hashlib
 import json
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
@@ -18,7 +19,14 @@ from app.domain.meal_patterns import MealRole
 from app.services.family_catalogue import digest, dump, key
 from app.services.family_events import DatedSchedule
 from app.services.family_reference_targets import Objective
-from app.services.family_week import Choice, DatedPlan, Problem, eligible, totals, whole_preparations
+from app.services.family_week import (
+    Choice,
+    DatedPlan,
+    Problem,
+    eligible,
+    totals,
+    whole_preparations,
+)
 
 # Existing local structures, not new nutritional laws. No snack or ready-food
 # admission from a guessed label. Optional components may be omitted.
@@ -70,6 +78,33 @@ class JointMealOffer:
         return tuple((o.card_id, o.sizes) for o in self.components)
 
 
+class OfferEvidenceEncoder:
+    """Canonical JSON for a single pass over a fixed set of server decisions.
+
+    Dates reuse the same decision object. Menus for one event share its
+    context. Reuse only the JSON fields, never a validity check or a pin.
+    Keep values alive alongside their encodings so object IDs cannot be recycled.
+    """
+
+    def __init__(self):
+        self._fields = {}
+
+    def _encode(self, authority):
+        if not isinstance(authority, dict) or not all(isinstance(k, str) for k in authority):
+            return dump(authority).encode()
+        fields = []
+        for name in sorted(authority):
+            value = authority[name]
+            key = name, id(value)
+            if key not in self._fields:
+                self._fields[key] = value, (dump(name) + ": " + dump(value)).encode()
+            fields.append(self._fields[key][1])
+        return b"{" + b", ".join(fields) + b"}"
+
+    def pin(self, authority):
+        return hashlib.sha256(self._encode(authority)).hexdigest()
+
+
 @dataclass(frozen=True)
 class OfferRejection:
     code: str
@@ -99,10 +134,28 @@ class JointOfferSet:
                     next(iter(self.rejections.values()), None))
 
     def pin(self):
-        return digest([self.policy, self.authority_pin,
-                       [(str(k[0]), k[1], k[2], [dict(components=[vars(c) for c in o.components], evidence_pin=o.evidence_pin,
-                                               authority=o.authority) for o in sorted(v, key=lambda x: x.evidence_pin)])
-                        for k, v in sorted(self.events.items())]])
+        # Stream the existing canonical [policy, authority_pin, events] JSON.
+        # A week-wide string and its UTF-8 copy can otherwise coexist with
+        # tens of thousands of component dictionaries. Keep only one event.
+        result = hashlib.sha256(b"[")
+        result.update(dump(self.policy).encode())
+        result.update(b", ")
+        result.update(dump(self.authority_pin).encode())
+        result.update(b", [")
+        for index, ((day, role, occurrence), offers) in enumerate(sorted(self.events.items())):
+            if index:
+                result.update(b", ")
+            entries = [
+                {
+                    "components": [vars(c) for c in offer.components],
+                    "evidence_pin": offer.evidence_pin,
+                    "authority": offer.authority,
+                }
+                for offer in sorted(offers, key=lambda x: x.evidence_pin)
+            ]
+            result.update(dump([str(day), role, occurrence, entries]).encode())
+        result.update(b"]]")
+        return result.hexdigest()
 
     def _matching_receipts(self, event, meal):
         """Only exact, current whole-event decisions can authorize assignments."""
@@ -716,6 +769,7 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
     preferences = {}
     alternatives = []
     evaluated_offers = {}
+    evidence = OfferEvidenceEncoder()
     domains, limited_events, evaluated = [], 0, 0
     for event in schedule.events:
         indices = schedule.cooking_indices(event)
@@ -734,7 +788,7 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
             scope = (event.role, indices, tuple((a.member_id, a.energy_target, a.source)
                                                 for a in event.attendees))
             for joint in offers.events.get(event.key, ()):
-                if not joint.authority or joint.evidence_pin != digest(joint.authority):
+                if not joint.authority or joint.evidence_pin != evidence.pin(joint.authority):
                     continue
                 cache_key = (scope, joint.components)
                 if cache_key in evaluated_offers:
