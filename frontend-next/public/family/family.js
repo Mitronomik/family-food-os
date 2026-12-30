@@ -391,12 +391,23 @@ function renderMenu() {
         panel.append(select,button("Применить",()=>edit(next=>{
           if (!select.value) throw Error("Выберите блюдо.");
           const chosen=cards[select.value], entry=next.meals[index][k];
-          if (chosen.batch) {
-            const scale=chosen.output && p.batch_grams?p.batch_grams/chosen.output:null;
-            const requested=scale || +p.batch_share || Number(prompt("Введите долю исходной партии на одну базовую порцию. Выход, г — "+fmt(chosen.output)));
-            if (!requested) throw Error("Без указанной доли партии прежнее блюдо сохранено.");
-            entry.sizes=p.people.map((a,i)=>dated&&!participants.includes(p.schedule.member_ids[i])?"0":(+a.servings*requested).toFixed(3));
-          } else if (c.batch) entry.sizes=p.people.map((a,i)=>dated&&!participants.includes(p.schedule.member_ids[i])?"0":a.servings);
+          if (chosen.batch || c.batch) {
+            let share;
+            if (chosen.batch) {
+              const scale=chosen.output && p.batch_grams?p.batch_grams/chosen.output:null;
+              share=scale || +p.batch_share || Number(prompt("Введите долю исходной партии на одну базовую порцию. Выход, г — "+fmt(chosen.output)));
+              if (!(share>0)) throw Error("Без указанной доли партии прежнее блюдо сохранено.");
+            }
+            // Attendance alone does not assign an optional dish. Keep explicit zeros.
+            entry.sizes=entry.sizes.map((size,i)=>{
+              if (!(+size>0) || (dated&&!participants.includes(p.schedule.member_ids[i]))) return "0";
+              const servings=p.people[i].servings;
+              if (!chosen.batch) return servings;
+              const amount=(+servings*share).toFixed(3);
+              if (!(+amount>0)) throw Error("Доля партии слишком мала. Укажите большую долю.");
+              return amount;
+            });
+          }
           entry.id=select.value;
           entry.supplied={};
         })),button("Отмена",render,"light"));

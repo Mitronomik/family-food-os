@@ -1,5 +1,9 @@
 # Текущая задача · 30 декабря 2026
 
+## 30 декабря 2026 · #430 · Manual recipients and early settlement
+
+Check [#430](https://github.com/Mitronomik/family-food-os/pull/430) on its latest head for P2-04 and §7. Review both manual replacement directions and the separate early-close path against the packaged browser logs. Preserve normal close and the existing PC2 comparison scope. No merge or release authorization.
+
 ## 30 декабря 2026 · #430 · Nutrition after rotation
 
 [Additional profiles and bounded retry](../docs/family-food/pc2-household-work.md#additional-profile-checks-and-v6). Starting from `51121042`, the 85/55 mixed regression exposed a 1211.536 kcal gap. V6 reopened compact choices and reduced it to 225.926, preserving the original 80/60 weeks. Six SQLite scenarios now have seven primary day combinations each and lower combined energy gaps, peaks, bread, juice and kitchen batches than v4. Full weeks have zero comparable macro distances. Mixed weeks cover 90% energy only. Shopping rows fell on five of six, increasing 131→133 on mixed 85/55. Individual errors can rise and some components still repeat. Check exact-head CI and independent review in #430. No release or merge approval.

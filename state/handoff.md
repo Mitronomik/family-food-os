@@ -1,3 +1,7 @@
+## 30 декабря 2026 · #430 · Manual recipients and early settlement
+
+The [browser scenarios](../scripts/family_week_browser.py) use a separate SQLite week for P2-04. Verify a side for A only through portion → quarter batch → portion, then explicit B and removal. The early-close test buys stock, changes both schedules, records one actual use and one counted remainder and checks every lot again after reload and next Preview. Keep the existing cancellation and normal-close cases. See [#430](https://github.com/Mitronomik/family-food-os/pull/430) for exact-head checks and limitations.
+
 ## 30 декабря 2026 · #430 · Nutrition after rotation
 
 [Additional profiles and bounded retry](../docs/family-food/pc2-household-work.md#additional-profile-checks-and-v6). Starting from `51121042`, the 85/55 mixed regression exposed a 1211.536 kcal gap. V6 reopened compact choices and reduced it to 225.926, preserving the original 80/60 weeks. Six SQLite scenarios now have seven primary day combinations each and lower combined energy gaps, peaks, bread, juice and kitchen batches than v4. Full weeks have zero comparable macro distances. Mixed weeks cover 90% energy only. Shopping rows fell on five of six, increasing 131→133 on mixed 85/55. Individual errors can rise and some components still repeat. Check exact-head CI and independent review in #430. No release or merge approval.

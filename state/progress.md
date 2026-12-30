@@ -1,3 +1,7 @@
+## 30 декабря 2026 · #430 · Manual recipients and early settlement
+
+Reproduced both directions in Chromium on parent `2ba6703f`. A quarter batch for A alone became two portions, moving B’s lunch from 291 to 452 kcal and demand from one to two tubers. The reverse change assigned B another quarter batch. UI conversions now retain zero assignments. Local Chromium and SQLite verified event, day and week nutrients including unknown values, exact Shopping, explicit reassignment and removal. A separate early close changed two of 65 lots and applied the new 14-event schedule after rollover. No change to solver, data, API or persistence. [PR #430](https://github.com/Mitronomik/family-food-os/pull/430) tracks final CI.
+
 ## 30 декабря 2026 · #430 · Nutrition after rotation
 
 [Additional profiles and bounded retry](../docs/family-food/pc2-household-work.md#additional-profile-checks-and-v6). Starting from `51121042`, the 85/55 mixed regression exposed a 1211.536 kcal gap. V6 reopened compact choices and reduced it to 225.926, preserving the original 80/60 weeks. Six SQLite scenarios now have seven primary day combinations each and lower combined energy gaps, peaks, bread, juice and kitchen batches than v4. Full weeks have zero comparable macro distances. Mixed weeks cover 90% energy only. Shopping rows fell on five of six, increasing 131→133 on mixed 85/55. Individual errors can rise and some components still repeat. Check exact-head CI and independent review in #430. No release or merge approval.
