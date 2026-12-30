@@ -491,6 +491,56 @@ def test_reviewed_classes_compile_only_explicit_alternatives(api_db, monkeypatch
     assert preview(api).status_code == 409
 
 
+def _household_work(cards, meals, shopping, masses):
+    """Recount the native fixture directly, without calling the solver's scoring code."""
+    from collections import Counter
+
+    # Separate accompaniments only. Never infer a bread or juice from a title.
+    bread = {"SR28-18001-99", "SR28-28306-68", "SR28-18029-139"}
+    juice = {"SR28-09135-253", "SR28-09442-249"}
+    # These source measures are served as purchased. Baking a potato, mixing
+    # a smoothie or assembling a salad still counts as kitchen preparation.
+    ready = bread | juice | {"SR28-01102-250", "SR28-01077-244", "SR28-12155-28",
+                             "SR28-20037-202", "SR28-20445-158"}
+    embedded = {"welsh-leek-rarebit", "chicken-and-spinach-burritos", "open-sardine-sandwich-chilli",
+                "evesham-egg-muffins", "fruity-french-toast", "vegetable-wrap", "salmon-red-onion-and-sweet-pepper-wraps"}
+    components, batches = Counter(), Counter()
+    labels_units = set()
+    lines = 0
+    for meal in meals:
+        for choice in meal:
+            card = cards[choice["id"]]
+            count = sum(map(D, choice["sizes"])) / D(card["base"])
+            assert count == int(count) > 0
+            components[card["ref"]] += 1
+            batches[card["ref"]] += int(count)
+            lines += len(card["lines"])
+            labels_units.update((line["name"], line["unit"]) for line in card["lines"])
+    # The fixture has no stock. Matching labels and units are a diagnostic
+    # only, never permission to pool differently identified purchase lines.
+    assert labels_units == {(row["name"], row["unit"]) for row in shopping}
+    assert len(shopping) == len({row["stock"] for row in shopping})
+    assert all(D(row["buy"]) > 0 for row in shopping)
+    served = [g for meal in masses for g in meal if g]
+    return {
+        "rows": len(shopping),
+        "labels_units": len(labels_units),
+        "lines": lines,
+        "batches": sum(batches.values()),
+        "kitchen_batches": sum(batches[r] for r in batches.keys() - ready),
+        "kitchen_components": sum(components[r] for r in components.keys() - ready),
+        "ready_measures": sum(batches[r] for r in ready),
+        "bread": sum(components[r] for r in bread),
+        "juice": sum(components[r] for r in juice),
+        "with_bread": sum(any(cards[c["id"]]["ref"] in bread | embedded for c in meal) for meal in meals),
+        "bread_measures": sum(batches[r] for r in bread),
+        "juice_measures": sum(batches[r] for r in juice),
+        "peak_g": max(served),
+        "total_g": sum(served),
+        "ge900": sum(g >= 900 for g in served),
+    }
+
+
 @pytest.mark.parametrize("mixed", [False, True], ids=["full_home", "three_vs_two"])
 def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     """Use the installed public catalogue. Only the household and clock are fixtures."""
@@ -511,7 +561,7 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     assert coverage["covered_events"] == coverage["required_events"] == 21
     assert not coverage["missing_events"]
     cards = view["cards"]
-    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == len(authority.NATIVE_PINS) == 41
+    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == len(authority.NATIVE_PINS) == 43
     with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
         session = session_for(scope.adapter_connection)
         settings, members, dated, objectives = session._snapshot_inputs()
@@ -535,11 +585,11 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     assert plan["serving_mode"] == "automatic" and trace["origin"] == "GENERATED"
     assert len(trace["selected_offers"]) == 21 and not trace["limited_events"]
     stats = trace["joint_days"]
-    assert trace["version"] == "local-dated-finite-v4"
+    assert trace["version"] == "local-dated-finite-v5"
     assert len(stats["frontier_widths"]) == 7 and all(stats["frontier_widths"])
     assert stats["limited_days"] == 7 and trace["search"] == "BOUNDED_LOCAL"
-    assert trace["event_domains"] == [478, 110 if mixed else 498, 508] * 7
-    assert stats["evaluated"] + stats["omitted"] == 7 * 478 * (110 if mixed else 498) * 508
+    assert trace["event_domains"] == [682, 138 if mixed else 656, 688] * 7
+    assert stats["evaluated"] + stats["omitted"] == 7 * 682 * (138 if mixed else 656) * 688
     assert stats["evaluated"] <= 7 * (16 * 16 * 2 + 4**3)
     print("Joint day search", stats)
     assert facts(path) == before
@@ -587,15 +637,29 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
         masses.append(grams)
         menus.append(tuple(cards[c["id"]]["ref"] for c in meal))
     print("Per-member meal masses", masses, "source menus", menus)
-    assert max(map(max, masses)) < 1000
+    work = _household_work(cards, plan["meals"], result["shopping"], masses)
+    print("HOUSEHOLD_WORK", "3/2" if mixed else "3/3", work)
+    # V4 baselines from 501f905f. Check actual independent Shopping output
+    # and kitchen batches as well as total preparations and ready portions.
+    before_work = {
+        "rows": (179, 125), "labels_units": (144, 109),
+        "batches": (83, 85), "kitchen_batches": (50, 44),
+        "bread": (11, 12), "juice": (6, 5), "with_bread": (15, 18),
+        "kitchen_components": (37, 33),
+        "bread_measures": (17, 17), "juice_measures": (10, 8),
+        "total_g": (30763, 25553),
+    }
+    for metric, previous in before_work.items():
+        assert work[metric] < previous[int(mixed)], metric
+    assert max(map(max, masses)) < 900
     assert len(set(menus[1::3])) == 7
     assert len(set(m[0] for m in menus[1::3])) >= 4
     assert all(a[0] != b[0] for a, b in zip(menus[1::3], menus[4::3]))
     assert sum(any(ref.endswith("-smoothie") for ref in m) for m in menus) <= 3
     assert sum(any(ref.startswith("SR28-11674-") for ref in m) for m in menus) <= 3
     assert all(lunch != dinner for _, lunch, dinner in triples)
-    prior_week = ("325.581", "370.67") if mixed else ("946.09", "266.70")
-    prior_days = ("327.415", "370.67") if mixed else ("946.09", "543.90")
+    prior_week = ("121.581", "232.67") if mixed else ("675.09", "243.70")
+    prior_days = ("171.083", "241.05") if mixed else ("675.09", "307.50")
     for i in range(2):
         assert abs(D(result["week_delta"][i][0])) <= D(prior_week[i])
         assert sum(abs(D(day[i][0])) for day in result["day_delta"]) <= D(prior_days[i])
@@ -628,7 +692,8 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
                   [m.model_dump(mode="json") for m in snapshot.members],
                   snapshot.schedule.model_dump(mode="json"), snapshot.catalogue_pin]
         old = snapshot.model_dump(mode="json", exclude={"solver_version"})
-        for version in ("local-dated-finite-v1", "local-dated-finite-v2", "local-dated-finite-v3"):
+        for version in ("local-dated-finite-v1", "local-dated-finite-v2", "local-dated-finite-v3",
+                        "local-dated-finite-v4"):
             if not version.endswith("v1"):
                 old["solver_version"] = version
             restored = WeekSnapshotV3.model_validate(old)
@@ -648,9 +713,18 @@ def test_native_amounts_fail_closed_on_drift_exclusions_and_partial_batches(api_
     api, _, _ = api_db
     cards = {key: c for key, c in state(api)["cards"].items() if c.get("native_partition")}
     assert len(cards) == len(authority.NATIVE_PINS)
-    for name in ("молочные", "пшеница", "глютен", "грецкий орех"):
+    for name in ("молочные", "пшеница", "глютен", "грецкий орех", "рис"):
         family = Family(start=START, people=[Person(name="A", servings=1, goals=[None] * 4, avoid=name)])
         assert not eligible(cards, family)
+    for ref, grams, macros in (
+        ("SR28-20037-202", "202", ["248", "5.54", "1.95", "51.67"]),
+        ("SR28-20445-158", "158", ["205", "4.25", "0.44", "44.51"]),
+    ):
+        rice = cards[authority.NATIVE_PINS[ref][0]]
+        assert rice["output"] == grams and rice["macros"] == macros
+        line, = rice["lines"]
+        assert line["qty"] == line["buy"] == grams and line["unit"] == "g"
+        assert "готовый к употреблению" in line["name"]
     seen = set()
     for rule in authority.reviewed_decisions():
         for part in rule.components:
@@ -857,9 +931,19 @@ def test_automatic_offer_reuse_is_request_local(api_db, monkeypatch):
     assert api.post("/family-api/preview", json=request).status_code == 409
 
 
-def test_v4_preserves_all_prior_whole_menu_decisions():
+def test_v5_preserves_all_prior_whole_menu_decisions():
     old = authority.compile_decision_classes(authority.APPROVED_LOCAL_CLASSES[:11])
     assert len(old) == 621
     assert digest([asdict(d) for d in old]) == "04c4cc42769ba5647013e115ba878a9ca81112b3289c875399398be0d14b12ae"
     current = authority.reviewed_decisions()
-    assert len(current) == 1594 and set(old) <= set(current)
+    previous = authority.compile_decision_classes(authority.APPROVED_LOCAL_CLASSES[:23])
+    assert len(previous) == 1594
+    assert digest([asdict(d) for d in previous]) == "2711db1f064385745a4d876ce2bffc64156ff22128322b427b6cb8d7d59f97ad"
+    assert len(current) == 2164 and set(old) <= set(previous) <= set(current)
+    for rule in set(current) - set(previous):
+        primary, *others = [part.ref for part in rule.components]
+        if primary in {"thai-style-noodles-with-gingered-pork", "beef-chop-suey", "tomato-and-tuna-pasta"}:
+            assert "vietnamese-crunchy-peanut-salad" not in others
+        if any(ref in {"SR28-20037-202", "SR28-20445-158"} for ref in others):
+            assert others[0] in {"SR28-20037-202", "SR28-20445-158"}
+            assert not any(ref in {"SR28-18001-99", "SR28-28306-68", "SR28-18029-139"} for ref in others)

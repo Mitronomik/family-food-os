@@ -31,10 +31,12 @@ STRUCTURES = {
 AUTOMATIC_STRUCTURES = {
     **STRUCTURES,
     MealRole.BREAKFAST: ("breakfast", "side", "drink"),
-    MealRole.LUNCH: ("main", "side", "soup", "drink"),
+    MealRole.LUNCH: ("main", "side", "soup", "salad", "drink"),
 }
-SOLVER_VERSION = "local-dated-finite-v4"
+SOLVER_VERSION = "local-dated-finite-v5"
 MAX_EVENT_COMBINATIONS = 512
+# V5 needs room for 688 qualified dinners. Manual bounds are unchanged.
+MAX_AUTOMATIC_COMBINATIONS = 704
 SHORTLIST = 7
 PASSES = 2
 
@@ -379,6 +381,49 @@ def native_meal_grams(cards, components):
                  for i in range(len(components[0].sizes)))
 
 
+# Exact references for ready accompaniments. A title or a substring cannot
+# establish a group, a quantity or eligibility.
+_BREAD = frozenset({"SR28-18001-99", "SR28-28306-68", "SR28-18029-139"})
+_JUICE = frozenset({"SR28-09135-253", "SR28-09442-249"})
+_ROTATION_GROUPS = (
+    frozenset({"SR28-11674-173", "SR28-11674-299"}),
+    frozenset({"apple-and-muesli-smoothie", "peach-and-raspberry-smoothie"}),
+)
+
+
+def _workload(cards, components, history):
+    """Ranking proxies only. Actual purchases still use exact stock identities."""
+    effort = new_lines = bread = juice = 0
+    for part in components:
+        card = cards[part.card_id]
+        bread += card["ref"] in _BREAD
+        juice += card["ref"] in _JUICE
+        # Count a multi-ingredient batch twice and a single-ingredient batch once.
+        batches = sum(part.sizes) / D(card["base"])
+        effort += batches * (2 if len(card["lines"]) > 1 else 1)
+        if not history[part.card_id]:
+            new_lines += len(card["lines"])
+    return effort, new_lines, bread, juice
+
+
+def _menu_repeats(cards, components, history):
+    return history[_menu_key(components)] if cards[components[0].card_id]["role"] == "main" else 0
+
+
+_FREQUENT_SIDES = _BREAD | {"SR28-01102-250", "SR28-20037-202", "SR28-20445-158"}
+
+
+def _rotate(rows, cards, history, comparable):
+    # This narrows only the search beam. Never empty a role or revoke an offer.
+    frequent = _FREQUENT_SIDES if comparable else _BREAD
+    varied = [r for r in rows if all(history[o.card_id] < (3 if cards[o.card_id]["ref"] in frequent else 5)
+                                     for o in r[0])]
+    for refs in _ROTATION_GROUPS:
+        if sum(n for k, n in history.items() if k in cards and cards[k]["ref"] in refs) >= 2:
+            varied = [r for r in varied if all(cards[o.card_id]["ref"] not in refs for o in r[0])] or varied
+    return varied or rows
+
+
 def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, tie, stats, cards, previous):
     """Find a non-dominated day for two scored people on known finite offers.
 
@@ -421,38 +466,38 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
         return tuple((o.card_id, o.sizes, o.evidence_pin) for o in row[0])
 
     domain = prod(map(len, groups))
-    masses = {}
-
-    def load(row):
-        if row[0] not in masses:
-            masses[row[0]] = max(native_meal_grams(cards, row[0]))
-        return masses[row[0]]
-
     bounded = domain > MAX_DAY_ROWS and all(
         cards[o.card_id].get("native_partition") and cards[o.card_id].get("output")
         for group in groups for row in group for o in row[0]
     )
-    ordered = []
-    for group in groups:
-        ranked = sorted(group, key=lambda row: (row[2], identity(row)))
-        if bounded:
-            top = max(map(load, ranked))
-
-            def priority(row):
-                repeat = sum(history[o.card_id] + (o.card_id in previous) for o in row[0])
-                solo = history[_menu_key(row[0])] if 0 in row[0][0].sizes else 0
-                return row[2][1] + (load(row) / top) ** 4 / 8 + D(repeat) / 32 + solo
-
-            ranked.sort(key=priority)
-
-        ordered.append(ranked)
+    ordered = [sorted(group, key=lambda row: (row[2], identity(row))) for group in groups]
     if bounded:
-        # Allocate the limited beam to the lighter five sixths of this day's
-        # whole menus. This is a relative search preference, not a gram limit
-        # or evidence of suitability. Never remove a role or change eligibility.
+        # Keep the lighter three quartiles relative to today's choices where
+        # possible. A large meal can still be selected when alternatives run out.
+        masses = {row[0]: max(native_meal_grams(cards, row[0])) for group in groups for row in group}
         scale = max(masses.values())
-        compact = sorted(masses.values())[len(masses) * 5 // 6]
-        ordered = [[r for r in group if load(r) <= compact] or group for group in ordered]
+        compact = sorted(masses.values())[len(masses) * 3 // 4]
+        costs = {}
+
+        def priority(row):
+            parts = row[0]
+            costs[parts] = _workload(cards, parts, history)
+            effort, new_lines, bread, juice = costs[parts]
+            repeat = sum(history[o.card_id] + (o.card_id in previous) for o in parts)
+            # With comparable macros, balance rotation against the narrower set
+            # of in-range days. Energy-only days put more weight on reuse.
+            return (row[2][1] + (masses[parts] / scale) ** 4 / 8 + D(repeat) / (64 if intervals else 256)
+                    + _menu_repeats(cards, parts, history) + (parts[0].card_id in yesterday)
+                    + D(new_lines) / (128 if intervals else 160) + effort / 64 + D(bread) / (16 if intervals else 24)
+                    + D(juice) / 16)
+
+        for j, group in enumerate(ordered):
+            ranked = [r for r in group if masses[r[0]] <= compact] or group
+            ranked.sort(key=priority)
+            if 0 in ranked[0][0][0].sizes:
+                # A solo lunch has fewer distinct primary dishes.
+                ranked.sort(key=lambda r: history[r[0][0].card_id] > 1)
+            ordered[j] = _rotate(ranked, cards, history, bool(intervals))
         ordered[:-1] = [g[:PREFIX_WIDTH] for g in ordered[:-1]]
     elif not intervals and domain > MAX_DAY_ROWS:
         # Keep the largest event whole: a dinner can offset an earlier
@@ -478,6 +523,12 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
         primaries[row[0][0].card_id] |= 1 << i
     fresh = sum(1 << i for i, row in enumerate(ordered[-1])
                 if not history[_menu_key(row[0])] and row[0][0].card_id not in yesterday)
+    # The same history counts cards, tagged menus and daily tuples of primary IDs.
+    used_endings = defaultdict(int)
+    if bounded:
+        for main_ids in history:
+            if isinstance(main_ids, tuple) and len(main_ids) == len(groups) and main_ids[0] != "meal":
+                used_endings[main_ids[:-1]] |= primaries.get(main_ids[-1], 0)
     feasible = []
     for prefix in product(*(range(len(g)) for g in ordered[:-1])):
         mask = (1 << len(ordered[-1])) - 1
@@ -487,11 +538,13 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
             if not mask:
                 break
         if bounded and mask:
-            if not intervals:
-                distinct = mask
-                for j, p in enumerate(prefix):
-                    distinct &= ~primaries[ordered[j][p][0][0].card_id]
-                mask = (distinct & fresh) or distinct or mask
+            # A different side or recipient need not make a new primary day.
+            first = tuple(ordered[j][p][0][0].card_id for j, p in enumerate(prefix))
+            distinct = mask
+            for card_id in first:
+                distinct &= ~primaries[card_id]
+            novel = distinct & ~used_endings.get(first, 0)
+            mask = (novel & fresh) or novel or (distinct & fresh) or distinct or mask
             need = [targets[i] - sum(sums[j][p][i][0] for j, p in enumerate(prefix)) for i in people]
             best = _nearest_day(mask, targets, need, energy_index)
             leader = (mask & -mask).bit_length() - 1
@@ -558,12 +611,18 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
         mains = [row[0][0].card_id for row in rows]
         if bounded:
             ids = [o.card_id for row in rows for o in row[0]]
-            peak = max(map(load, rows))
+            peak = max(masses[row[0]] for row in rows)
             repeats = (sum(history[m] + (m in previous) for m in ids)
                        + 2 * (len(ids) - len(set(ids))) + 2 * sum(history[m] for m in mains))
-            solo = sum(history[_menu_key(row[0])] for row in rows if 0 in row[0][0].sizes)
-            return (len(mains) - len(set(mains)), solo, sum(m in yesterday for m in mains),
-                    history[tuple(mains)], axes[0] + axes[2] + D(repeats) / 4096 + (peak / scale)**6 / 32,
+            reused = sum(_menu_repeats(cards, row[0], history) for row in rows)
+            effort, new_lines, bread, juice = map(sum, zip(*(costs[row[0]] for row in rows), strict=True))
+            # On energy-only days use the additional latitude to avoid the
+            # same accompaniment twice. Never infer partial-day macro targets.
+            duplicates = 0 if intervals else len(ids) - len(set(ids))
+            burden = (D(repeats) / 4096 + (peak / scale)**6 / 64 + D(new_lines) / (2048 if intervals else 4096)
+                      + effort / 1024 + D(bread + juice) / 512)
+            return (len(mains) - len(set(mains)), reused, sum(m in yesterday for m in mains),
+                    history[tuple(mains)], duplicates, (axes[0] + axes[2]) * 4 + burden,
                     sum(losses), tuple(map(tie, rows)))
         return (len(mains) - len(set(mains)), sum(m in yesterday for m in mains),
                 history[tuple(mains)], sum(history[m] for m in mains) if intervals else 0,
@@ -678,11 +737,11 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
             domain = len(admitted)
             if not admitted:
                 raise SelectionProblem(MISSING_OFFERS.code, MISSING_OFFERS.message)
-            limited = domain > MAX_EVENT_COMBINATIONS
+            limited = domain > MAX_AUTOMATIC_COMBINATIONS
             if limited:
                 admitted = sorted(admitted, key=lambda c: (*c[2],
                     -sum(preferences[o.card_id, o.sizes] for o in c[0]),
-                    tuple((o.card_id, o.sizes, o.evidence_pin) for o in c[0])))[:MAX_EVENT_COMBINATIONS]
+                    tuple((o.card_id, o.sizes, o.evidence_pin) for o in c[0])))[:MAX_AUTOMATIC_COMBINATIONS]
             alternatives.append(admitted)
             domains.append(domain)
             limited_events += int(limited)

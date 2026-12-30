@@ -111,6 +111,8 @@ NATIVE_PINS = {
     'SR28-18029-139': ('c3b105231e86b3f5341de5bab2f54a18a76ebbaa9fa412cb634cd67fd09dd31d', '3cf12673502f26e4d7b6dc887c834369cb222f30edb25ac675cfab9d64051ba5', 1, 139),
     'mushroom-and-spring-onion-omelette': ('8e2beef5590eedccca7229779ab092598b9c5cb4ca4ec0640d0dc83735db9c97', '140507ce37552f85530410188aaa952e0ea49fc7958e9fd8e2748048c897078a', 1, 310),
     'SR28-12155-28': ('42300c4ac8c4941ffb797bc81a914b7b704a468618b4de396704196fa5014028', '3c00510ba681ffe7fd40a44c514c4022639d1711a3ed4ecdeb102505d5e871b8', 1, 28),
+    'SR28-20037-202': ('c2973ec10f5df33753f2871bb3871b1610904a5991d36a396296c032364b0db2', 'ffb4b02de77cb43707f37a1a0f57b9c998da90f2ee479605da05aa735c756ba9', 1, 202),
+    'SR28-20445-158': ('e85387555b8d4288e8b6da86afaeadc0dae35295689b2ecb97a7634c6cdf1c74', 'bb846dedeceae76737e4e2e0f2f04bd5e7cb91c9a4aede40ab18d77263b72b97', 1, 158),
 }
 
 
@@ -153,13 +155,17 @@ def _native_classes():
     individual = (*lunch, "vegetable-wrap", "ham-leek-and-parmesan-frittata", "pizza-topped-chicken")
     ordinary = (*individual, *stuffed, "salmon-red-onion-and-sweet-pepper-wraps",
                 "sweet-and-sour-pork", "chinese-steamed-trout")
-    filled = (*burrito, *squash, "thai-style-noodles-with-gingered-pork",
-              "beef-chop-suey", "tomato-and-tuna-pasta")
+    # Do not pair the new noodle/pasta plates with another noodle dish.
+    pasta = ("thai-style-noodles-with-gingered-pork", "beef-chop-suey", "tomato-and-tuna-pasta")
+    filled = (*burrito, *squash, *pasta)
+    noodle_salad, salmon_salad = substantial
     bread = ("SR28-18001-99", "SR28-28306-68", "SR28-18029-139")
     beverages = ("SR28-01102-250", "SR28-01077-244", "SR28-09135-253", "SR28-09442-249")
     loaves = optional(*bread)[1:]
     cups = optional(*beverages)[1:]
     omelette = "mushroom-and-spring-onion-omelette"
+    grains = ("SR28-20037-202", "SR28-20445-158")
+    rice = optional(*grains)[1:]
     eggs = (breakfast[0], omelette)
     plain = ("ham-leek-and-parmesan-frittata", "pizza-topped-chicken")
     plates = (*plain, *stuffed, "sweet-and-sour-pork", "chinese-steamed-trout")
@@ -200,6 +206,24 @@ def _native_classes():
         group("DINNER", "PLATE_BREAD", (*plates, "quick-chicken-korma", "turkey-and-chickpea-curry"), loaves),
         group("DINNER", "BREAD_PULSE_SALAD", (*plain, *stuffed, "chinese-steamed-trout"), loaves,
               (option("chickpea-and-tuna-salad", "11"),)),
+        group("LUNCH", "COMPACT_SALAD", (*ordinary, *burrito, *squash), (None,), substantial),
+        group("LUNCH", "PASTA_SALAD", pasta, (None,), (salmon_salad,)),
+        group("LUNCH", "PLATE_CRUNCH", (*stuffed, "chinese-steamed-trout", "sweet-and-sour-pork"),
+              (*loaves, *side[1:]), (noodle_salad,)),
+        group("DINNER", "PAIR_SALAD", (*burrito, *squash, "quick-chicken-korma"), (None,), substantial),
+        group("DINNER", "PASTA_SALAD", pasta, (None,), (salmon_salad,)),
+        group("DINNER", "PLATE_CRUNCH", (*stuffed, "chinese-steamed-trout", "sweet-and-sour-pork"),
+              (*loaves, *side[1:]), (noodle_salad,)),
+        group("BREAKFAST", "EGGS_RICE", eggs, rice, (None, *cups)),
+        group("LUNCH", "SOLO_RICE", plain, tuple(option(r, "1") for r in grains),
+              (None, *(option(b, "1") for b in beverages)), mask="1"),
+        group("LUNCH", "RICE_PLATE", plates, rice, (None, *substantial)),
+        group("DINNER", "RICE_PLATE", (*plates, "quick-chicken-korma", "turkey-and-chickpea-curry"),
+              rice, (None, *substantial)),
+        group("LUNCH", "SOLO_SMOOTHIE", individual, (None, option(walnuts, "1")),
+              (option("apple-and-muesli-smoothie", "1"),), mask="1"),
+        group("BREAKFAST", "GRAIN_MILK", grain, optional(walnuts)[1:],
+              tuple(option(b, m) for b in beverages[:2] for m in ("10","01"))),
     )
 
 
