@@ -413,19 +413,24 @@ class V3Session(V2Session):
         if snapshot.profile.serving_mode == "automatic":
             offers = self._offers(snapshot.schedule, snapshot.members, plan)
             alternatives, grams = [], []
-            measured = {}
+            # The resolver reuses the same immutable component tuple across
+            # dates. Share its JSON projection only within this response, never
+            # the event's admission, position, receipt or evidence.
+            projected = {}
             for event in snapshot.schedule.events:
                 choices, weights = [], []
                 for joint in offers.events.get(event.key, ()):
-                    # resolve_local_offers checked exclusions per actual recipient
-                    # against this same snapshot, including optional components.
-                    if all(o.card_id in self.available for o in joint.components):
-                        if joint.components not in measured:
-                            amounts = native_meal_grams(self.cards, joint.components)
-                            measured[joint.components] = list(map(str, amounts)) if amounts else None
-                        weights.append(measured[joint.components])
-                        choices.append([dict(id=o.card_id,sizes=[str(x) for x in o.sizes],supplied={})
-                                        for o in joint.components])
+                    parts = joint.components
+                    if not all(o.card_id in self.available for o in parts):
+                        continue
+                    key = id(parts)  # offers holds the tuples for this whole pass
+                    if key not in projected:
+                        amounts = native_meal_grams(self.cards, parts)
+                        meal = [{"id": o.card_id, "sizes": list(map(str, o.sizes)), "supplied": {}} for o in parts]
+                        projected[key] = meal, list(map(str, amounts)) if amounts else None
+                    meal, grams_per_person = projected[key]
+                    choices.append(meal)
+                    weights.append(grams_per_person)
                 alternatives.append(choices)
                 grams.append(weights)
                 by_event.append(sorted({c["id"] for meal in choices for c in meal}))

@@ -579,6 +579,10 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
         assert all(all(x > 0 for x in meal[0].sizes) for meal in legacy.meals)
     response = preview(api)
     assert response.is_success, response.text
+    wire_size = int(response.headers["content-length"])
+    assert response.headers["content-encoding"] == "gzip"
+    assert wire_size < len(response.content) // 5
+    print("PC2 Preview bytes (JSON / gzip)", len(response.content), wire_size)
     data = response.json()
     plan, result = data["plan"], data["result"]
     trace = plan["trace"]
@@ -960,6 +964,99 @@ def test_open_automatic_profile_reorder_preserves_ids_and_pending_schedule(api_d
     assert [len(row["schedule"]["weekdays"][0]) for row in next_week] == [1, 2]
 
 
+def _unstreamed_pin(offers):
+    """Reference encoding from #431, including sort order and all evidence."""
+    events = [
+        (str(day), role, occurrence, [asdict(o) for o in sorted(rows, key=lambda x: x.evidence_pin)])
+        for (day, role, occurrence), rows in sorted(offers.events.items())
+    ]
+    return digest([offers.policy, offers.authority_pin, events])
+
+
+def test_offer_pin_uses_exact_legacy_bytes():
+    from app.services.family_joint_selection import (
+        JointMealOffer,
+        JointOfferSet,
+        QuantityOffer,
+    )
+
+    empty = JointOfferSet('Проверка "версии"', {}, "пакет")
+    assert empty.pin() == _unstreamed_pin(empty)
+    component = QuantityOffer("блюдо", (D("1.000"), D(0)), "порция")
+    meal = JointMealOffer((component,), "z", {"масса": D("1.00"), "ref": 'abc"\\'})
+    rows = (meal, replace(meal, evidence_pin="a"))
+    offered = replace(empty, events={(START, B, 2): rows, (START, B, 1): ()})
+    assert offered.pin() == _unstreamed_pin(offered)
+    before = offered.pin()
+    meal.authority["масса"] = D(1)
+    assert before != offered.pin() == _unstreamed_pin(offered)
+
+
+def test_repeated_evidence_fields_keep_exact_authority():
+    from app.services.family_joint_selection import OfferEvidenceEncoder
+
+    decision = {"name": 'Каша, "тест"', "grams": (D("1.000"), D("0.5"))}
+    first = {"decision": decision, "day": "2027-01-06", "recipients": ["A", "B"]}
+    cases = [
+        first,
+        dict(first, day="2027-01-07"),
+        dict(first, recipients=["B", "A"]),
+        dict(first, decision={**decision, "grams": (D(1), D("0.5"))}),
+        {**first, 'extra"field': None},
+    ]
+    encoder = OfferEvidenceEncoder()
+    pins = [encoder.pin(case) for case in cases]
+    assert pins == [digest(case) for case in cases]
+    assert len(set(pins)) == len(cases)
+    decision["name"] = "Изменено"
+    assert OfferEvidenceEncoder().pin(first) == digest(first) != pins[0]
+
+
+def _assert_week_transport(compressed, plain):
+    # TestClient transparently decodes gzip. Content-Length counts the wire bytes.
+    assert compressed.status_code == plain.status_code == 200
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert "content-encoding" not in plain.headers
+    for response in (compressed, plain):
+        assert response.headers["cache-control"] == "no-store"
+        assert "accept-encoding" in response.headers["vary"].lower()
+    assert compressed.content == plain.content
+    assert int(plain.headers["content-length"]) == len(plain.content)
+    assert int(compressed.headers["content-length"]) < len(plain.content) // 2
+
+
+def test_week_encoding_and_legacy_receipts(api_db, monkeypatch):
+    from app.services.family_joint_selection import JointOfferSet
+
+    api, path, _ = api_db
+    rules = _test_rules(state(api)["cards"])
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", ())
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS", rules)
+    write(api, "profile", family=profile(api, [adult(), adult(name="B")], "automatic"))
+    request = {"schema_version": 3, "revision": state(api)["revision"]}
+    before = facts(path)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(JointOfferSet, "pin", _unstreamed_pin)
+        plain = api.post("/family-api/preview", json=request, headers={"Accept-Encoding": "identity"})
+    encoded = api.post("/family-api/preview", json=request, headers={"Accept-Encoding": "br, GZip;q=1, identity;q=0"})
+    _assert_week_transport(encoded, plain)
+    assert facts(path) == before
+
+    # A proposal from the previous encoding must still save and reopen exactly.
+    data = plain.json()
+    write(api, "save", plan=candidate(data))
+    before = facts(path)
+    reopened = api.get("/family-api/state", headers={"Accept-Encoding": "gzip"})
+    opted_out = api.get("/family-api/state", headers={"Accept-Encoding": "gzip;q=0, identity"})
+    _assert_week_transport(reopened, opted_out)
+    assert reopened.json()["plan"] == data["plan"]
+    assert reopened.json()["joint_alternatives"] == data["joint_alternatives"]
+    assert reopened.json()["joint_grams"] == data["joint_grams"]
+    stale = api.post("/family-api/preview", json=request, headers={"Accept-Encoding": "gzip"})
+    assert stale.status_code == 409 and "content-encoding" not in stale.headers
+    assert facts(path) == before
+
+
 def test_automatic_offer_reuse_is_request_local(api_db, monkeypatch):
     """Count complete resolutions, not machine-dependent milliseconds."""
     from app.persistence.sqlalchemy_core import family_pc2
@@ -982,8 +1079,9 @@ def test_automatic_offer_reuse_is_request_local(api_db, monkeypatch):
     generated = api.post("/family-api/preview", json=request)
     assert generated.is_success and len(calls) == 1
     trace = generated.json()["plan"]["trace"]
-    assert calls[0].pin() == trace["offer_set_pin"]
+    assert calls[0].pin() == _unstreamed_pin(calls[0]) == trace["offer_set_pin"]
     assert calls[0].authority_pin == digest([asdict(rule) for rule in rules])
+    assert all(o.evidence_pin == digest(o.authority) for rows in calls[0].events.values() for o in rows)
     assert len({r["evidence_pin"] for r in trace["selected_offers"]}) == 21
     save = api.post("/family-api/commit", json=dict(
         **request, action="save", key=str(uuid4()), plan=candidate(generated.json())))

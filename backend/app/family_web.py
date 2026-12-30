@@ -1,7 +1,9 @@
 """Local-only entry point to the weekly workspace."""
+import gzip
+import os
+import re
 from datetime import date
 from decimal import Decimal
-import os
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -13,20 +15,23 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from app.db.config import DatabaseConfig, REPOSITORY_ROOT
+from app.db.config import REPOSITORY_ROOT, DatabaseConfig
 from app.db.migrations import apply_migrations
 from app.persistence.sqlalchemy_core.engine import create_sqlite_engine
-from app.persistence.sqlalchemy_core.family_week import Store, install
 from app.persistence.sqlalchemy_core.family_reference import Reference
-from app.services.family_local import process
-from app.services.family_catalogue import Catalogue, dump
-from app.services.family_week import Family, Plan, Problem, Request as Input
-from app.services.family_sources import load_local
-from app.services.family_profiles import CommandV2, PreviewV2
-from app.services.family_profiles_v3 import CommandV3, PreviewV3
+from app.persistence.sqlalchemy_core.family_week import Store, install
+from app.persistence.sqlalchemy_core.meal_pattern_composition import (
+    create_meal_pattern_catalogue_service,
+)
 from app.seed.meal_patterns import load_seed_entries
 from app.seed.planner_energy_allocation_v04 import load_planner_energy_allocation_seeds
-from app.persistence.sqlalchemy_core.meal_pattern_composition import create_meal_pattern_catalogue_service
+from app.services.family_catalogue import Catalogue, dump
+from app.services.family_local import process
+from app.services.family_profiles import CommandV2, PreviewV2
+from app.services.family_profiles_v3 import CommandV3, PreviewV3
+from app.services.family_sources import load_local
+from app.services.family_week import Family, Plan, Problem
+from app.services.family_week import Request as Input
 
 
 class Preview(Input):
@@ -53,13 +58,39 @@ class Command(Input):
 
 def _week_payload(data):
     # V3Session.present emits these server-resolved choices as JSON primitives
-    # (string ids and sizes, empty supplied maps). Keep their position and skip
-    # a recursive conversion of thousands of already-encoded alternatives.
+    # (string ids and sizes, empty supplied maps, string weights or null).
+    # Skip recursive conversion of both positionally aligned arrays.
     if "joint_alternatives" not in data:
         return jsonable_encoder(data, custom_encoder={Decimal: str})
-    payload = jsonable_encoder(dict(data, joint_alternatives=None), custom_encoder={Decimal: str})
+    payload = jsonable_encoder(dict(data, joint_alternatives=None, joint_grams=None),
+                               custom_encoder={Decimal: str})
     payload["joint_alternatives"] = data["joint_alternatives"]
+    payload["joint_grams"] = data["joint_grams"]
     return payload
+
+
+def _accepts_gzip(request: Request) -> bool:
+    # Require explicit gzip support. Respect a zero quality even when
+    # another encoding or a wildcard is also present.
+    for header in request.headers.getlist("accept-encoding"):
+        for token in header.split(","):
+            match = re.fullmatch(r"gzip(?:\s*;\s*q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?", token.strip(), re.IGNORECASE)
+            if match:
+                return Decimal(match[1] or "1") > 0
+    return False
+
+
+def _week_response(request: Request, response: Response) -> Response:
+    # Only large, fully materialized week responses. Leave other routes
+    # (including errors, writes and static files) and the JSON schema alone.
+    if len(response.body) < 32768:
+        return response
+    response.headers.add_vary_header("Accept-Encoding")
+    if _accepts_gzip(request):
+        response.body = gzip.compress(response.body, compresslevel=1, mtime=0)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = str(len(response.body))
+    return response
 
 
 def build(path: Path, sources: Path | None = None):
@@ -118,12 +149,12 @@ def build(path: Path, sources: Path | None = None):
         return RedirectResponse("/family/")
 
     @app.get("/family-api/state")
-    def state():
+    def state(request: Request):
         state = dict(store.read(), technology=catalogue.technology, retained=catalogue.retained,
                      profiles=len(reference.foods) if reference else 0)
         cards = state.pop("cards")
         payload = _week_payload(state)
-        return Response(dump(dict(payload,cards=cards)), media_type="application/json")
+        return _week_response(request, Response(dump(dict(payload, cards=cards)), media_type="application/json"))
 
     if reference:
         @app.get("/family-api/foods")
@@ -144,14 +175,14 @@ def build(path: Path, sources: Path | None = None):
         return jsonable_encoder(result, custom_encoder={Decimal: str})
 
     @app.post("/family-api/preview")
-    def preview(body: Preview | PreviewV2 | PreviewV3):
+    def preview(request: Request, body: Preview | PreviewV2 | PreviewV3):
         if isinstance(body, Preview) and body.plan and (body.family.people != body.plan.people or body.family.start != body.plan.start
                           or body.family.batch_grams != body.plan.batch_grams
                           or body.family.batch_share != body.plan.batch_share):
             raise Problem("Профиль изменился. Сформируйте меню заново.")
         payload = _week_payload(store.read(body))
         # A plain dict would make FastAPI traverse the alternatives again.
-        return JSONResponse(payload) if "joint_alternatives" in payload else payload
+        return _week_response(request, JSONResponse(payload)) if "joint_alternatives" in payload else payload
 
     @app.post("/family-api/commit")
     def commit(body: Command | CommandV2 | CommandV3):
@@ -163,9 +194,10 @@ def build(path: Path, sources: Path | None = None):
 
 
 def main():
-    import uvicorn
     import webbrowser
     from threading import Timer
+
+    import uvicorn
 
     os.umask(0o077)
     os.environ["AI_ENABLED"] = "false"
