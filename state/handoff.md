@@ -1,3 +1,11 @@
+## 30 декабря 2026 · PC2-B · Правка одного блюда
+
+После [слияния #430](https://github.com/Mitronomik/family-food-os/pull/430) базовый коммит — `67069e038ea9294459d4edc50936a019bdb7cdb2`. Ветка `codex/pc2-b-components` продолжает [контракт #429](../docs/family-food/pc2-joint-planner-contract.md). Проверить на текущем HEAD GitHub Actions и независимое ревью. Предыдущие записи об открытом #430 и ранних ограничениях пула ниже относятся к истории.
+
+В [семейном интерфейсе](../frontend-next/public/family/family.js) автоматические правки выбирают одно полное предложение для события. Без подходящего предложения кнопка недоступна, всё сочетание можно выбрать отдельно. [Сценарий Chromium](../scripts/family_week_browser.py) проверяет гарнир Б и напиток А, отмену, замену без нового получателя, возврат исходного расчёта на мобильном экране и сохранение с повторным открытием на десктопе. Использовать временную SQLite и синтетические профили. Для проверки запустить `python scripts/family_week_browser.py` из корня собранного пакета с установленным Chromium Playwright.
+
+Список всех сочетаний строится при раскрытии. Объём ответа и время работы решателя требуют отдельной оценки. Никаких новых разрешений на порции, изменений данных, API, БД или выпуска. Полная приёмка PC2 остаётся открытой.
+
 ## 30 декабря 2026 · #430 · Manual recipients and early settlement
 
 The [browser scenarios](../scripts/family_week_browser.py) use a separate SQLite week for P2-04. Verify a side for A only through portion → quarter batch → portion, then explicit B and removal. The early-close test buys stock, changes both schedules, records one actual use and one counted remainder and checks every lot again after reload and next Preview. Keep the existing cancellation and normal-close cases. See [#430](https://github.com/Mitronomik/family-food-os/pull/430) for exact-head checks and limitations.

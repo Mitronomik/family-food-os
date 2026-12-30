@@ -1,3 +1,7 @@
+## 30 декабря 2026 · PC2-B · Правка автоматического меню
+
+[#430](https://github.com/Mitronomik/family-food-os/pull/430) слит в `67069e03`. Обе проверки на main успешны. В `codex/pc2-b-components` добавлены точечные правки по полным серверным предложениям, явные получатели перед подтверждением и отложенное построение списка сочетаний. В [проверке Chromium](../scripts/family_week_browser.py) затронуты мобильный режим 3/2 и десктоп 2/2 с пересчётом КБЖУ и покупок. Расчёт, допуски и хранение не менялись. [Передача работы](handoff.md).
+
 ## 30 декабря 2026 · #430 · Manual recipients and early settlement
 
 Reproduced both directions in Chromium on parent `2ba6703f`. A quarter batch for A alone became two portions, moving B’s lunch from 291 to 452 kcal and demand from one to two tubers. The reverse change assigned B another quarter batch. UI conversions now retain zero assignments. Local Chromium and SQLite verified event, day and week nutrients including unknown values, exact Shopping, explicit reassignment and removal. A separate early close changed two of 65 lots and applied the new 14-event schedule after rollover. No change to solver, data, API or persistence. [PR #430](https://github.com/Mitronomik/family-food-os/pull/430) tracks final CI.

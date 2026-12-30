@@ -353,6 +353,88 @@ def pc1_desktop_scenario(page, url):
     print("PC1 desktop: 1440x900, saved manual mode, explicit reference re-entry, generate/save/reload/shopping PASS")
 
 
+def pc2_automatic_components(page, generated, *, remove):
+    """Start with B's side, then add and switch only A's drink."""
+    breakfast = page.locator("#menu article").first
+    options = generated["joint_alternatives"][0]
+    drinks = page.evaluate("""() => Object.values(cards).filter(
+        c => ["SR28-01102-250","SR28-01077-244"].includes(c.ref))""")
+    assert len(drinks) == 2
+    side_ids = page.evaluate("() => Object.values(cards).filter(c => c.role==='side').map(c => c.id)")
+    first, second = drinks
+    # Match the entire prefix, not merely a recipe or a side ID.
+    base_index, added, switched = next(
+        (i, a, b) for i, m in enumerate(options)
+        if len(m) == 2 and m[1]["id"] in side_ids and m[1]["sizes"] == ["0", "1"]
+        for a, one in enumerate(options) if one[:-1] == m and one[-1]["id"] == first["id"]
+        and one[-1]["sizes"] == ["1", "0"]
+        for b, two in enumerate(options) if two[:-1] == m and two[-1]["id"] == second["id"]
+        and two[-1]["sizes"] == ["1", "0"]
+    )
+    whole = breakfast.get_by_text("Изменить весь приём", exact=True)
+    choice = breakfast.get_by_label("Подтверждённое сочетание")
+    if not choice.is_visible():
+        whole.click()
+    choice.select_option(str(base_index))
+    base = preview_after(page, breakfast.get_by_text("Применить сочетание", exact=True).click)
+    assert base["plan"]["meals"][0] == options[base_index]
+    expect(choice).to_have_count(0)
+
+    def needs(data):
+        return {r["stock"]: (Decimal(r["need"]), Decimal(r["buy"])) for r in data["result"]["shopping"]}
+
+    def check(data, index, drink):
+        assert data["plan"]["meals"] == [options[index], *base["plan"]["meals"][1:]]
+        for period in ("week", "days"):
+            before, after = base["result"][period], data["result"][period]
+            if period == "days":
+                assert before[1:] == after[1:]
+                before, after = before[0], after[0]
+            assert before[1] == after[1]
+            assert [Decimal(y) - Decimal(x) for x, y in zip(before[0], after[0], strict=True)] == [
+                Decimal(v) for v in drink["macros"]
+            ]
+        expected = needs(base)
+        line, = drink["lines"]
+        extra = Decimal(line["buy"])
+        need, buy = expected.get(line["stock"], (0, 0))
+        expected[line["stock"]] = (need + extra, buy + extra)
+        assert not data["result"]["unknown"] and needs(data) == expected
+
+    add = breakfast.get_by_text("+ Дополнение", exact=True)
+    add.click()
+    breakfast.get_by_text("Отмена", exact=True).click()
+    expect(add).to_be_visible()
+    add.click()
+    field = breakfast.get_by_label("Дополнительное блюдо")
+    field.select_option(str(added))
+    label = field.locator("option:checked").inner_text().split(" · Итого")[0]
+    a, b = base["plan"]["people"]
+    assert first["title"] in label and a["name"] + " × 1" in label and b["name"] + " ×" not in label
+    expect(breakfast.locator("p[aria-live]")).to_contain_text(label)
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    check(preview_after(page, breakfast.get_by_text("Добавить", exact=True).click), added, first)
+    row = breakfast.locator(".row").nth(2)
+    row.get_by_text("Заменить", exact=True).click()
+    field = row.get_by_label("Блюдо на замену")
+    indices = field.locator("option").evaluate_all("opts => opts.map(opt => Number(opt.value))")
+    assert switched in indices
+    for i in indices:
+        assert options[i][:-1] == options[base_index] and options[i][-1]["sizes"] == ["1", "0"]
+        assert options[i][-1]["id"] != first["id"]
+    field.select_option(str(switched))
+    expect(row.locator("p[aria-live]")).to_contain_text(second["title"])
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    check(preview_after(page, row.get_by_text("Применить", exact=True).click), switched, second)
+    if remove:
+        restored = preview_after(page, row.get_by_text("Убрать", exact=True).click)
+        assert restored["plan"]["meals"] == base["plan"]["meals"]
+        assert restored["result"] == base["result"]
+    print("PC2 automatic components: B side retained, A drink added/replaced, macros and Shopping PASS")
+    if not remove:
+        return lambda data: check(data, switched, second)
+
+
 def pc2_scenario(page, url, app):
     """Dated manual fallback and actual participant scopes after PC1 close."""
     errors = []
@@ -415,6 +497,9 @@ def pc2_scenario(page, url, app):
     breakfast = page.locator("#menu article").first
     mass_summary = breakfast.locator("p").filter(has_text="Всего с напитками")
     expect(mass_summary).to_be_visible()
+    expect(page.locator("#menu option")).to_have_count(0)
+    whole = breakfast.get_by_text("Изменить весь приём", exact=True)
+    whole.click()
     choice = breakfast.get_by_label("Подтверждённое сочетание")
     replacement = "1" if choice.input_value() == "0" else "0"
     label = choice.locator("option").nth(int(replacement)).inner_text()
@@ -424,10 +509,13 @@ def pc2_scenario(page, url, app):
         breakfast.get_by_text("Применить сочетание", exact=True).click()
     assert edited.value.ok, edited.value.text()
     assert edited.value.json()["plan"]["meals"][0] != automatic["meals"][0]
+    page.wait_for_function("() => !busy")
+    whole.click()
     expect(choice).to_have_value(replacement)
     selected = edited.value.json()["joint_grams"][0][int(replacement)]
     for grams in selected:
         expect(mass_summary).to_contain_text(f"{grams} г")
+    pc2_automatic_components(page, edited.value.json(), remove=True)
     page.locator("#settings summary").first.click()
     page.locator("#serving-mode").select_option("manual")
     started = perf_counter()
@@ -583,15 +671,41 @@ def pc2_desktop_scenario(page, url):
         page.locator("#generate").click()
     assert generated.value.ok, generated.value.text()
     assert len(generated.value.json()["plan"]["trace"]["selected_offers"]) == 14
+    page.wait_for_function("() => !busy")
+    check_saved = pc2_automatic_components(page, generated.value.json(), remove=False)
     expect(page.locator("#menu")).to_contain_text("Порции по исходным картам")
     page.locator("#save").click()
     expect(page.locator("#status")).to_have_text("Неделя сохранена")
-    page.reload()
+    with page.expect_response("**/family-api/state") as reopened:
+        page.reload()
+    check_saved(reopened.value.json())
+    expect(page.locator("#menu")).to_contain_text("Порции по исходным картам сохранены")
     expect(page.locator("#period")).to_have_text("Неделя с 27.01.2027")
     expect(page.locator("#menu article")).to_have_count(2)
     assert not errors, errors
     expect(page.locator("#menu")).to_contain_text("Порции по исходным картам")
+    pc2_decimal_reopen(page, url, reopened.value.json())
     print("PC2 desktop: automatic save/reload, deferred schedule, cancel settlement, purchases/normal close/next week PASS")
+
+
+def pc2_decimal_reopen(page, url, data):
+    """The API can persist 1.000 while the corresponding offer uses 1."""
+    from uuid import uuid4
+
+    plan = {key: data["plan"][key] for key in ("schema_version", "token", "meals")}
+    assert Decimal(plan["meals"][0][0]["sizes"][0]) == 1
+    plan["meals"][0][0]["sizes"][0] = "1.000"
+    response = page.request.post(
+        url.removesuffix("family/") + "family-api/commit", headers={"X-Family-Week": "1"},
+        data={"action": "save", "schema_version": 3, "key": str(uuid4()), "revision": data["revision"], "plan": plan},
+    )
+    assert response.ok, response.text()
+    with page.expect_response("**/family-api/state") as restored:
+        page.reload()
+    assert restored.value.json()["plan"]["meals"][0] == plan["meals"][0]
+    breakfast = page.locator("#menu article").first
+    expect(breakfast.get_by_text("Всего с напитками", exact=False)).to_be_visible()
+    expect(breakfast.locator(".row").nth(2).get_by_text("Убрать", exact=True)).to_be_visible()
 
 
 def preview_after(page, action):

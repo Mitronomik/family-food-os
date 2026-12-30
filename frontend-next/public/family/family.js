@@ -326,6 +326,92 @@ function detail(c,d) {
   }
   $("recipe").showModal(); $("recipe").scrollTop=0;
 }
+// Each action selects one complete offer for this event. Never combine offers or
+// calculate an amount here. Preview still validates the entire proposed week.
+function automaticChoices(p,index){
+  const meal=p.meals[index], options=state.joint_alternatives?.[index]||[];
+  const weights=state.joint_grams?.[index]||[];
+  const portions=i=>weights[i]?.flatMap((g,j)=>+g?[p.people[j].name+" "+fmt(g)+" г"]:[]).join(" · ");
+  const assigned=c=>c.sizes.flatMap((x,i)=>+x?[p.people[i].name+" × "+fmt(x)]:[]).join(", ");
+  const same=(a,b)=>a.id===b.id && a.sizes.length===b.sizes.length &&
+    a.sizes.every((x,j)=>+x===+b.sizes[j]) && !Object.keys(b.supplied).length;
+  const current=options.findIndex(other=>other.length===meal.length && other.every((c,k)=>same(c,meal[k])));
+  const apply=i=>edit(next=>{
+    if(!options[i])throw Error("Выберите сочетание.");
+    next.meals[index]=structuredClone(options[i]);
+  });
+  const additions=[], replacements=meal.map(()=>[]), removals=[];
+  if(current>=0)options.forEach((other,i)=>{
+    // Ordered roles are unique. Skip the first difference and require an
+    // identical suffix, including every zero for non-recipients.
+    const delta=other.length-meal.length;
+    if(Math.abs(delta)>1)return;
+    let k=0;
+    while(k<Math.min(meal.length,other.length) && same(other[k],meal[k]))k++;
+    if(delta===0 && k===meal.length)return;
+    for(let j=k+(delta>0?0:1);j<meal.length;j++){
+      if(!same(other[j+delta],meal[j]))return;
+    }
+    if(delta<0){
+      if(k>0)removals[k]=i;
+    }else if(delta>0){
+      if(k>0)additions.push([i,other[k]]);
+    }else{
+      const a=meal[k], b=other[k];
+      if(a.id!==b.id && cards[a.id].role===cards[b.id].role &&
+          a.sizes.length===b.sizes.length && a.sizes.every((x,j)=>(+x>0)===(+b.sizes[j]>0))){
+        replacements[k].push([i,b]);
+      }
+    }
+  });
+
+  // A native select can clip the names and amounts on a narrow phone.
+  function offerField(parent,title,items,selected){
+    const select=selectField(parent,title,items,selected);
+    const description=element("p");
+    description.setAttribute("aria-live","polite");
+    select.onchange=()=>{description.textContent=select.selectedOptions[0]?.text||"";};
+    select.onchange();
+    parent.append(description);
+    return select;
+  }
+  function picker(caption,choices,title,action){
+    const open=button(caption,()=>{
+      const panel=element("div");
+      panel.style.minWidth="0";
+      const items=choices.map(([i,c])=>[String(i),roles[cards[c.id].role]+" · "+cards[c.id].title+
+        " · "+assigned(c)+(weights[i]?" · Итого "+portions(i):"")]);
+      const select=offerField(panel,title,items,items[0][0]);
+      panel.append(button(action,()=>apply(select.value)),button("Отмена",()=>{panel.replaceWith(open);open.focus();},"light"));
+      open.replaceWith(panel);
+      select.focus();
+    },"light");
+    return open;
+  }
+  return {
+    row(parent,k){
+      if(replacements[k].length)parent.append(picker("Заменить",replacements[k],"Блюдо на замену","Применить"));
+      if(removals[k]!=null)parent.append(button("Убрать",()=>apply(removals[k]),"light"));
+    },
+    footer(box){
+      if(weights[current])box.append(element("p","Всего с напитками · "+portions(current)));
+      if(additions.length)box.append(picker("+ Дополнение",additions,"Дополнительное блюдо","Добавить"));
+      if(!options.length || (options.length===1 && current>=0))return;
+      const all=element("details");
+      all.append(element("summary","Изменить весь приём"));
+      all.ontoggle=()=>{
+        if(!all.open)return;
+        all.ontoggle=null;
+        const select=offerField(all,"Подтверждённое сочетание",options.map((other,i)=>[
+          String(i),(weights[i]?portions(i)+" · ":"")+other.map(c=>cards[c.id].title+" · "+assigned(c)).join(" + ")
+        ]),String(current));
+        all.append(button("Применить сочетание",()=>apply(select.value),"light"));
+      };
+      box.append(all);
+    }
+  };
+}
+
 function renderMenu() {
   const root=$("menu"), p=state.plan, r=state.result;
   const summary=element("div",null,"macro");
@@ -360,6 +446,7 @@ function renderMenu() {
     box.append(element("h2",title));
     const participants=dated?e.attendees.filter(a=>a.source==="COOK_RECIPE").map(a=>a.member_id):[];
     if(dated)box.append(...e.attendees.map(a=>element("small",p.people[p.schedule.member_ids.indexOf(a.member_id)].name+" · "+(a.source==="EAT_OUT"?"вне дома, состав неизвестен":"дома · ориентир "+fmt(a.energy_target)+" ккал"))));
+    const automatic=dated&&participants.length&&p.serving_mode==="automatic"?automaticChoices(p,index):null;
     r.dishes.filter(d=>d.index===index).forEach((d,k)=>{
       const c=cards[d.id], row=element("div",null,"row");
       const label=element("span");
@@ -413,26 +500,14 @@ function renderMenu() {
         })),button("Отмена",render,"light"));
         replace.replaceWith(panel); filter.focus();
       },"light");
+      automatic?.row(row,k);
       if(!dated||p.serving_mode==="manual")row.append(replace);
       if (p.meals[index].length>1&&(!dated||p.serving_mode==="manual"&&k>0)) row.append(button("Убрать",()=>edit(next=>next.meals[index].splice(k,1)),"light"));
       box.append(row,controls);
     });
-    if(dated&&participants.length&&p.serving_mode==="automatic"){
-      box.append(element("small","Порции по исходным картам. Индивидуальная пригодность не проверена. Подтвердите количества при сохранении недели."));
-      const options=state.joint_alternatives?.[index]||[];
-      const weights=state.joint_grams?.[index]||[];
-      const current=options.findIndex(meal=>meal.length===p.meals[index].length && meal.every((c,j)=>{
-        const savedChoice=p.meals[index][j];
-        return c.id===savedChoice.id && c.sizes.every((x,i)=>+x===+savedChoice.sizes[i]);
-      }));
-      const portions=i=>weights[i]?.flatMap((g,j)=>+g?[p.people[j].name+" "+fmt(g)+" г"]:[]).join(" · ");
-      if(weights[current])box.append(element("p","Всего с напитками · "+portions(current)));
-      if(options.length>1){
-        const select=selectField(box,"Подтверждённое сочетание",options.map((meal,i)=>[
-          String(i),(weights[i]?portions(i)+" · ":"")+meal.map(c=>cards[c.id].title+" · "+c.sizes.join(" / ")).join(" + ")
-        ]),String(current));
-        box.append(button("Применить сочетание",()=>edit(next=>{next.meals[index]=structuredClone(options[+select.value]);}),"light"));
-      }
+    if(automatic){
+      box.append(element("small",saved?"Порции по исходным картам сохранены. Индивидуальная пригодность не проверена.":"Порции по исходным картам. Индивидуальная пригодность не проверена. Подтвердите количества при сохранении недели."));
+      automatic.footer(box);
     }
     if(dated&&participants.length&&p.serving_mode==="manual"){
       const structure={BREAKFAST:["breakfast","drink"],LUNCH:["main","side","soup"],DINNER:["main","side","salad"]}[e.role]||[];
