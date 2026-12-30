@@ -560,3 +560,27 @@ def test_automatic_reference_failure_before_schedule(v3_api, overrides, code, ex
     assert explanation in failure["error"]
     assert view["automatic_quantity_message"] == failure["error"]
     assert _facts(path) == before
+
+
+def test_unknown_optional_protein_does_not_break_next_day_or_become_zero():
+    h, a, b = uuid4(), uuid4(), uuid4()
+    details = tuple(detail(h, m, roles=(B, R), shares=(".5", ".5")) for m in (a, b))
+    goals = tuple(Objective(D(x), D(y)) for x, y in ((2000, 2000), (50, 100), (5, 20), (40, 80)))
+    obj = (goals, goals)
+    schedule = compile_schedule(START, h, (a, b), details, obj)
+    cards = {k: card(k, role, 1000, "25") for k, role in (
+        ("first", "breakfast"), ("usual", "breakfast"), ("main", "main"))}
+    cards["first"]["macros"][1] = None
+    offers = {}
+    for event in schedule.events:
+        cid = "main" if event.role == R else "first" if event.day == START else "usual"
+        part = QuantityOffer(cid, (D(1), D(1)), "TEST")
+        evidence = dict(test_only=cid)
+        offers[event.key] = (JointMealOffer((part,), digest(evidence), evidence),)
+    result = solve(cards, family(2), schedule=schedule, objectives=obj,
+                   offers=JointOfferSet("TEST_ONLY", offers, "TEST_ONLY"))
+    values, _ = calculate(cards, result.plan, [], START, objectives=obj)
+    for i in range(2):
+        assert values["day_delta"][0][i][1] is None
+        assert values["day_delta"][1][i][1] == 0
+        assert values["week_delta"][i][:2] == [D(0), None]

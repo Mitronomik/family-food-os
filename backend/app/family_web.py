@@ -51,6 +51,17 @@ class Command(Input):
     plan: Plan | None = None
 
 
+def _week_payload(data):
+    # V3Session.present emits these server-resolved choices as JSON primitives
+    # (string ids and sizes, empty supplied maps). Keep their position and skip
+    # a recursive conversion of thousands of already-encoded alternatives.
+    if "joint_alternatives" not in data:
+        return jsonable_encoder(data, custom_encoder={Decimal: str})
+    payload = jsonable_encoder(dict(data, joint_alternatives=None), custom_encoder={Decimal: str})
+    payload["joint_alternatives"] = data["joint_alternatives"]
+    return payload
+
+
 def build(path: Path, sources: Path | None = None):
     config = DatabaseConfig(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +122,7 @@ def build(path: Path, sources: Path | None = None):
         state = dict(store.read(), technology=catalogue.technology, retained=catalogue.retained,
                      profiles=len(reference.foods) if reference else 0)
         cards = state.pop("cards")
-        payload = jsonable_encoder(state, custom_encoder={Decimal: str})
+        payload = _week_payload(state)
         return Response(dump(dict(payload,cards=cards)), media_type="application/json")
 
     if reference:
@@ -138,7 +149,9 @@ def build(path: Path, sources: Path | None = None):
                           or body.family.batch_grams != body.plan.batch_grams
                           or body.family.batch_share != body.plan.batch_share):
             raise Problem("Профиль изменился. Сформируйте меню заново.")
-        return jsonable_encoder(store.read(body), custom_encoder={Decimal: str})
+        payload = _week_payload(store.read(body))
+        # A plain dict would make FastAPI traverse the alternatives again.
+        return JSONResponse(payload) if "joint_alternatives" in payload else payload
 
     @app.post("/family-api/commit")
     def commit(body: Command | CommandV2 | CommandV3):

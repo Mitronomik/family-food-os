@@ -54,6 +54,7 @@ class DatedPlan(Family):
     """Internal projection for PC2; the old 21-slot Plan stays unchanged."""
 
     schedule: DatedSchedule
+    automatic: bool = Field(default=False, exclude=True)
     meals: list[list[Choice]]
 
 

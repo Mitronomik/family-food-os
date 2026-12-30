@@ -20,7 +20,7 @@ from app.domain.meal_plans import MemberMealPatternSourceKind
 from app.services.family_catalogue import digest
 from app.services.family_events import EventError
 from app.services.family_joint_selection import (
-    SOLVER_VERSION, STRUCTURES, SelectionProblem, local_amount_audit, validate_dated_meals,
+    SOLVER_VERSION, STRUCTURES, SelectionProblem, local_amount_audit, native_meal_grams, validate_dated_meals,
 )
 from app.services.family_amount_offers import audit_amount_candidates, resolve_local_offers
 from app.services.family_profiles import CommandV2, HistoryV2, ProfileV2, project_family
@@ -119,6 +119,8 @@ class V3Session(V2Session):
             self.current = self._in_week_order(self.current)
         self.staged=bool(self.open_week and self.current and self.current.effective()!=self.open_week.profile)
         self.catalogue_pin=digest(sorted(self.available))
+        self._offer_sets = {}
+        self._pinned_offers = None
         self.amount_audit=local_amount_audit(self.cards)
         self.amount_audit["classes"]=audit_amount_candidates(self.cards)
 
@@ -132,6 +134,25 @@ class V3Session(V2Session):
             raise Problem("Состав открытой недели закреплён.")
         return profile.model_copy(update={"people": [people[mid] for mid in ids]})
 
+    def _offers(self, schedule, members, family):
+        # Store creates one session per read/write, with a fixed card snapshot.
+        # The saved week, current profile and held-week checks may refer to
+        # different people, exclusions or reference evidence in that request.
+        # Plan choices themselves are never an input to offer qualification.
+        scope = (schedule.model_dump_json(), tuple(m.model_dump_json() for m in members),
+                 family.model_dump_json(exclude={"schedule", "meals"}))
+        if scope not in self._offer_sets:
+            self._offer_sets[scope] = resolve_local_offers(self.cards, schedule, members, family)
+        return self._offer_sets[scope]
+
+    def _offer_pin(self, offers):
+        if offers is None:
+            return None
+        if self._pinned_offers is not offers:
+            self._pin = offers.pin()
+            self._pinned_offers = offers
+        return self._pin
+
     def hold_reason(self):
         reason = super().hold_reason()
         if reason or not self.open_week or self.open_week.profile.serving_mode != "automatic":
@@ -143,7 +164,7 @@ class V3Session(V2Session):
         try:
             members = {m.member.id: m for m in self.resolve()}
             current = tuple(members[mid] for mid in self.open_week.schedule.member_ids)
-            offers = resolve_local_offers(self.cards, self.open_week.schedule, current, self.open_week.projection())
+            offers = self._offers(self.open_week.schedule, current, self.open_week.projection())
             offers.verify_selected_receipts(self.open_week.projection(), self.open_week.trace.get("selected_offers"))
         except (Problem, ValueError, KeyError, MealPlanPersistenceError, HouseholdPersistenceError, OperationalError):
             return "AUTOMATIC_OFFER_UNAVAILABLE"
@@ -320,9 +341,9 @@ class V3Session(V2Session):
             raise Problem(self.hold_message(reason))
         profile,members,schedule,objectives=self._snapshot_inputs()
         family = project_family(profile,members)
-        offers = (resolve_local_offers(self.cards, schedule, members, family)
+        offers = (self._offers(schedule, members, family)
                   if profile.serving_mode == "automatic" else None)
-        offer_pin = offers.pin() if offers is not None else None
+        offer_pin = self._offer_pin(offers)
         token=v3_token(profile,members,schedule,self.catalogue_pin,offer_pin)
         if requested is not None and requested.token != token:
             raise Problem("Настройки, каталог или варианты количеств изменились. Сформируйте меню заново.")
@@ -389,29 +410,37 @@ class V3Session(V2Session):
         plan=snapshot.projection()
         result,_=calculate(self.cards,plan,self.inventory(),self.today,objectives=snapshot.objectives())
         by_event=[]
-        cache={}
-        for event in snapshot.schedule.events:
-            indices=snapshot.schedule.cooking_indices(event)
-            if indices not in cache:
-                subset=plan.model_copy(update={"people":[plan.people[i] for i in indices]})
-                cache[indices]=eligible(self.cards,subset) if indices else []
-            by_event.append([cid for cid in cache[indices] if cid in self.available
-                             and self.cards[cid]["role"] in STRUCTURES.get(event.role,())])
         if snapshot.profile.serving_mode == "automatic":
-            offers = resolve_local_offers(self.cards,snapshot.schedule,snapshot.members,plan)
-            alternatives = []
-            for i, event in enumerate(snapshot.schedule.events):
-                choices = []
+            offers = self._offers(snapshot.schedule, snapshot.members, plan)
+            alternatives, grams = [], []
+            measured = {}
+            for event in snapshot.schedule.events:
+                choices, weights = [], []
                 for joint in offers.events.get(event.key, ()):
                     # resolve_local_offers checked exclusions per actual recipient
                     # against this same snapshot, including optional components.
                     if all(o.card_id in self.available for o in joint.components):
+                        if joint.components not in measured:
+                            amounts = native_meal_grams(self.cards, joint.components)
+                            measured[joint.components] = list(map(str, amounts)) if amounts else None
+                        weights.append(measured[joint.components])
                         choices.append([dict(id=o.card_id,sizes=[str(x) for x in o.sizes],supplied={})
                                         for o in joint.components])
                 alternatives.append(choices)
-                by_event[i] = sorted({c["id"] for meal in choices for c in meal})
+                grams.append(weights)
+                by_event.append(sorted({c["id"] for meal in choices for c in meal}))
             state["joint_alternatives"] = alternatives
+            state["joint_grams"] = grams
             state["automatic_quantity_status"] = "PROPOSED"
+        else:
+            cache={}
+            for event in snapshot.schedule.events:
+                indices=snapshot.schedule.cooking_indices(event)
+                if indices not in cache:
+                    subset=plan.model_copy(update={"people":[plan.people[i] for i in indices]})
+                    cache[indices]=eligible(self.cards,subset) if indices else []
+                by_event.append([cid for cid in cache[indices] if cid in self.available
+                                 and self.cards[cid]["role"] in STRUCTURES.get(event.role,())])
         state.update(plan=snapshot.display(),result=result,allowed_by_event=by_event,
                      allowed=sorted(set(cid for row in by_event for cid in row)))
         return state
@@ -439,7 +468,7 @@ class V3Session(V2Session):
         if self.current and self.current.serving_mode == "automatic":
             try:
                 profile,members,schedule,_ = self._snapshot_inputs()
-                offers = resolve_local_offers(self.cards,schedule,members,project_family(profile,members))
+                offers = self._offers(schedule, members, project_family(profile, members))
                 needed = [event for event in schedule.events if event.cooking_members]
                 state["offer_coverage"] = dict(required_events=len(needed),
                     covered_events=sum(bool(offers.events.get(e.key)) for e in needed),
@@ -482,10 +511,10 @@ class V3Session(V2Session):
                 self.present(state,self.open_week)
                 try:
                     profile,members,schedule,_=self._snapshot_inputs()
-                    offers = (resolve_local_offers(self.cards,schedule,members,project_family(profile,members))
+                    offers = (self._offers(schedule, members, project_family(profile, members))
                               if profile.serving_mode == "automatic" else None)
                     fresh=v3_token(profile,members,schedule,self.catalogue_pin,
-                                   offers.pin() if offers is not None else None)
+                                   self._offer_pin(offers))
                     state["stale_reference"]=fresh!=self.open_week.token()
                     # Current catalogue refresh alone may retain pinned cards.
                     if members==self.open_week.members and schedule==self.open_week.schedule:

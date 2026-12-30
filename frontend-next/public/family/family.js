@@ -3,7 +3,8 @@ const $ = id => document.getElementById(id);
 const units = {g:"г", ml:"мл", pcs:"шт"};
 const roles = {main:"Основное", breakfast:"Завтрак", salad:"Салат", soup:"Суп",
                side:"Гарнир", sauce:"Соус", drink:"Напиток", dessert:"Десерт"};
-const fmt = x => x == null ? "—" : Number(x).toLocaleString("ru", {maximumFractionDigits:3});
+const numbers = new Intl.NumberFormat("ru", {maximumFractionDigits:3});
+const fmt = x => x == null ? "—" : numbers.format(Number(x));
 const macros = xs => xs.map((x,i) => fmt(x) + [" ккал"," Б"," Ж"," У"][i]).join(" · ");
 const purchase = x => [x.basis==="по карте"?"основа не указана":x.basis==="из нетто"?"брутто из нетто":x.basis,x.detail].filter(Boolean).join(" · ");
 const nutrition = c => {
@@ -408,12 +409,17 @@ function renderMenu() {
     if(dated&&participants.length&&p.serving_mode==="automatic"){
       box.append(element("small","Порции по исходным картам. Индивидуальная пригодность не проверена. Подтвердите количества при сохранении недели."));
       const options=state.joint_alternatives?.[index]||[];
+      const weights=state.joint_grams?.[index]||[];
+      const current=options.findIndex(meal=>meal.length===p.meals[index].length && meal.every((c,j)=>{
+        const savedChoice=p.meals[index][j];
+        return c.id===savedChoice.id && c.sizes.every((x,i)=>+x===+savedChoice.sizes[i]);
+      }));
+      const portions=i=>weights[i]?.flatMap((g,j)=>+g?[p.people[j].name+" "+fmt(g)+" г"]:[]).join(" · ");
+      if(weights[current])box.append(element("p","Всего с напитками · "+portions(current)));
       if(options.length>1){
-        const current=options.findIndex(meal=>meal.length===p.meals[index].length && meal.every((c,j)=>{
-          const savedChoice=p.meals[index][j];
-          return c.id===savedChoice.id && c.sizes.every((x,i)=>+x===+savedChoice.sizes[i]);
-        }));
-        const select=selectField(box,"Подтверждённое сочетание",options.map((meal,i)=>[String(i),meal.map(c=>cards[c.id].title+" · "+c.sizes.join(" / ")).join(" + ")]),String(current));
+        const select=selectField(box,"Подтверждённое сочетание",options.map((meal,i)=>[
+          String(i),(weights[i]?portions(i)+" · ":"")+meal.map(c=>cards[c.id].title+" · "+c.sizes.join(" / ")).join(" + ")
+        ]),String(current));
         box.append(button("Применить сочетание",()=>edit(next=>{next.meals[index]=structuredClone(options[+select.value]);}),"light"));
       }
     }

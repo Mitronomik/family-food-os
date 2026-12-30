@@ -412,14 +412,21 @@ def pc2_scenario(page, url, app):
                zip(automatic["schedule"]["events"], automatic["meals"], strict=True)
                if e["role"] == "LUNCH" for c in meal)
     breakfast = page.locator("#menu article").first
+    mass_summary = breakfast.locator("p").filter(has_text="Всего с напитками")
+    expect(mass_summary).to_be_visible()
     choice = breakfast.get_by_label("Подтверждённое сочетание")
     replacement = "1" if choice.input_value() == "0" else "0"
+    label = choice.locator("option").nth(int(replacement)).inner_text()
+    assert " г · " in label
     choice.select_option(replacement)
     with page.expect_response("**/family-api/preview") as edited:
         breakfast.get_by_text("Применить сочетание", exact=True).click()
     assert edited.value.ok, edited.value.text()
     assert edited.value.json()["plan"]["meals"][0] != automatic["meals"][0]
     expect(choice).to_have_value(replacement)
+    selected = edited.value.json()["joint_grams"][0][int(replacement)]
+    for grams in selected:
+        expect(mass_summary).to_contain_text(f"{grams} г")
     page.locator("#settings summary").first.click()
     page.locator("#serving-mode").select_option("manual")
     started = perf_counter()

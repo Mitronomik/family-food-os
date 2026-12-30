@@ -1,5 +1,11 @@
 # Текущая задача · 30 декабря 2026
 
+## 30 декабря 2026 · #430 · Compact meals and component rotation
+
+[PR #430](https://github.com/Mitronomik/family-food-os/pull/430) on parent `a18165c7d6a070e8e7ce95acf3069813909d35db`. [Source records, scoring, reproduction and comparisons](../docs/family-food/pc2-compact-meals.md). 903 public cards, 41 local native revisions, 1594 decisions including all previous 621. Automatic v4 ranks complete meals by individual energy and comparable macros, relative mass and rotation. Preserves prior solver tokens and exact receipt checks. Manual roles unchanged. The UI shows total mass per person including beverages. No SQL, strict policy, AI or release changes.
+
+Local SQLite with reference fixtures, 3/3 and 3/2 respectively. Peak individual mass 1227→995 g and 1252→944 g. Apple smoothie 7→2 in each week, large potato 11→1 and 13→2. Seven distinct solo lunches. Sum of absolute weekly energy gaps on 3/3 is 4668.79 kcal PC1, 1212.79 prior PC2, 918.79 current PC2. All comparable macro distances zero. Planned-energy gaps on mixed schedules fell from 696.251 to 354.251 kcal, no matched PC1 or whole-week macro comparison. Local preview medians fell on both schedules. More shopping lines and frequent bread remain. Check exact-head CI and review evidence in the PR before any decision. No family suitability or merge approval. Earlier entries are historical.
+
 ## 30 декабря 2026 · PC2-A · #430 review regressions
 
 [PR #430](https://github.com/Mitronomik/family-food-os/pull/430) follow-up to `c3ef019244976e24b7a720e3711c64339197b8f0`. These IDs refer to the latest review. Historical cards remain bound to event, position, supplied status and per-member ceilings. Reductions still obey preparation rules and an active replacement remains possible (P1-01). Open profiles are normalized by pinned member ID, including previously reordered settings on read, with pending schedules intact (P2-01). Profile and future schedule drafts survive either save order and buying preserves the schedule draft (P2-02). Preview and State distinguish unsupported participant contexts from missing evidence, with event-level explanations where a schedule resolves (P2-03). Exact receipt verification is unchanged (P2-04).

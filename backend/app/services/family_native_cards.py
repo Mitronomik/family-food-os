@@ -19,6 +19,7 @@ def install_native_cards(catalogue):
         source = USDA if us else DUK
         url = ("https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg11.pdf#page=1436"
                if us else "https://www.diabetes.org.uk/")
+        url = row.get("url", url)
         lines = []
         for amount, unit, name in row["ingredients"]:
             qty = D(amount)
@@ -33,7 +34,7 @@ def install_native_cards(catalogue):
             line = catalogue.line(name, qty, unit, note=note)
             lines.append(line)
         # Reuse the planner's existing marker in both manual and automatic modes.
-        variant = EDITION + ("-garnish" if row.get("includes_side") else "")
+        variant = ("Порции источника · 30.12.2026" if "url" in row else EDITION) + ("-garnish" if row.get("includes_side") else "")
         card = catalogue.add(source, ref, row["title"], row["role"], lines,
                              base=row["servings"], output=row["portion_g"],
                              macros=row["kcal_p_f_c"], url=url, variant=variant,

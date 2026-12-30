@@ -15,7 +15,7 @@ from math import prod
 from app.services.family_catalogue import digest
 from app.services.family_week import eligible, whole_preparations
 from app.services.family_joint_selection import (
-    JointMealOffer, JointOfferSet, MISSING_OFFERS, OfferRejection, QuantityOffer, STRUCTURES,
+    JointMealOffer, JointOfferSet, MISSING_OFFERS, OfferRejection, QuantityOffer, AUTOMATIC_STRUCTURES as STRUCTURES,
 )
 
 POLICY = "LOCAL_SOURCE_AMOUNT_OFFERS_V1"
@@ -102,6 +102,15 @@ NATIVE_PINS = {
     'pizza-topped-chicken': ('ba09424987d2d5b63466f3459b12e8743d8c70827b39a50e1d5358569b71941b', '2c39ce2ca2aa31906c330931e06d20aba2678301170212933c108b9fbcbe9ef6', 1, 398),
     'quick-chicken-korma': ('864f86eefa13e5182a96d40bf4df70e7c232d966eab774be96b9f99f900bbf8f', '87d81f13c7e42e078e559a010b1c4b1f5921c530f76b56db9d2f39051761eb32', 2, 334),
     'turkey-and-chickpea-curry': ('261e7268c5c9ea9c7d0e4984320ac527c5db03abf543c0f82d883cc8ac632413', 'dc5ddc11e22d408bf3645f20cc9b81a33e618a41f6a60263f12816477e51f3c6', 2, 495),
+    'SR28-01102-250': ('f39bcaeecb3b32ff5caaa35cbd26efc646cb6b24bbda61eebc261e0d0f4b0af8', '6df6d364ad8508e216ff49620997b070a6e455ca756ee9d51a339f4054f8a4b0', 1, 250),
+    'SR28-01077-244': ('485a36bd2c93261c3b5d9ab8da6bc6344cc43b30cfe9df767471a85006df9855', '07efd79592fea41936ea4ae3ad997bc855d1b53a5243de5e27ab49a21eabd3ec', 1, 244),
+    'SR28-09135-253': ('3579888ae409d99ce1e164a027549d9c5ff58f512da961a3e32ff666413146a8', 'c634bdc942fbd9d4c81d99029d3400fc3366e9b0eb9df8289a12c13a5edaa29e', 1, 253),
+    'SR28-09442-249': ('2b463c4e6833ca52e44ca797cc7a9be48ff9c86a84eae65ef089fb5385db2aa1', 'a2c1a6a672cf4165d74fa7f06371e215a2d5a1c3fbb31f1ac6fbb156a1cea569', 1, 249),
+    'SR28-18001-99': ('83ce8108b51e14cea7bce57fe017c74104019ef92156bd1cabf695a8a8f5c871', 'c91eeaef0a1855ad866be1c4cfcfd28cce829332e5eeefa494cc311710c35e6e', 1, 99),
+    'SR28-28306-68': ('0c0ea195af58e22f6ea37f44bb481a93994b4675cddb07c1d758825f1e0b7931', '5a26f061072cb3d7c620c45e52652d93ad006d0b4a1fc5e1e4da421e64e42553', 1, 68),
+    'SR28-18029-139': ('c3b105231e86b3f5341de5bab2f54a18a76ebbaa9fa412cb634cd67fd09dd31d', '3cf12673502f26e4d7b6dc887c834369cb222f30edb25ac675cfab9d64051ba5', 1, 139),
+    'mushroom-and-spring-onion-omelette': ('8e2beef5590eedccca7229779ab092598b9c5cb4ca4ec0640d0dc83735db9c97', '140507ce37552f85530410188aaa952e0ea49fc7958e9fd8e2748048c897078a', 1, 310),
+    'SR28-12155-28': ('42300c4ac8c4941ffb797bc81a914b7b704a468618b4de396704196fa5014028', '3c00510ba681ffe7fd40a44c514c4022639d1711a3ed4ecdeb102505d5e871b8', 1, 28),
 }
 
 
@@ -146,6 +155,17 @@ def _native_classes():
                 "sweet-and-sour-pork", "chinese-steamed-trout")
     filled = (*burrito, *squash, "thai-style-noodles-with-gingered-pork",
               "beef-chop-suey", "tomato-and-tuna-pasta")
+    bread = ("SR28-18001-99", "SR28-28306-68", "SR28-18029-139")
+    beverages = ("SR28-01102-250", "SR28-01077-244", "SR28-09135-253", "SR28-09442-249")
+    loaves = optional(*bread)[1:]
+    cups = optional(*beverages)[1:]
+    omelette = "mushroom-and-spring-onion-omelette"
+    eggs = (breakfast[0], omelette)
+    plain = ("ham-leek-and-parmesan-frittata", "pizza-topped-chicken")
+    plates = (*plain, *stuffed, "sweet-and-sour-pork", "chinese-steamed-trout")
+    grain = ("bircher-muesli", "baked-oats", "fruity-french-toast",
+             "microwave-mug-apple-and-cinnamon-fruity-porridge")
+    walnuts = "SR28-12155-28"
     # Keep original references on unchanged combinations for pinned weeks.
     return (
         group("BREAKFAST", "SAVOURY_FRUIT", (*breakfast, "evesham-egg-muffins"), drink),
@@ -160,6 +180,26 @@ def _native_classes():
         group("DINNER", "SAVOURY_DINNER", tuple(r for r in ordinary if r not in stuffed), side, salad),
         group("DINNER", "SUBSTANTIAL_SALAD", ordinary, (None,), substantial),
         group("DINNER", "FILLED_MAINS", filled, (None,), salad),
+        # One intact side for savoury plates without an existing bread or starch.
+        # The drink is optional and is never substituted for the primary dish.
+        group("BREAKFAST", "GRAIN_NUTS", grain, optional(walnuts)[1:],
+              (*drink, *(option(b, "11") for b in beverages))),
+        group("LUNCH", "SOLO_NUTS", individual, (option(walnuts, "1"),),
+              (None, *(option(b, "1") for b in beverages)), mask="1"),
+        group("BREAKFAST", "OMELETTE", (omelette,), drink),
+        group("BREAKFAST", "CUP", (*breakfast, omelette, "evesham-egg-muffins", *grain), cups),
+        group("BREAKFAST", "EGGS_BREAD", eggs, loaves, (None, *cups)),
+        group("LUNCH", "SOLO_CUP", individual, (None, *(option(p, "1") for p in potato)),
+              tuple(option(b, "1") for b in beverages), mask="1"),
+        group("LUNCH", "SOLO_BREAD", plain, tuple(option(b, "1") for b in bread),
+              (None, *(option(b, "1") for b in beverages)), mask="1"),
+        group("LUNCH", "PLATE_BREAD", plates, loaves, soup),
+        group("LUNCH", "PLATE_BREAD_CUP", plates, loaves, tuple(option(b, "11") for b in beverages)),
+        group("DINNER", "SANDWICH_NUTS", (*lunch, "vegetable-wrap", "salmon-red-onion-and-sweet-pepper-wraps"),
+              optional(walnuts)[1:], tuple(option(s, "11") for s in ("chicken-and-soya-bean-salad", "chickpea-and-tuna-salad"))),
+        group("DINNER", "PLATE_BREAD", (*plates, "quick-chicken-korma", "turkey-and-chickpea-curry"), loaves),
+        group("DINNER", "BREAD_PULSE_SALAD", (*plain, *stuffed, "chinese-steamed-trout"), loaves,
+              (option("chickpea-and-tuna-salad", "11"),)),
     )
 
 
@@ -314,7 +354,17 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
             checked[key] = offer
         return checked[key]
 
-    prepared = [(rule, asdict(rule)) for rule in decisions]
+    # Class expansion reuses frozen component objects across many meals.
+    # Preserve exact Decimal spelling (including trailing zeroes) by identity.
+    parts = {}
+
+    def payload_for(rule):
+        for part in rule.components:
+            if id(part) not in parts:
+                parts[id(part)] = asdict(part)
+        return dict(vars(rule), components=tuple(parts[id(part)] for part in rule.components))
+
+    prepared = [(rule, payload_for(rule)) for rule in decisions]
     # Keep role/recipient scope distinct from evidence. A matching decision
     # whose source, compatibility or amount pin fails is still in scope.
     by_role = defaultdict(lambda: defaultdict(list))
@@ -322,6 +372,27 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
         if rule.context == "ADULT_MAINTENANCE_CONTEXT_V1" and rule.components:
             by_role[rule.role][len(rule.components[0].factors)].append((rule, payload))
 
+    # Structure and recipient checks depend on this snapshot, role and
+    # actual participant indices. Date and occurrence still get distinct pins.
+    def qualify_menus(role, indices):
+        for rule, payload in by_role[role].get(len(indices), ()):
+            if not rule.decision_ref or not rule.compatibility_evidence:
+                continue
+            components = tuple(qualify(d, indices)
+                               for d in rule.components)
+            if any(x is None for x in components):
+                continue
+            roles = tuple(cards[x.card_id]["role"] for x in components)
+            structure = STRUCTURES[role]
+            if (roles[0] != structure[0] or len(set(roles)) != len(roles)
+                    or any(role not in structure for role in roles)
+                    or roles != tuple(sorted(roles, key=structure.index))
+                    or any(not components[0].sizes[i] for i in indices)
+                    or ("side" in roles and "-garnish" in cards[components[0].card_id]["variant"])):
+                continue
+            yield components, payload
+
+    menus = {}
     records, rejections = {}, {}
     for event in schedule.events:
         indices = tuple(schedule.cooking_indices(event))
@@ -356,24 +427,13 @@ def resolve_local_offers(cards, schedule, members, family, *, decisions=None):
             )
             continue
 
+        scope = [(str(schedule.member_ids[i]), members[i].selection.confirmation.basis)
+                 for i in indices]
+        key = (event.role.value, indices)
+        if key not in menus:
+            menus[key] = tuple(qualify_menus(*key))
         qualified = []
-        for rule, payload in counts.get(len(indices), ()):
-            if not rule.decision_ref or not rule.compatibility_evidence:
-                continue
-            components = tuple(qualify(d, indices)
-                               for d in rule.components)
-            if any(x is None for x in components):
-                continue
-            roles = tuple(cards[x.card_id]["role"] for x in components)
-            structure = STRUCTURES[event.role]
-            if (roles[0] != structure[0] or len(set(roles)) != len(roles)
-                    or any(role not in structure for role in roles)
-                    or roles != tuple(sorted(roles, key=structure.index))
-                    or any(not components[0].sizes[i] for i in indices)
-                    or ("side" in roles and "-garnish" in cards[components[0].card_id]["variant"])):
-                continue
-            scope = [(str(schedule.member_ids[i]), members[i].selection.confirmation.basis)
-                     for i in indices]
+        for components, payload in menus[key]:
             authority = dict(policy=POLICY, decision=payload, day=str(event.day),
                              role=event.role.value, occurrence=event.occurrence, recipients=scope)
             qualified.append(JointMealOffer(components, digest(authority), authority))

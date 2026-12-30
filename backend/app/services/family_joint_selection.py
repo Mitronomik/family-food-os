@@ -27,7 +27,13 @@ STRUCTURES = {
     MealRole.LUNCH: ("main", "side", "soup"),
     MealRole.DINNER: ("main", "side", "salad"),
 }
-SOLVER_VERSION = "local-dated-finite-v3"
+# Only resolver-approved whole menus can use the additional positions.
+AUTOMATIC_STRUCTURES = {
+    **STRUCTURES,
+    MealRole.BREAKFAST: ("breakfast", "side", "drink"),
+    MealRole.LUNCH: ("main", "side", "soup", "drink"),
+}
+SOLVER_VERSION = "local-dated-finite-v4"
 MAX_EVENT_COMBINATIONS = 512
 SHORTLIST = 7
 PASSES = 2
@@ -164,13 +170,13 @@ def _recipients(family, sizes):
     return family.model_copy(update={"people": [p for p, q in zip(family.people, sizes, strict=True) if q]})
 
 
-def _shape(cards, event, meals, schedule):
+def _shape(cards, event, meals, schedule, *, automatic=False):
     cooking = set(schedule.cooking_indices(event))
     if not cooking:
         if meals:
             raise Problem("Для питания вне дома не назначаются блюда и покупки.")
         return
-    structure = STRUCTURES.get(event.role)
+    structure = (AUTOMATIC_STRUCTURES if automatic else STRUCTURES).get(event.role)
     if structure is None:
         raise Problem("Для этого приёма пока нет подтверждённой структуры.")
     if not 1 <= len(meals) <= len(structure):
@@ -208,7 +214,7 @@ def validate_dated_meals(cards, plan, offers=None):
         offers.selected_receipts(plan)
     allowed = {}
     for event, meal in zip(schedule.events, plan.meals, strict=True):
-        _shape(cards, event, meal, schedule)
+        _shape(cards, event, meal, schedule, automatic=plan.automatic)
         for choice in meal:
             indices = tuple(i for i, q in enumerate(choice.sizes) if q)
             if indices not in allowed:
@@ -316,6 +322,9 @@ def _combinations(cards, pools, event, schedule, preference):
 
 # Operation budgets for joint days. A miss returns to the general local
 # passes, never an infeasibility finding or a change to an amount.
+PREFIX_WIDTH = 16
+ENERGY_BINS = 256
+SOFT_WIDTH = 4
 MAX_PREFIXES = 8192
 MAX_DAY_ROWS = 4096
 
@@ -341,7 +350,36 @@ def _interval_index(values):
     return matching
 
 
-def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, tie, stats):
+def _menu_key(components):
+    # Different recipients or equivalent pins do not make a new recipe.
+    return ("meal", *(o.card_id for o in components))
+
+
+def _nearest_day(mask, targets, need, indexes):
+    """Shortlist by relative distance to both day targets. Never rescale a serving."""
+    left, right, closest = 0, ENERGY_BINS, mask
+    while right - left > 1:
+        mid = (left + right) // 2
+        test = mask
+        for target, remaining, match in zip(targets, need, indexes, strict=True):
+            radius = target * mid / ENERGY_BINS
+            test &= match(remaining - radius, remaining + radius)
+        if test:
+            closest, right = test, mid
+        else:
+            left = mid
+    return (closest & -closest).bit_length() - 1
+
+
+def native_meal_grams(cards, components):
+    """Per recipient, including drinks. Only native records have this unit contract."""
+    if not components or not all(cards[o.card_id].get("native_partition") for o in components):
+        return None
+    return tuple(sum(D(cards[o.card_id]["output"]) * o.sizes[i] for o in components)
+                 for i in range(len(components[0].sizes)))
+
+
+def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, tie, stats, cards, previous):
     """Find a non-dominated day for two scored people on known finite offers.
 
     Index the final event by each comparable interval. An all-in-range day
@@ -354,8 +392,13 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
             not e.cooking_members for e in events):
         return None
     people = range(2)
+    # A previous partial nutrient panel cannot supply a known cumulative
+    # prefix. The general passes retain UNKNOWN and score the known terms.
+    if any(x is None for dish in prior for member in dish for x in member):
+        return None
     offset = (day - schedule.start).days
     targets, cumulative, intervals = [], [], {}
+    prior_fits = True
     for i in people:
         alloc = schedule.day_allocation(day, i)
         past = schedule.allocations[i:2*offset:2]
@@ -369,17 +412,49 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
                     return None
                 if offset and all(a.full_day for a in past) and _objective_loss(
                         [v[i][k] for v in prior], goal, offset) != (0, 0):
-                    return None
+                    prior_fits = False
                 intervals[i, k] = goal
-    if any(None in v for group in groups for _, values, _ in group for dish in values for v in dish):
+    if any(x is None for group in groups for _, values, _ in group for dish in values for v in dish for x in v):
         return None
 
     def identity(row):
         return tuple((o.card_id, o.sizes, o.evidence_pin) for o in row[0])
 
-    ordered = [sorted(group, key=lambda row: (row[2], identity(row))) for group in groups]
-    domain = prod(map(len, ordered))
-    if not intervals and domain > MAX_DAY_ROWS:
+    domain = prod(map(len, groups))
+    masses = {}
+
+    def load(row):
+        if row[0] not in masses:
+            masses[row[0]] = max(native_meal_grams(cards, row[0]))
+        return masses[row[0]]
+
+    bounded = domain > MAX_DAY_ROWS and all(
+        cards[o.card_id].get("native_partition") and cards[o.card_id].get("output")
+        for group in groups for row in group for o in row[0]
+    )
+    ordered = []
+    for group in groups:
+        ranked = sorted(group, key=lambda row: (row[2], identity(row)))
+        if bounded:
+            top = max(map(load, ranked))
+
+            def priority(row):
+                repeat = sum(history[o.card_id] + (o.card_id in previous) for o in row[0])
+                solo = history[_menu_key(row[0])] if 0 in row[0][0].sizes else 0
+                return row[2][1] + (load(row) / top) ** 4 / 8 + D(repeat) / 32 + solo
+
+            ranked.sort(key=priority)
+
+        ordered.append(ranked)
+    if bounded:
+        # Allocate the limited beam to the lighter five sixths of this day's
+        # whole menus. This is a relative search preference, not a gram limit
+        # or evidence of suitability. Never remove a role or change eligibility.
+        scale = max(masses.values())
+        compact = sorted(masses.values())[len(masses) * 5 // 6]
+        ordered = [[r for r in group if load(r) <= compact] or group for group in ordered]
+        ordered[:-1] = [g[:PREFIX_WIDTH] for g in ordered[:-1]]
+    elif not intervals and domain > MAX_DAY_ROWS:
         # Keep the largest event whole: a dinner can offset an earlier
         # residual without changing its target. Bound the other dimensions.
         widest = max(range(len(ordered)), key=lambda j: len(ordered[j]))
@@ -397,8 +472,13 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
     sums = [[_sum_values(row[1], 2) for row in group] for group in ordered]
     indexes = {key: _interval_index(row[key[0]][key[1]] for row in sums[-1])
                for key in intervals}
+    energy_index = [_interval_index(row[i][0] for row in sums[-1]) for i in people]
+    primaries = defaultdict(int)
+    for i, row in enumerate(ordered[-1]):
+        primaries[row[0][0].card_id] |= 1 << i
+    fresh = sum(1 << i for i, row in enumerate(ordered[-1])
+                if not history[_menu_key(row[0])] and row[0][0].card_id not in yesterday)
     feasible = []
-    matched = 0
     for prefix in product(*(range(len(g)) for g in ordered[:-1])):
         mask = (1 << len(ordered[-1])) - 1
         for (i, k), goal in intervals.items():
@@ -406,18 +486,30 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
             mask &= indexes[i, k](goal.lower - value, goal.upper - value)
             if not mask:
                 break
-        matched += mask.bit_count()
+        if bounded and mask:
+            if not intervals:
+                distinct = mask
+                for j, p in enumerate(prefix):
+                    distinct &= ~primaries[ordered[j][p][0][0].card_id]
+                mask = (distinct & fresh) or distinct or mask
+            need = [targets[i] - sum(sums[j][p][i][0] for j, p in enumerate(prefix)) for i in people]
+            best = _nearest_day(mask, targets, need, energy_index)
+            leader = (mask & -mask).bit_length() - 1
+            feasible.append((*prefix, best))
+            if best != leader:
+                feasible.append((*prefix, leader))
+            continue
         while mask and len(feasible) < MAX_DAY_ROWS:
             bit = mask & -mask
             feasible.append((*prefix, bit.bit_length() - 1))
             mask ^= bit
-    # Include the energy leaders even if they miss an interval. Preserve
+    # Include shortlist leaders even if they miss an interval. Preserve
     # exhaustive small domains and account for every omitted day tuple.
     in_range = set(feasible)
     if intervals:
-        widths = [len(g) if domain <= MAX_DAY_ROWS else min(len(g), SHORTLIST) for g in ordered]
+        widths = [len(g) if domain <= MAX_DAY_ROWS else min(len(g), SOFT_WIDTH) for g in ordered]
         feasible.extend(pos for pos in product(*(range(n) for n in widths)) if pos not in in_range)
-    stats["in_range"] += matched if intervals else 0
+
     omitted = domain - len(feasible)
     stats["omitted"] += omitted
     stats["limited_days"] += int(bool(omitted))
@@ -434,6 +526,9 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
     past_totals = _sum_values(prior, 2)
     comparable = [all(a.full_day for a in schedule.allocations[i:2*offset:2]) for i in people]
 
+    # Preserve per-dish Decimal addition order. The prior prefix is identical for every candidate.
+    prior_normalized = [sum((v[i][0] / cumulative[i] for v in prior), D(0)) for i in people]
+
     def score(positions):
         rows = [ordered[j][p] for j, p in enumerate(positions)]
         losses = []
@@ -443,9 +538,9 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
         for i in people:
             energy = [v[i][0] for row in rows for v in row[1]]
             event_sum = sum(penalties[j][p][i] for j, p in enumerate(positions))
-            scope = (_point_loss(energy, targets[i])[1]
-                     + _point_loss([v[i][0] for v in prior] + energy, cumulative[i])[1])
-            if positions not in in_range:
+            scope = ((sum((v / targets[i] for v in energy), D(0)) - 1)**2
+                     + (sum((v / cumulative[i] for v in energy), prior_normalized[i]) - 1)**2)
+            if not prior_fits or positions not in in_range:
                 for (person, k), goal in intervals.items():
                     if person == i:
                         amount = sum(sums[j][p][i][k] for j, p in enumerate(positions))
@@ -459,8 +554,17 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
         return sum(additive), tuple(losses), rows, fits, tuple(axes)
 
     def rank(item):
-        losses, rows = item
+        losses, rows, axes = item
         mains = [row[0][0].card_id for row in rows]
+        if bounded:
+            ids = [o.card_id for row in rows for o in row[0]]
+            peak = max(map(load, rows))
+            repeats = (sum(history[m] + (m in previous) for m in ids)
+                       + 2 * (len(ids) - len(set(ids))) + 2 * sum(history[m] for m in mains))
+            solo = sum(history[_menu_key(row[0])] for row in rows if 0 in row[0][0].sizes)
+            return (len(mains) - len(set(mains)), solo, sum(m in yesterday for m in mains),
+                    history[tuple(mains)], axes[0] + axes[2] + D(repeats) / 4096 + (peak / scale)**6 / 32,
+                    sum(losses), tuple(map(tie, rows)))
         return (len(mains) - len(set(mains)), sum(m in yesterday for m in mains),
                 history[tuple(mains)], sum(history[m] for m in mains) if intervals else 0,
                 sum(losses), tuple(map(tie, rows)))
@@ -470,17 +574,19 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
     # best attainable additive loss on the same domain before any rotation.
     # This always retains at least the additive optimum, even for zero loss.
     scored = list(map(score, feasible))
+    if intervals:
+        stats["in_range"] += sum(row[3] for row in scored)
     budget = min(x[0] for x in scored)
     # Reserve each person’s unavoidable losses independently. An irreducible
     # event or scope mismatch cannot buy novelty at the other person’s expense.
     unavoidable = [min(x[4][2*i] for x in scored) + min(x[4][2*i+1] for x in scored) for i in people]
     protected = [(loss, rows, fits, axes) for _, loss, rows, fits, axes in scored
                  if sum(max(x, floor) for x, floor in zip(loss, unavoidable, strict=True)) <= budget]
-    if intervals:
-        frontier = list(_pareto_pairs((loss, (rows, fits)) for loss, rows, fits, _ in protected))
+    if intervals and not bounded:
+        frontier = list(_pareto_pairs((loss, (rows, fits, axes)) for loss, rows, fits, axes in protected))
     else:
-        # Without comparable full-day macros, preserve event and planned-scope
-        # energy separately for both people on heterogeneous calendars.
+        # Preserve event and scope losses separately for each member on
+        # partial calendars and in the bounded native beam.
         indexes = [_interval_index(x[3][i] for x in protected) for i in range(4)]
         frontier = []
         for loss, rows, fits, axes in protected:
@@ -489,10 +595,10 @@ def _joint_day(groups, events, schedule, objectives, prior, history, yesterday, 
                 better &= matches(0, value)
                 equal &= matches(value, value)
             if better == equal:
-                frontier.append(((axes[0], axes[2]), (rows, fits)))
-    front = [(loss, rows) for loss, (rows, fits) in frontier if fits]
+                frontier.append(((axes[0], axes[2]), (rows, fits, axes)))
+    front = [(loss, rows, axes) for loss, (rows, fits, axes) in frontier if fits]
     if not front:
-        front = [(loss, rows) for loss, (rows, _) in frontier]
+        front = [(loss, rows, axes) for loss, (rows, _, axes) in frontier]
     stats["evaluated"] += len(feasible)
     stats["frontier_widths"].append(len(front))
     return min(front, key=rank)[1]
@@ -519,6 +625,7 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
     allowed = {}
     preferences = {}
     alternatives = []
+    evaluated_offers = {}
     domains, limited_events, evaluated = [], 0, 0
     for event in schedule.events:
         indices = schedule.cooking_indices(event)
@@ -533,13 +640,22 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
         # from different approved batches or compatibility decisions.
         if offers is not None:
             admitted = []
+            # Reuse only shape and arithmetic after checking every dated pin.
+            scope = (event.role, indices, tuple((a.member_id, a.energy_target, a.source)
+                                                for a in event.attendees))
             for joint in offers.events.get(event.key, ()):
+                if not joint.authority or joint.evidence_pin != digest(joint.authority):
+                    continue
+                cache_key = (scope, joint.components)
+                if cache_key in evaluated_offers:
+                    admitted.append(evaluated_offers[cache_key])
+                    continue
                 choices = [Choice(id=o.card_id, sizes=list(o.sizes)) for o in joint.components]
                 try:
-                    _shape(cards, event, choices, schedule)
+                    _shape(cards, event, choices, schedule, automatic=True)
                 except Problem:
                     continue
-                if not joint.authority or joint.evidence_pin != digest(joint.authority) or not all(o.evidence_pin for o in joint.components):
+                if not all(o.evidence_pin for o in joint.components):
                     continue
                 valid = True
                 for o in joint.components:
@@ -556,7 +672,9 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
                     preferences[o.card_id, o.sizes] = allowed[actual][o.card_id]
                 if valid:
                     values = tuple(_component_values(cards[o.card_id], o.sizes) for o in joint.components)
-                    admitted.append((joint.components, values, _event_loss(values, event, schedule.member_ids)))
+                    entry = joint.components, values, _event_loss(values, event, schedule.member_ids)
+                    evaluated_offers[cache_key] = entry
+                    admitted.append(entry)
             domain = len(admitted)
             if not admitted:
                 raise SelectionProblem(MISSING_OFFERS.code, MISSING_OFFERS.message)
@@ -612,7 +730,7 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
 
     selected, prior, used = {}, [], Counter()
     joint_stats = dict(evaluated=0, in_range=0, omitted=0, limited_days=0, frontier_widths=[])
-    history, yesterday = Counter(), set()
+    history, yesterday, previous = Counter(), set(), set()
     by_day = defaultdict(list)
     for i, event in enumerate(schedule.events):
         by_day[event.day].append(i)
@@ -625,7 +743,7 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
         joint = None
         if offers is not None:
             joint = _joint_day([alternatives[i] for i in indices], [schedule.events[i] for i in indices],
-                               schedule, objectives, prior, history, yesterday, tie, joint_stats)
+                               schedule, objectives, prior, history, yesterday, tie, joint_stats, cards, previous)
         if joint:
             selected.update(zip(indices, joint, strict=True))
         else:
@@ -642,13 +760,15 @@ def select_dated(cards, family, schedule: DatedSchedule, objectives, *,
                     evaluated += len(alternatives[i])
         mains = [selected[i][0][0].card_id for i in indices if selected[i][0]]
         yesterday = set(mains)
-        history.update(mains)
+        previous = {o.card_id for i in indices for o in selected[i][0]}
+        history.update(_menu_key(selected[i][0]) for i in indices)
+        history.update(previous)
         history[tuple(mains)] += 1
         for i in indices:
             prior.extend(selected[i][1])
             used.update(key(cards[o.card_id]["title"]) for o in selected[i][0])
     meals = [[Choice(id=o.card_id, sizes=list(o.sizes)) for o in selected[i][0]] for i in range(len(alternatives))]
-    plan = DatedPlan(**family.model_dump(), schedule=schedule, meals=meals)
+    plan = DatedPlan(**family.model_dump(), schedule=schedule, meals=meals, automatic=offers is not None)
     validate_dated_meals(cards, plan, offers)
     return DatedSelection(plan, dict(version=SOLVER_VERSION, mode="manual" if offers is None else "automatic",
                          evaluated=evaluated, event_domains=domains, limited_events=limited_events,

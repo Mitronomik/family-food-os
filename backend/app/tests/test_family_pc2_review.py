@@ -511,7 +511,7 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     assert coverage["covered_events"] == coverage["required_events"] == 21
     assert not coverage["missing_events"]
     cards = view["cards"]
-    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == len(authority.NATIVE_PINS) == 32
+    assert sum(c["eligible_review_records"] for c in view["amount_audit"]["classes"].values()) == len(authority.NATIVE_PINS) == 41
     with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
         session = session_for(scope.adapter_connection)
         settings, members, dated, objectives = session._snapshot_inputs()
@@ -535,11 +535,12 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     assert plan["serving_mode"] == "automatic" and trace["origin"] == "GENERATED"
     assert len(trace["selected_offers"]) == 21 and not trace["limited_events"]
     stats = trace["joint_days"]
-    assert trace["version"] == "local-dated-finite-v3"
+    assert trace["version"] == "local-dated-finite-v4"
     assert len(stats["frontier_widths"]) == 7 and all(stats["frontier_widths"])
     assert stats["limited_days"] == 7 and trace["search"] == "BOUNDED_LOCAL"
-    assert trace["event_domains"] == [35, 12 if mixed else 183, 391] * 7
-    assert stats["evaluated"] + stats["omitted"] == 7 * 35 * (12 if mixed else 183) * 391
+    assert trace["event_domains"] == [478, 110 if mixed else 498, 508] * 7
+    assert stats["evaluated"] + stats["omitted"] == 7 * 478 * (110 if mixed else 498) * 508
+    assert stats["evaluated"] <= 7 * (16 * 16 * 2 + 4**3)
     print("Joint day search", stats)
     assert facts(path) == before
     assert not result["unknown"]
@@ -574,7 +575,30 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     triples = list(map(tuple, days.values()))
     print("Dated primary choices", triples)
     print("Component frequency", Counter(cards[c["id"]]["ref"] for m in plan["meals"] for c in m))
+    # Compare complete servings per person, including beverages. The bounds
+    # below are regressions for these two fixtures, not admission policy.
+    masses, menus = [], []
+    for index, meal in enumerate(plan["meals"]):
+        grams = [sum(D(cards[c["id"]]["output"]) * D(c["sizes"][i]) for c in meal)
+                 for i in range(2)]
+        choices = data["joint_alternatives"][index]
+        assert len(data["joint_grams"][index]) == len(choices)
+        assert list(map(D, data["joint_grams"][index][choices.index(meal)])) == grams
+        masses.append(grams)
+        menus.append(tuple(cards[c["id"]]["ref"] for c in meal))
+    print("Per-member meal masses", masses, "source menus", menus)
+    assert max(map(max, masses)) < 1000
+    assert len(set(menus[1::3])) == 7
+    assert len(set(m[0] for m in menus[1::3])) >= 4
+    assert all(a[0] != b[0] for a, b in zip(menus[1::3], menus[4::3]))
+    assert sum(any(ref.endswith("-smoothie") for ref in m) for m in menus) <= 3
+    assert sum(any(ref.startswith("SR28-11674-") for ref in m) for m in menus) <= 3
     assert all(lunch != dinner for _, lunch, dinner in triples)
+    prior_week = ("325.581", "370.67") if mixed else ("946.09", "266.70")
+    prior_days = ("327.415", "370.67") if mixed else ("946.09", "543.90")
+    for i in range(2):
+        assert abs(D(result["week_delta"][i][0])) <= D(prior_week[i])
+        assert sum(abs(D(day[i][0])) for day in result["day_delta"]) <= D(prior_days[i])
     assert len(set(triples)) == 7
     if not mixed:
         assert len({b for b, _, _ in triples}) >= 3
@@ -604,8 +628,8 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
                   [m.model_dump(mode="json") for m in snapshot.members],
                   snapshot.schedule.model_dump(mode="json"), snapshot.catalogue_pin]
         old = snapshot.model_dump(mode="json", exclude={"solver_version"})
-        for version in ("local-dated-finite-v1", "local-dated-finite-v2"):
-            if version.endswith("v2"):
+        for version in ("local-dated-finite-v1", "local-dated-finite-v2", "local-dated-finite-v3"):
+            if not version.endswith("v1"):
                 old["solver_version"] = version
             restored = WeekSnapshotV3.model_validate(old)
             assert restored.token() == digest([*fields, version, snapshot.offer_pin])
@@ -624,7 +648,7 @@ def test_native_amounts_fail_closed_on_drift_exclusions_and_partial_batches(api_
     api, _, _ = api_db
     cards = {key: c for key, c in state(api)["cards"].items() if c.get("native_partition")}
     assert len(cards) == len(authority.NATIVE_PINS)
-    for name in ("молочные", "пшеница", "глютен"):
+    for name in ("молочные", "пшеница", "глютен", "грецкий орех"):
         family = Family(start=START, people=[Person(name="A", servings=1, goals=[None] * 4, avoid=name)])
         assert not eligible(cards, family)
     seen = set()
@@ -658,6 +682,11 @@ def test_manual_native_meal_rejects_duplicate_side_and_incomplete_batch(api_db):
     def portion(ref, sizes=("1", "1")):
         return dict(id=cards[ref]["id"], sizes=list(sizes))
 
+    # Expanded automatic structures never widen the manual contract.
+    original = deepcopy(plan["meals"][0])
+    plan["meals"][0] = [portion("mushroom-and-spring-onion-omelette"), portion("SR28-18001-99")]
+    assert preview(api, plan=plan).status_code == 409
+    plan["meals"][0] = original
     for ref in ("chicken-and-spinach-burritos", "quinoa-stuffed-butternut-squash"):
         plan["meals"][2] = [portion(ref)]
         assert preview(api, plan=plan).is_success
@@ -790,3 +819,47 @@ def test_open_automatic_profile_reorder_preserves_ids_and_pending_schedule(api_d
     next_week = state(api)["family"]["people"]
     assert [row["member_id"] for row in next_week] == [a["member_id"], b["member_id"]]
     assert [len(row["schedule"]["weekdays"][0]) for row in next_week] == [1, 2]
+
+
+def test_automatic_offer_reuse_is_request_local(api_db, monkeypatch):
+    """Count complete resolutions, not machine-dependent milliseconds."""
+    from app.persistence.sqlalchemy_core import family_pc2
+
+    api, _, _ = api_db
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_CLASSES", ())
+    rules = _test_rules(state(api)["cards"])
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS", rules)
+    write(api, "profile", family=profile(api, [adult(), adult(name="B")], "automatic"))
+    revision = state(api)["revision"]
+    calls = []
+
+    def resolve(*args, **kwargs):
+        offers = authority.resolve_local_offers(*args, **kwargs)
+        calls.append(offers)
+        return offers
+
+    monkeypatch.setattr(family_pc2, "resolve_local_offers", resolve)
+    request = dict(schema_version=3, revision=revision)
+    generated = api.post("/family-api/preview", json=request)
+    assert generated.is_success and len(calls) == 1
+    trace = generated.json()["plan"]["trace"]
+    assert calls[0].pin() == trace["offer_set_pin"]
+    assert calls[0].authority_pin == digest([asdict(rule) for rule in rules])
+    assert len({r["evidence_pin"] for r in trace["selected_offers"]}) == 21
+    save = api.post("/family-api/commit", json=dict(
+        **request, action="save", key=str(uuid4()), plan=candidate(generated.json())))
+    assert save.is_success and len(calls) == 2
+    request["revision"] = save.json()["revision"]
+    repeated = api.post("/family-api/preview", json=request)
+    assert repeated.is_success and len(calls) == 3
+    assert repeated.json()["plan"]["trace"]["selected_offers"] == trace["selected_offers"]
+    monkeypatch.setattr(authority, "APPROVED_LOCAL_DECISIONS", ())
+    assert api.post("/family-api/preview", json=request).status_code == 409
+
+
+def test_v4_preserves_all_prior_whole_menu_decisions():
+    old = authority.compile_decision_classes(authority.APPROVED_LOCAL_CLASSES[:11])
+    assert len(old) == 621
+    assert digest([asdict(d) for d in old]) == "04c4cc42769ba5647013e115ba878a9ca81112b3289c875399398be0d14b12ae"
+    current = authority.reviewed_decisions()
+    assert len(current) == 1594 and set(old) <= set(current)
