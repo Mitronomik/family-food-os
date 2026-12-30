@@ -1,5 +1,9 @@
 # Текущая задача · 30 декабря 2026
 
+## 30 декабря 2026 · #430 · Nutrition after rotation
+
+[Additional profiles and bounded retry](../docs/family-food/pc2-household-work.md#additional-profile-checks-and-v6). Starting from `51121042`, the 85/55 mixed regression exposed a 1211.536 kcal gap. V6 reopened compact choices and reduced it to 225.926, preserving the original 80/60 weeks. Six SQLite scenarios now have seven primary day combinations each and lower combined energy gaps, peaks, bread, juice and kitchen batches than v4. Full weeks have zero comparable macro distances. Mixed weeks cover 90% energy only. Shopping rows fell on five of six, increasing 131→133 on mixed 85/55. Individual errors can rise and some components still repeat. Check exact-head CI and independent review in #430. No release or merge approval.
+
 ## 30 декабря 2026 · #430 · Household workload and serving mass
 
 [PR #430](https://github.com/Mitronomik/family-food-os/pull/430) on parent `501f905fe797738c0a8ef71679203ce21da78fed`. [V5 decisions, source evidence, method and replay](../docs/family-food/pc2-household-work.md). 905 public cards, 43 local native revisions, 2164 decisions preserving the previous 1594. Two ready-to-eat cooked rice measures, no dry conversion. Automatic menu ranking accounts for relative mass, previous menus, repeated sides, new ingredient lines and batch work. Manual shapes, saved permissions and solver versions v1–v4 retained. No SQL, strict policy, AI or release change.

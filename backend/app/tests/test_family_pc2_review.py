@@ -585,7 +585,7 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     assert plan["serving_mode"] == "automatic" and trace["origin"] == "GENERATED"
     assert len(trace["selected_offers"]) == 21 and not trace["limited_events"]
     stats = trace["joint_days"]
-    assert trace["version"] == "local-dated-finite-v5"
+    assert trace["version"] == "local-dated-finite-v6"
     assert len(stats["frontier_widths"]) == 7 and all(stats["frontier_widths"])
     assert stats["limited_days"] == 7 and trace["search"] == "BOUNDED_LOCAL"
     assert trace["event_domains"] == [682, 138 if mixed else 656, 688] * 7
@@ -693,7 +693,7 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
                   snapshot.schedule.model_dump(mode="json"), snapshot.catalogue_pin]
         old = snapshot.model_dump(mode="json", exclude={"solver_version"})
         for version in ("local-dated-finite-v1", "local-dated-finite-v2", "local-dated-finite-v3",
-                        "local-dated-finite-v4"):
+                        "local-dated-finite-v4", "local-dated-finite-v5"):
             if not version.endswith("v1"):
                 old["solver_version"] = version
             restored = WeekSnapshotV3.model_validate(old)
@@ -705,6 +705,71 @@ def test_public_runtime_comparison_without_injected_authority(api_db, mixed):
     write(api, "close", version=None)
     assert state(api)["family"]["start"] == "2027-01-13"
     assert preview(api).is_success
+
+
+@pytest.mark.parametrize(
+    "weights,mixed,previous_gap",
+    [
+        (("75", "65"), False, "607.44"),
+        (("85", "55"), False, "2052.14"),
+        (("75", "65"), True, "490.966"),
+        (("85", "55"), True, "266.536"),
+    ],
+)
+def test_rotation_does_not_starve_late_days(api_db, weights, mixed, previous_gap):
+    """Same schedules, changed reference profiles. Prior gaps are from v4."""
+    from app.persistence.sqlalchemy_core.family_pc1 import session_for
+    from app.services.family_profiles import project_family
+    from app.services.family_week import calculate
+
+    api, _, _ = api_db
+    full = schedule(shares=(".3", ".4", ".3"))
+    first = schedule() if mixed else full
+    second = schedule(roles=(B, R), shares=(".4", ".5")) if mixed else full
+    people = [
+        adult(schedule=first, weight_kg=weights[0]),
+        adult(name="Synthetic B", sex="female", height_cm="165", weight_kg=weights[1], schedule=second),
+    ]
+    write(api, "profile", family=profile(api, people, "automatic"))
+    cards = state(api)["cards"]
+    response = preview(api)
+    assert response.is_success, response.text
+    data = response.json()
+    plan, result = data["plan"], data["result"]
+    stats = plan["trace"]["joint_days"]
+    assert stats["evaluated"] + stats["omitted"] == 7 * 682 * (138 if mixed else 656) * 688
+    assert stats["evaluated"] <= 7 * 2 * (16 * 16 * 2 + 4**3)
+    assert stats["limited_days"] == len(stats["frontier_widths"]) == 7
+    assert not result["unknown"]
+    gap = sum(abs(D(row[0])) for row in result["week_delta"])
+    assert gap < D(previous_gap)
+    if mixed:
+        assert all(row[1:] == [None] * 3 for day in [*result["day_delta"], result["week_delta"]] for row in day)
+    else:
+        with SqlAlchemyReadOnlyScope(api.app.state.store.engine) as scope:
+            session = session_for(scope.adapter_connection)
+            settings, members, _, objectives = session._snapshot_inputs()
+            legacy = solve(session.cards, project_family(settings, members), objectives=objectives)
+            baseline, _ = calculate(session.cards, legacy, session.inventory(), session.today, objectives=objectives)
+        print("PC1 full", weights, baseline["week_delta"])
+        for i in range(2):
+            assert abs(D(result["week_delta"][i][0])) < abs(baseline["week_delta"][i][0])
+        assert all(D(x) == 0 for day in [*result["day_delta"], result["week_delta"]] for row in day for x in row[1:])
+    meals = plan["meals"]
+    masses = [[sum(D(cards[c["id"]]["output"]) * D(c["sizes"][i]) for c in meal)
+               for i in range(2)] for meal in meals]
+    work = _household_work(cards, meals, result["shopping"], masses)
+    menus = [tuple(c["id"] for c in meal) for meal in meals]
+    print("SENSITIVITY", weights, "3/2" if mixed else "3/3", result["week_delta"], stats, work,
+          [len(set(menus[i::3])) for i in range(3)])
+    assert work["peak_g"] < 900
+    assert work["bread"] < (12 if mixed else 11)
+    assert work["juice"] < 4
+    assert work["kitchen_batches"] < (43 if mixed else 48)
+    assert work["batches"] < (82 if mixed else 81)
+    assert len(set(menus[1::3])) >= 5
+    assert all(a[0] != b[0] for a, b in zip(menus[1::3], menus[2::3], strict=True))
+    assert len({tuple(m[0] for m in menus[i:i + 3]) for i in range(0, 21, 3)}) == 7
 
 
 def test_native_amounts_fail_closed_on_drift_exclusions_and_partial_batches(api_db):

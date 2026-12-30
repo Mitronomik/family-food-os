@@ -73,13 +73,41 @@ For the bounded two-person native day path only, the following ordered steps app
 3. Keep 16 rows per prefix event. Intersect final-event bitsets with applicable macro intervals. Prefer distinct primaries completing a previously unseen primary day with a fresh last menu and no yesterday primary, then unseen distinct day, fresh distinct ending, distinct ending, then any matching row. Keep the leader and closest two-person energy window candidate as in v4. Include the first four unconstrained per role on interval days. Apply the existing exact Decimal losses, individual guards and non-dominance before choosing among finalists. V5 scored 1572 days including 1124 in range for 3/3, and 3559 for 3/2. Respectively 2154638300 and 453259097 day tuples were omitted. All seven days are bounded in both runs. No infeasibility or global optimum claim.
 4. Among finalists prefer fewer primary duplicates within the day, fewer exact main-course menu repeats, less primary overlap with yesterday, fewer repetitions of the primary day, then fewer duplicate components within energy-only days. Next minimize four times summed day and cumulative scope loss plus R′/4096 + peak M⁶/64 + U/(2048 or 4096) + H/1024 + (B+J)/512, summing menu costs across the day. R′ adds twice the same-day duplicate count and twice prior primary day counts to R. Resolve ties by summed protected loss and the existing preference and identity order. The search does not consider elapsed time.
 
+## Additional profile checks and v6
+
+Changing only synthetic A and B weights exposed late-week losses after rotation narrowed the menu. On [v5](https://github.com/Mitronomik/family-food-os/commit/5112104225aa9c3aa0a33e5f558b388ed1f8b229), 85/55 at 3/2 reached 1211.536 kcal against 266.536 previously. At 3/3 five daily macro comparisons missed their intervals and A had a weekly carbohydrate shortfall of 35.921375 g. The following cases informed the correction and are regression fixtures. The 80/60 weeks above reproduced unchanged on v6.
+
+| A/B kg · schedule | PC1 gap | PC2 v4 gap | PC2 v5 gap | PC2 v6 gap | A / B signed v6 kcal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 75/65 · 3/3 | 3765.44 | 607.44 | 639.44 | 73.26 | +10.41 / +62.85 |
+| 85/55 · 3/3 | 5572.14 | 2052.14 | 1359.14 | 223.96 | +5.41 / +218.55 |
+| 75/65 · 3/2 | — | 490.966 | 444.966 | 312.104 | +143.569 / −168.535 |
+| 85/55 · 3/2 | — | 266.536 | 1211.536 | 225.926 | −218.731 / +7.195 |
+
+V6 against v4 below. All comparable daily and weekly macro distances on both extra full weeks were zero, and all partial macro distances remain unknown. Lower combined errors do not imply every person improved. For 75/65 at 3/2 A's absolute weekly gap increased from 117.431 to 143.569 kcal. B's decreased from 373.535 to 168.535 kcal.
+
+| A/B kg · schedule | Peak g | All bread events | Juices | Shopping rows | Kitchen batches | With ready measures | Distinct v6 lunches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 75/65 · 3/3 | 975→870 | 17→10 | 4→1 | 153→142 | 52→43 | 89→71 | 7 |
+| 85/55 · 3/3 | 995→872 | 14→11 | 5→2 | 152→138 | 48→43 | 81→73 | 5 |
+| 75/65 · 3/2 | 944→804 | 17→10 | 5→2 | 125→107 | 44→35 | 82→80 | 7 |
+| 85/55 · 3/2 | 944→806 | 18→14 | 4→1 | 131→133 | 43→39 | 84→81 | 5 |
+
+Seven distinct ordered triples of primary dishes in all six weeks. The 85/55 mixed list grew by two rows. A repeated component can still be frequent, for example eight noodle salad appearances on each extra full week.
+
+### Additional search budget
+
+V6 retains v1–v5 solver pins for saved weeks. For a bounded native day only, retry once if the protected frontier has no interval match or the chosen energy differs from either participant's planned day by more than 1/20. This is a search cost decision only. No fit label, nutrition rule, admission, amount, reference target or final validation changes.
+
+The retry preserves the compact mass shortlist in original event-loss and identity order. Skip rotation filters and the final novelty mask, then use the same prefix width and indexed search. Combine distinct ordered whole offers from both passes including component pins, then recompute loss protection, Pareto frontier and interval preference on the union. Rank by primary day repetitions, complete main menu repetitions, summed day and cumulative scope loss, primary duplicates, yesterday overlap, energy-only duplicates, the previous workload and mass term, protected loss and canonical tie order. The most candidate evaluations before deduplication for three events are 2 × (16 × 16 × 2 + 4³) per day. The trace counts unique evaluated and omitted tuples once. Small exact, unknown and manual paths are unchanged.
+
 ## Reproduction
 
-Use the Family week workflow dependencies. Run the same public runtime test on the parent for v4. Apply the test-only counter from this revision to the parent menus for the additional workload counts. Look for PUBLIC_RUNTIME, HOUSEHOLD_WORK, component frequencies, signed day totals and served masses. The test exercises read-only Preview, exact ingredient demand, Save, reopening the week, Buy, Close and next Preview.
+Use the Family week workflow dependencies. Run the same public runtime test on the parent for v4. Apply the test-only counter from this revision to the parent menus for the additional workload counts. For the additional runs on prior commits, use the same profile changes as test_rotation_does_not_starve_late_days, retaining the original solver and logging metrics before v6 assertions. Look for SENSITIVITY, PUBLIC_RUNTIME, HOUSEHOLD_WORK, component frequencies, signed day totals and served masses. The test exercises read-only Preview, exact ingredient demand, Save, reopening the week, Buy, Close and next Preview.
 
 ```sh
 export AI_ENABLED=false PYTHONPATH=backend:.
-python -m pytest -qs backend/app/tests/test_family_pc2_review.py -k 'public_runtime or v5_preserves or native_amounts'
+python -m pytest -qs backend/app/tests/test_family_pc2_review.py -k 'public_runtime or rotation_does_not_starve or v5_preserves or native_amounts'
 python -m pytest -q backend/app/tests/test_family_pc2.py backend/app/tests/test_family_pc2_review.py
 sha256sum data/curation/pc2-native-v1/cards.json
 ```
