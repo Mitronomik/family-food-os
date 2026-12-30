@@ -11,7 +11,14 @@
 <details id="settings" open><summary>Семья и питание</summary>
 <button type="button" class="light" id="reference-mode" hidden>Настроить автоматические ориентиры</button>
 <p id="reference-note" hidden>Новый режим сохраняет индивидуальные ориентиры. Перейти можно между неделями, после завершения прежней.</p>
+<button type="button" class="light" id="dated-mode" hidden>Настроить индивидуальное расписание</button>
 <form id="setup">
+<div id="dated-settings" hidden>
+<label>Количество блюд<select id="serving-mode" aria-label="Количество блюд"><option value="manual">Порции указаны семьёй</option><option value="automatic">Автоматические количества (при наличии подтверждённых вариантов)</option></select></label>
+<p id="amount-status"></p>
+<p>Ориентиры питания и способ назначения количества независимы. Доли приёмов задают только область планирования; остаток энергии не распределяется автоматически.</p>
+<button type="button" class="light" id="save-schedule" hidden>Применить расписание со следующей недели</button>
+</div>
 <label>Начало недели<input id="start" type="date" required></label>
 <div id="people"></div>
 <label>Размер порции для карт на целую партию, г (необязательно)<input id="batch" type="number" min="1" step="1"></label>
@@ -21,6 +28,7 @@
 <div class="bar"><button type="button" class="light" id="person">+ Участник</button>
 <button id="generate">Составить неделю</button></div>
 </form></details>
+<section id="schedule-notice" hidden></section>
 <section id="held-week" hidden></section>
 <section id="workspace" hidden>
 <div class="bar"><h1 id="period"></h1><button id="save">Сохранить неделю</button></div>

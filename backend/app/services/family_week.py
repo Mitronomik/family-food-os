@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.family_catalogue import key, number, table
 from app.services.family_reference_targets import Objectives
+from app.services.family_events import DatedSchedule
 
 
 class Request(BaseModel):
@@ -47,6 +48,14 @@ class Plan(Family):
 
 class Problem(ValueError):
     pass
+
+
+class DatedPlan(Family):
+    """Internal projection for PC2; the old 21-slot Plan stays unchanged."""
+
+    schedule: DatedSchedule
+    automatic: bool = Field(default=False, exclude=True)
+    meals: list[list[Choice]]
 
 
 GROUPS = (
@@ -216,6 +225,10 @@ def eligible(cards, family):
     likes = {word for p in family.people for word in tokens(p.like)}
     allowed = {}
     for cid, c in cards.items():
+        # No verified nested composition / canonical exclusion coverage in
+        # this local edition. A missing keyword cannot establish safety.
+        if requested and c.get("native_partition"):
+            continue
         text = searchable(c) if banned or likes else ""
         if banned and (any(w.search(text) for w in banned) or any(
                 excluded(x) or re.search("смесь|соус|майонез|колбас|бульон|полуфабрикат|фарш готов|спред|приправ|заправк|маргарин|масло салатное|сосиск|ветчин|колбас|сырок|консерв", key(x["name"]))
@@ -225,14 +238,29 @@ def eligible(cards, family):
     return allowed
 
 
+def whole_preparations(card, sizes):
+    """Native recipes permit complete batches, including in manual edits."""
+    if not card.get("native_partition"):
+        return True
+    sizes = tuple(sizes)
+    return (any(sizes) and all(q in (0, 1) for q in sizes)
+            and sum(sizes) % D(card["base"]) == 0)
+
+
 def _check_objectives(family, objectives):
     if objectives is not None and (len(objectives) != len(family.people)
                                    or any(len(row) != 4 for row in objectives)):
         raise Problem("Уточните ориентиры питания.")
 
 
-def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None):
+def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None,
+          schedule: DatedSchedule | None = None, offers=None):
     _check_objectives(family, objectives)
+    if schedule is not None:
+        from app.services.family_joint_selection import select_dated
+        return select_dated(cards, family, schedule, objectives, offers=offers)
+    if offers is not None:
+        raise Problem("Количество предложений относится только к датированному плану.")
     if family.start > date(9999, 12, 17):
         raise Problem("Выберите более раннюю дату.")
     scores = eligible(cards, family)
@@ -247,6 +275,8 @@ def solve(cards, family, *, objectives: tuple[Objectives, ...] | None = None):
     for cid in scores:
         c = cards[cid]
         if c.get("historical"):
+            continue
+        if not whole_preparations(c, (p.servings for p in family.people)):
             continue
         if multiplier(c) is None:
             continue
@@ -389,20 +419,34 @@ def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ..
     _check_objectives(plan, objectives)
     if plan.start > date(9999, 12, 17):
         raise Problem("Выберите более раннюю дату.")
-    allowed = eligible(cards, plan)
+    dated = isinstance(plan, DatedPlan)
+    if dated:
+        from app.services.family_joint_selection import validate_dated_meals
+        validate_dated_meals(cards, plan)
+        offsets = [(event.day - plan.start).days for event in plan.schedule.events]
+        allowed = None  # validate_dated_meals checks actual recipients per component.
+    else:
+        allowed = eligible(cards, plan)
+        offsets = [i//3 for i in range(len(plan.meals))]
     demand = defaultdict(lambda: defaultdict(Fraction))
     labels, unknown, dishes = {}, [], []
     for index, meal in enumerate(plan.meals):
-        if not 1 <= len(meal) <= 8:
+        if not dated and not 1 <= len(meal) <= 8:
             raise Problem("В приёме должно быть от одного до восьми блюд.")
+        if not dated and any(cards.get(x.id, {}).get("native_partition") and
+                             "-garnish" in cards[x.id]["variant"] for x in meal):
+            if any(cards.get(x.id, {}).get("role") == "side" for x in meal):
+                raise Problem("Гарнир уже входит в основное блюдо.")
         for position, choice in enumerate(meal):
-            if choice.id not in allowed:
+            if allowed is not None and choice.id not in allowed:
                 raise Problem("Блюдо недоступно с текущими исключениями.")
             if len(choice.sizes) != len(plan.people) or any(
                     x < 0 or x > 100 or x != x.quantize(D(".001")) for x in choice.sizes
             ) or not sum(choice.sizes):
                 raise Problem("Уточните порции каждого участника.")
             c = cards[choice.id]
+            if not whole_preparations(c, choice.sizes):
+                raise Problem("Для этой карты нужна целая закладка и по одной порции на участника.")
             # Keep the exact ratio for inventory. Rounded thirds can otherwise
             # leave a tiny nonzero deficit after the full purchase was applied.
             share = Fraction(sum(choice.sizes)) / Fraction(D(c["base"]))
@@ -419,15 +463,15 @@ def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ..
                 if raw is None:
                     unknown.append([c["title"], line["name"],index,position,i])
                 else:
-                    demand[stock][index//3] += Fraction(D(raw)) * share
+                    demand[stock][offsets[index]] += Fraction(D(raw)) * share
                 qty = line["qty"] if line["qty"] is not None else choice.supplied.get(i)
                 quantities.append(None if qty is None else D(qty) * factor)
             nutrients = [[None if v is None and amount else D(v or 0) * amount
                           for v in c["macros"]] for amount in choice.sizes]
             dishes.append(dict(index=index, id=choice.id, quantities=quantities,
                                nutrients=nutrients, sizes=choice.sizes))
-    days = [[totals(d["nutrients"][i] for d in dishes if d["index"]//3 == day)
-             for i in range(len(plan.people))] for day in range(7)]
+    days = [[(totals(d["nutrients"][i] for d in dishes if offsets[d["index"]] == day)
+              or [D(0)]*4) for i in range(len(plan.people))] for day in range(7)]
     week = [totals(day[i] for day in days) for i in range(len(plan.people))]
     shopping, consumption = [], defaultdict(Fraction)
     left = {lot.id: Fraction(lot.quantity) for stock, lot in inventory}
@@ -483,7 +527,11 @@ def calculate(cards, plan, inventory, today, *, objectives: tuple[Objectives, ..
         return [[value - target*count if target and value is not None else None
                  for value, target in zip(row, p.goals)] for row, p in zip(values, plan.people)]
 
+    if dated:
+        from app.services.family_joint_selection import dated_deviations
+        metrics = dated_deviations(plan, objectives, days, week, dishes)
+    else:
+        metrics = dict(day_delta=[deviations(day, 1) for day in days], week_delta=deviations(week, 7))
     return dict(days=days, week=week, dishes=dishes, close_issue=close_issue,
-                day_delta=[deviations(day, 1) for day in days], week_delta=deviations(week, 7),
-                shopping=sorted(
+                **metrics, shopping=sorted(
         shopping, key=lambda x: x["name"].casefold()), unknown=unknown), {k: pantry_amount(v) for k, v in consumption.items()}

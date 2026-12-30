@@ -77,6 +77,150 @@ class MealEventDraft:
     source_reference: str | None = None
 
 
+def resolve_pattern_allocation(*, household, member, accepted_at, source_kind, schedule,
+                               program_version_id, has_user_overrides, energy_shares,
+                               program_reader):
+    """Resolve existing canonical schedule rules without opening a new transaction."""
+    resolved_schedule = schedule
+    if source_kind is MemberMealPatternSourceKind.PROGRAM:
+        if program_version_id is None:
+            raise MealPlanValidationError(
+                "PROGRAM selection requires an exact MealPatternProgramVersion."
+            )
+        program = program_reader(program_version_id)
+        if program is None:
+            raise MealPlanValidationError(
+                "MealPatternProgramVersion was not found."
+            )
+        age_years = _member_age_years(
+            member,
+            local_date=accepted_at.astimezone(ZoneInfo(household.timezone)).date(),
+        )
+        if age_years is None or not detail_is_eligible(
+            program, MealPatternEligibilityQuery(age_years=age_years)
+        ):
+            raise MealPlanValidationError(
+                "The selected program version is not published and age-eligible for this member."
+            )
+        template = tuple(item.role for item in program.opportunities)
+        template_shares = tuple(item.energy_share for item in program.opportunities)
+        canonical_schedule = {weekday: template for weekday in range(1, 8)}
+        canonical_shares = {weekday: template_shares for weekday in range(1, 8)}
+        if resolved_schedule is None:
+            resolved_schedule = canonical_schedule
+        elif not has_user_overrides:
+            supplied_schedule = {
+                weekday: tuple(roles)
+                for weekday, roles in resolved_schedule.items()
+            }
+            if supplied_schedule != canonical_schedule:
+                raise MealPlanValidationError(
+                    "PROGRAM schedule differs from the published program; "
+                    "set has_user_overrides=True for an override snapshot."
+                )
+        if not has_user_overrides:
+            if energy_shares is None:
+                energy_shares = canonical_shares  # type: ignore[assignment]
+            else:
+                supplied_shares = {
+                    weekday: tuple(values)
+                    for weekday, values in energy_shares.items()
+                }
+                if supplied_shares != canonical_shares:
+                    raise MealPlanValidationError(
+                        "PROGRAM allocation differs from the published program; "
+                        "set has_user_overrides=True for an override snapshot."
+                    )
+    else:
+        if program_version_id is not None:
+            raise MealPlanValidationError(
+                "CUSTOM selection must not reference a MealPatternProgramVersion."
+            )
+        if resolved_schedule is None:
+            raise MealPlanValidationError(
+                "CUSTOM selection requires a resolved schedule."
+            )
+
+    assert resolved_schedule is not None
+    if (
+        source_kind is MemberMealPatternSourceKind.CUSTOM or has_user_overrides
+    ) and energy_shares is None:
+        raise MealPlanValidationError(
+            "CUSTOM and PROGRAM override selections require explicit energy shares."
+        )
+    if (
+        source_kind is MemberMealPatternSourceKind.PROGRAM
+        and not has_user_overrides
+        and (
+            energy_shares is None
+            or any(
+                value is None
+                for values in energy_shares.values()
+                for value in values
+            )
+        )
+    ):
+        raise MealPlanValidationError(
+            "PROGRAM selection requires an allocation-ready published program."
+        )
+
+    supplied_allocation = None
+    if energy_shares is not None:
+        supplied_allocation = {
+            weekday: tuple(values) for weekday, values in energy_shares.items()
+        }
+        if set(supplied_allocation) != set(resolved_schedule):
+            raise MealPlanValidationError(
+                "Energy allocation must cover exactly the resolved schedule weekdays."
+            )
+        for weekday, roles in resolved_schedule.items():
+            shares = supplied_allocation[weekday]
+            if len(shares) != len(roles):
+                raise MealPlanValidationError(
+                    "Energy allocation must provide one share per resolved opportunity."
+                )
+    return resolved_schedule, supplied_allocation
+
+
+def make_member_pattern_detail(*, household_id, member_id, selection_id, current,
+                               source_kind, program_version_id, recommender_version,
+                               has_user_overrides, accepted_at, resolved_schedule,
+                               supplied_allocation):
+    """Build the same immutable accepted selection for either application path."""
+    selection = MemberMealPatternSelection(
+        id=selection_id,
+        household_id=household_id,
+        member_id=member_id,
+        version_number=1
+        if current is None
+        else current.selection.version_number + 1,
+        source_kind=source_kind,
+        program_version_id=program_version_id,
+        recommender_version=recommender_version,
+        has_user_overrides=has_user_overrides,
+        accepted_at=accepted_at,
+        supersedes_selection_id=None
+        if current is None
+        else current.selection.id,
+        created_at=accepted_at,
+    )
+    opportunities = tuple(
+        MemberMealPatternOpportunitySnapshot(
+            selection_id=selection_id,
+            weekday=weekday,
+            position=position,
+            role=role,
+            energy_share=None
+            if supplied_allocation is None
+            else supplied_allocation[weekday][position - 1],
+        )
+        for weekday in sorted(resolved_schedule)
+        for position, role in enumerate(resolved_schedule[weekday], start=1)
+    )
+    detail = MemberMealPatternSelectionDetail(selection, opportunities)
+    return detail
+
+
 class MealPlanService:
     """Coordinates PR7 repositories without importing persistence adapters."""
 
@@ -124,139 +268,26 @@ class MealPlanService:
 
         household, member = self._load_household_member(household_id, member_id)
         accepted_at = self._clock()
-        resolved_schedule = schedule
-        if source_kind is MemberMealPatternSourceKind.PROGRAM:
-            if program_version_id is None:
-                raise MealPlanValidationError(
-                    "PROGRAM selection requires an exact MealPatternProgramVersion."
-                )
+        def program_reader(version_id):
             with self._pattern_read_scope_factory() as scope:
-                program = scope.versions.get_detail(program_version_id)
-            if program is None:
-                raise MealPlanValidationError(
-                    "MealPatternProgramVersion was not found."
-                )
-            age_years = _member_age_years(
-                member,
-                local_date=accepted_at.astimezone(ZoneInfo(household.timezone)).date(),
-            )
-            if age_years is None or not detail_is_eligible(
-                program, MealPatternEligibilityQuery(age_years=age_years)
-            ):
-                raise MealPlanValidationError(
-                    "The selected program version is not published and age-eligible for this member."
-                )
-            template = tuple(item.role for item in program.opportunities)
-            template_shares = tuple(item.energy_share for item in program.opportunities)
-            canonical_schedule = {weekday: template for weekday in range(1, 8)}
-            canonical_shares = {weekday: template_shares for weekday in range(1, 8)}
-            if resolved_schedule is None:
-                resolved_schedule = canonical_schedule
-            elif not has_user_overrides:
-                supplied_schedule = {
-                    weekday: tuple(roles)
-                    for weekday, roles in resolved_schedule.items()
-                }
-                if supplied_schedule != canonical_schedule:
-                    raise MealPlanValidationError(
-                        "PROGRAM schedule differs from the published program; "
-                        "set has_user_overrides=True for an override snapshot."
-                    )
-            if not has_user_overrides:
-                if energy_shares is None:
-                    energy_shares = canonical_shares  # type: ignore[assignment]
-                else:
-                    supplied_shares = {
-                        weekday: tuple(values)
-                        for weekday, values in energy_shares.items()
-                    }
-                    if supplied_shares != canonical_shares:
-                        raise MealPlanValidationError(
-                            "PROGRAM allocation differs from the published program; "
-                            "set has_user_overrides=True for an override snapshot."
-                        )
-        else:
-            if program_version_id is not None:
-                raise MealPlanValidationError(
-                    "CUSTOM selection must not reference a MealPatternProgramVersion."
-                )
-            if resolved_schedule is None:
-                raise MealPlanValidationError(
-                    "CUSTOM selection requires a resolved schedule."
-                )
+                return scope.versions.get_detail(version_id)
 
-        assert resolved_schedule is not None
-        if (
-            source_kind is MemberMealPatternSourceKind.CUSTOM or has_user_overrides
-        ) and energy_shares is None:
-            raise MealPlanValidationError(
-                "CUSTOM and PROGRAM override selections require explicit energy shares."
-            )
-        if (
-            source_kind is MemberMealPatternSourceKind.PROGRAM
-            and not has_user_overrides
-            and (
-                energy_shares is None
-                or any(
-                    value is None
-                    for values in energy_shares.values()
-                    for value in values
-                )
-            )
-        ):
-            raise MealPlanValidationError(
-                "PROGRAM selection requires an allocation-ready published program."
-            )
-
-        supplied_allocation = None
-        if energy_shares is not None:
-            supplied_allocation = {
-                weekday: tuple(values) for weekday, values in energy_shares.items()
-            }
-            if set(supplied_allocation) != set(resolved_schedule):
-                raise MealPlanValidationError(
-                    "Energy allocation must cover exactly the resolved schedule weekdays."
-                )
-            for weekday, roles in resolved_schedule.items():
-                shares = supplied_allocation[weekday]
-                if len(shares) != len(roles):
-                    raise MealPlanValidationError(
-                        "Energy allocation must provide one share per resolved opportunity."
-                    )
+        resolved_schedule, supplied_allocation = resolve_pattern_allocation(
+            household=household, member=member, accepted_at=accepted_at, source_kind=source_kind,
+            schedule=schedule, program_version_id=program_version_id,
+            has_user_overrides=has_user_overrides, energy_shares=energy_shares,
+            program_reader=program_reader,
+        )
         with self._write_scope_factory() as scope:
             current = scope.selections.get_current(household_id, member_id)
             selection_id = self._id_factory()
-            selection = MemberMealPatternSelection(
-                id=selection_id,
-                household_id=household_id,
-                member_id=member_id,
-                version_number=1
-                if current is None
-                else current.selection.version_number + 1,
-                source_kind=source_kind,
-                program_version_id=program_version_id,
-                recommender_version=recommender_version,
-                has_user_overrides=has_user_overrides,
-                accepted_at=accepted_at,
-                supersedes_selection_id=None
-                if current is None
-                else current.selection.id,
-                created_at=accepted_at,
+            detail = make_member_pattern_detail(
+                household_id=household_id, member_id=member_id, selection_id=selection_id,
+                current=current, source_kind=source_kind, program_version_id=program_version_id,
+                recommender_version=recommender_version, has_user_overrides=has_user_overrides,
+                accepted_at=accepted_at, resolved_schedule=resolved_schedule,
+                supplied_allocation=supplied_allocation,
             )
-            opportunities = tuple(
-                MemberMealPatternOpportunitySnapshot(
-                    selection_id=selection_id,
-                    weekday=weekday,
-                    position=position,
-                    role=role,
-                    energy_share=None
-                    if supplied_allocation is None
-                    else supplied_allocation[weekday][position - 1],
-                )
-                for weekday in sorted(resolved_schedule)
-                for position, role in enumerate(resolved_schedule[weekday], start=1)
-            )
-            detail = MemberMealPatternSelectionDetail(selection, opportunities)
             scope.selections.add_detail(detail)
             scope.commit()
         return detail

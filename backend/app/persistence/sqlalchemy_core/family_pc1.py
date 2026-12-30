@@ -45,8 +45,8 @@ def stored_version(raw):
         if isinstance(obj, dict):
             if "schema_version" not in obj:
                 return 1
-            if type(obj["schema_version"]) is int and obj["schema_version"] == 2:
-                return 2
+            if type(obj["schema_version"]) is int and obj["schema_version"] in (2, 3):
+                return obj["schema_version"]
     except (ValueError, TypeError):
         pass
     raise Problem("Версия семейных данных недоступна. Восстановите данные из резервной копии.")
@@ -54,21 +54,33 @@ def stored_version(raw):
 
 def stored_plan(raw):
     try:
-        if stored_version(raw) == 2:
+        version = stored_version(raw)
+        if version == 3:
+            from app.services.family_profiles_v3 import HistoryV3
+            return HistoryV3.model_validate_json(raw).snapshot.projection()
+        if version == 2:
             return HistoryV2.model_validate_json(raw).snapshot.projection()
         return Plan.model_validate_json(raw)
     except (ValidationError, ValueError) as exc:
         raise Problem("Сохранённая неделя недоступна.") from exc
 
 
-def session_for(db, *, upgrade=False):
+def session_for(db, *, upgrade=False, upgrade_v3=False):
     profile = query(db, "SELECT profile FROM family_space").scalar()
     last = query(db, "SELECT revision,plan,closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
     pv, hv = stored_version(profile), stored_version(last.plan if last else None)
-    older_v2 = hv != 2 and query(db, """SELECT EXISTS(SELECT 1 FROM family_history
+    older_v2 = (hv is None or hv < 2) and query(db, """SELECT EXISTS(SELECT 1 FROM family_history
         WHERE CASE WHEN json_valid(plan) THEN json_extract(plan, '$.schema_version') END = 2)""").scalar()
-    if older_v2 or (hv == 2 and pv == 1) or (pv == 2 and hv == 1 and not last.closed):
+    older_v3 = hv != 3 and query(db, """SELECT EXISTS(SELECT 1 FROM family_history
+        WHERE CASE WHEN json_valid(plan) THEN json_extract(plan, '$.schema_version') END = 3)""").scalar()
+    if (older_v2 or older_v3 or (pv is not None and hv is not None and pv < hv)
+            or (pv is not None and hv is not None and pv > hv and not last.closed)):
         raise Problem("Несовместимые версии семейных данных.")
+    if pv == 3 or hv == 3 or upgrade_v3:
+        if hv is not None and hv < 3 and not last.closed:
+            raise Problem("Сначала завершите текущую неделю в прежнем режиме.")
+        from app.persistence.sqlalchemy_core.family_pc2 import V3Session
+        return V3Session(db, profile, last, pv, hv)
     if pv == 2 or hv == 2 or upgrade:
         if hv == 1 and not last.closed:
             raise Problem("Сначала завершите текущую неделю в прежнем режиме.")
@@ -280,7 +292,7 @@ class V2Session(Session):
         state.pop("cards", None)
         return self.present(state, snapshot)
 
-    def update_profile(self, payload):
+    def prepare_member_settings(self, payload):
         if self.required_start and payload.start != self.required_start:
             raise Problem("Начало ближайшей недели " + str(self.required_start))
         household = self.households.get_household(self.h)
@@ -323,6 +335,10 @@ class V2Session(Session):
                                                mode=p.mode, confirm=p.confirm, now=self.now)
             settings.append(MemberSettings(member_id=member.id, confirmation=confirmation,
                                            **{k: getattr(p, k) for k in SETTINGS_FIELDS}))
+        return settings
+
+    def update_profile(self, payload):
+        settings = self.prepare_member_settings(payload)
         profile = ProfileV2(schema_version=2, start=payload.start, batch_grams=payload.batch_grams,
                             batch_share=payload.batch_share, people=settings)
         query(self.db, "UPDATE family_space SET profile=:p", p=profile.model_dump_json())
@@ -365,6 +381,14 @@ class V2Session(Session):
         reason = self.hold_reason()
         if not self.open_week or not reason:
             raise Problem("Нет открытой прерванной недели.")
+        outcome = self.reconcile_lots(request, reason)
+        self.insert_history(HistoryV2(schema_version=2, snapshot=self.open_week, settlement=outcome), True)
+        profile = self.current.model_copy(update={"start": self.open_week.profile.start + timedelta(days=7)})
+        query(self.db, "UPDATE family_space SET profile=:p", p=profile.model_dump_json())
+        return {"settled_held": outcome}
+
+    def reconcile_lots(self, request, reason):
+        """Existing scoped actual-lot reconciliation, shared by versioned terminal transitions."""
         lots = self.settlement_lots()
         if (request.open_revision != self.last.revision or request.plan_digest != digest(self.last.plan)
                 or request.pantry_token != self.pantry_token(lots)):
@@ -393,10 +417,7 @@ class V2Session(Session):
         outcome = dict(outcome="settled_held", source_revision=self.last.revision,
                        plan_digest=request.plan_digest, reason=reason, occurred=self.now.isoformat(),
                        reconciliation=request.model_dump(mode="json"), movement_ids=movements)
-        self.insert_history(HistoryV2(schema_version=2, snapshot=self.open_week, settlement=outcome), True)
-        profile = self.current.model_copy(update={"start": self.open_week.profile.start + timedelta(days=7)})
-        query(self.db, "UPDATE family_space SET profile=:p", p=profile.model_dump_json())
-        return {"settled_held": outcome}
+        return outcome
 
     def apply(self, cmd):
         try:

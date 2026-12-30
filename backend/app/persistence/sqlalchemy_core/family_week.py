@@ -241,11 +241,19 @@ class Store:
         from app.persistence.sqlalchemy_core.family_pc1 import V2Session, member_view, session_for
         from app.persistence.sqlalchemy_core.household_repositories import SqlAlchemyHouseholdMemberRepository
         from app.services.family_profiles import PreviewV2
+        from app.services.family_profiles_v3 import PreviewV3
         with SqlAlchemyReadOnlyScope(self.engine) as scope:
             s = session_for(scope.adapter_connection)
             if isinstance(s, V2Session):
-                return s.state() if request is None else s.preview(request)
-            if isinstance(request, PreviewV2):
+                if request is not None:
+                    return s.preview(request)
+                result=s.state()
+                if result["schema_version"]==2:
+                    from app.persistence.sqlalchemy_core.family_pc2 import schedule_options
+                    result.update(dated_upgrade_allowed=s.open_week is None,
+                                  **schedule_options(s.db,s.h,s.repo.list_members(s.h)))
+                return result
+            if isinstance(request, (PreviewV2, PreviewV3)):
                 raise Problem("Сначала сохраните семейные настройки нового формата.")
             if request is None:
                 latest = query(s.db, "SELECT closed FROM family_history ORDER BY revision DESC LIMIT 1").first()
@@ -268,13 +276,24 @@ class Store:
     def write(self, cmd):
         from app.persistence.sqlalchemy_core.family_pc1 import V2Session, session_for
         from app.services.family_profiles import CommandV2
+        from app.services.family_profiles_v3 import CommandV3
         with SqlAlchemyUnitOfWork(self.engine) as u:
             db = u.adapter_connection
             query(db, "UPDATE family_space SET revision=revision")
             # Keep the byte representation used by receipts before dated stock entry.
             payload = cmd.model_dump(mode="json")
-            if not isinstance(cmd, CommandV2) and cmd.purchased_on is None:
+            if not isinstance(cmd, (CommandV2, CommandV3)) and cmd.purchased_on is None:
                 payload.pop("purchased_on")
+            if isinstance(cmd, CommandV3):
+                # The new explicit confirmation is material only when true.
+                # Preserve the historical digest of an ordinary v3 command.
+                rows = (payload["family"]["people"] if cmd.action == "profile" else [])
+                requests = [r["schedule"] for r in rows]
+                if cmd.action == "schedule":
+                    requests.extend(payload["schedule"]["people"].values())
+                for schedule in requests:
+                    if schedule.get("confirm_eat_out") is False:
+                        schedule.pop("confirm_eat_out")
             fingerprint = digest(payload)
             receipt = query(db, "SELECT * FROM family_receipt WHERE request_key=:k",
                             k=cmd.key.hex).first()
@@ -282,7 +301,11 @@ class Store:
                 if receipt.fingerprint != fingerprint:
                     raise Problem("Этот запрос уже использован для другой операции.")
                 return json.loads(receipt.result)
-            s = session_for(db, upgrade=isinstance(cmd, CommandV2) and cmd.action == "profile")
+            s = session_for(db, upgrade=isinstance(cmd, CommandV2) and cmd.action == "profile",
+                            upgrade_v3=isinstance(cmd, CommandV3) and cmd.action == "profile")
+            from app.persistence.sqlalchemy_core.family_pc2 import V3Session
+            if isinstance(cmd, CommandV3) and not isinstance(s, V3Session):
+                raise Problem("Сначала сохраните новое расписание семьи.")
             if isinstance(cmd, CommandV2) and not isinstance(s, V2Session):
                 raise Problem("Сначала сохраните семейные настройки нового формата.")
             if cmd.revision != s.revision:
